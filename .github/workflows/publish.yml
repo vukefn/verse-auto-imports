@@ -32,7 +32,7 @@ jobs:
         run: vsce package --out verse-auto-imports-${{ github.event.release.tag_name }}.vsix
 
       - name: Upload VSIX to release
-        run: gh release upload ${{ github.event.release.tag_name }} verse-auto-imports-${{ github.event.release.tag_name }}.vsix
+        run: gh release upload ${{ github.event.release.tag_name }} verse-auto-imports-${{ github.event.release.tag_name }}.vsix --clobber
         env:
           GH_TOKEN: ${{ github.token }}
 
