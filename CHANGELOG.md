@@ -10,6 +10,35 @@ Where an entry resolves a tracked issue, it ends with a `[#N]` reference linked 
 
 Pending changes are kept as one file per change under [changelog.d/](changelog.d/) and assembled here at release.
 
+## [0.12.0] - 2026-12-14
+
+### Added
+
+- **Workspace support**: declares workspace capabilities, keeping the extension enabled in Restricted Mode and marking virtual workspaces as unsupported instead of silently non-functional. ([#361])
+
+### Changed
+
+- **Notifications**: routine confirmations (snooze, menu picks, cache rebuild, path conversions, optimize imports) now show as 3-second status bar messages instead of notification toasts, and Show Cache Status reports one non-modal line instead of blocking the window. ([#362])
+- **Status bar**: the item now shows the extension icon instead of the "Verse Auto Imports" text label, with the snooze countdown beside the icon and the full name on hover ([#459])
+
+### Fixed
+
+- **Quick fixes**: The import and module visibility quick fixes no longer run for code-action requests they cannot serve, and the import provider now abandons a request the editor has already superseded. ([#365])
+- **Project detection**: changes to a `.uefnproject` outside the opened workspace folders are now observed, so project identity, the path cache and asset class names refresh mid-session instead of staying stale. ([#376])
+- **Project cache**: Overlapping loads of the project cache, the bundled API digests, the assets digest, and the project file now share one run, and a superseded rebuild can no longer overwrite a newer one's result and persist it. ([#377])
+- **Import placement**: auto-import and Optimize Imports now decide placement by one shared rule and rewrite only the import region, so a missing import lands on the same line whichever command adds it, and an import's comment moves with it when consolidating. ([#384])
+- **Path conversion**: conversions now scan the workspace folder that holds your file, match the Content folder and the definitions file by the platform's case rule, and refuse to write a path holding a folder name Verse cannot parse. ([#396])
+- **Import placement**: a new import is no longer forced above a `using` sharing its line with another statement when the compiler's error was about that other statement, which could stop the file compiling. ([#412])
+- **Import path conversion**: A project holding more than 5000 .verse files no longer gets a folder-module location resolved from a partial file listing and written as certain; the conversion is refused, as it already is for the declaration scan. ([#444])
+- **Module search and visibility**: project-wide module lookups and "Make module public" now find a Content folder nested under `Plugins/<Name>`, so a workspace opened at the project root works the same as one opened at Content. ([#448])
+- **Module visibility**: the make-module-public quick fix now refuses, naming the module, where the declaration chain would re-declare an ancestor your project already declares, instead of writing a duplicate definition that can stop the project compiling. ([#449])
+- **Project detection**: the Verse path and root plugin now come from the .uefnproject owning the file being worked on, so a multi-root workspace with two UEFN projects no longer answers every file from the first. ([#450])
+- **Import placement**: An import added to a file that opens with a block comment that never closes is now written above that comment instead of inside it, where it was invisible to the scan and re-added on every later compile. ([#451])
+- **Module visibility**: the make-module-public quick fix now nests a new declaration inside the block the definitions file already carries, instead of refusing where its own earlier run declared an ancestor there. ([#464])
+- **Project scanning**: a workspace opened above the project root, such as at the Plugins folder, now resolves the Content root from the .uefnproject file's own directory, so project-wide scans and visibility edits work there. ([#466])
+- **Imports**: A diagnostic about a statement written beside a pinned `X := 1; using:` pair no longer places the new import above the provider the pair's dotted path may need. ([#472])
+- **Import scanning**: a braced `using` clause opened after a statement on its line now counts as present, so a diagnostic no longer writes a second copy of an import the file already makes. ([#476])
+
 ## [0.11.3] - 2026-08-16
 
 ### Fixed
@@ -460,7 +489,8 @@ See [GitHub Releases](https://github.com/VukeFN/verse-auto-imports/releases) for
 
 <!-- Version comparisons. The chain starts at 0.6.0: no v0.4.x or v0.5.x tags exist. -->
 
-[Unreleased]: https://github.com/vukefn/verse-auto-imports/compare/v0.11.3...HEAD
+[Unreleased]: https://github.com/vukefn/verse-auto-imports/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/vukefn/verse-auto-imports/compare/v0.11.3...v0.12.0
 [0.11.3]: https://github.com/vukefn/verse-auto-imports/compare/v0.11.2...v0.11.3
 [0.11.2]: https://github.com/vukefn/verse-auto-imports/compare/v0.11.1...v0.11.2
 [0.11.1]: https://github.com/vukefn/verse-auto-imports/compare/v0.11.0...v0.11.1
@@ -478,6 +508,24 @@ See [GitHub Releases](https://github.com/VukeFN/verse-auto-imports/releases) for
 
 <!-- Issue references -->
 
+[#361]: https://github.com/VukeFN/verse-auto-imports/issues/361
+[#362]: https://github.com/VukeFN/verse-auto-imports/issues/362
+[#365]: https://github.com/VukeFN/verse-auto-imports/issues/365
+[#376]: https://github.com/VukeFN/verse-auto-imports/issues/376
+[#377]: https://github.com/VukeFN/verse-auto-imports/issues/377
+[#384]: https://github.com/VukeFN/verse-auto-imports/issues/384
+[#396]: https://github.com/VukeFN/verse-auto-imports/issues/396
+[#412]: https://github.com/VukeFN/verse-auto-imports/issues/412
+[#444]: https://github.com/VukeFN/verse-auto-imports/issues/444
+[#448]: https://github.com/VukeFN/verse-auto-imports/issues/448
+[#449]: https://github.com/VukeFN/verse-auto-imports/issues/449
+[#450]: https://github.com/VukeFN/verse-auto-imports/issues/450
+[#451]: https://github.com/VukeFN/verse-auto-imports/issues/451
+[#459]: https://github.com/VukeFN/verse-auto-imports/issues/459
+[#464]: https://github.com/VukeFN/verse-auto-imports/issues/464
+[#466]: https://github.com/VukeFN/verse-auto-imports/issues/466
+[#472]: https://github.com/VukeFN/verse-auto-imports/issues/472
+[#476]: https://github.com/VukeFN/verse-auto-imports/issues/476
 [#369]: https://github.com/vukefn/verse-auto-imports/issues/369
 [#389]: https://github.com/vukefn/verse-auto-imports/issues/389
 [#395]: https://github.com/vukefn/verse-auto-imports/issues/395
