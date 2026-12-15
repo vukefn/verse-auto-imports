@@ -304,3 +304,163 @@ describe("parseDigestContent - deduplication and module index", () => {
         expect(Object.keys(entries)).toEqual(expect.arrayContaining(["button_device", "creative_device", "trigger_device"]));
     });
 });
+
+describe("parseDigestContent - 44.00 brace form (issue #524)", () => {
+    // Declaration shapes copied from the 44.00 digests: a `<# #>` header,
+    // `{`-opened blocks at a 2-space indent, and heads whose parent or
+    // parameter list continues on later lines.
+    const verseDigest = [
+        "<#",
+        "Copyright Epic Games, Inc. All Rights Reserved.",
+        "#################################################",
+        "Generated Digest of Verse API",
+        "# Module import path: /Wrong.path/Header",
+        "Ghost<public> := module {",
+        "  phantom<public> := class {}",
+        "Generated from build: ++Fortnite+Release-44.00-CL-61084164",
+        "#################################################",
+        "#>",
+        "",
+        "# Module import path: /Verse.org/Chat",
+        "Chat<public> := module {",
+        "  @available { MinUploadedAtFNVersion := 4000 }",
+        "  # A channel that agents can chat on.",
+        "  chat_channel<public><native>(member_info: subtype(member_info_interface)) := class<internal><unique><abstract>(",
+        "    agent_group(member_info)",
+        "  ) {",
+        "    Name<public>: string = external {}",
+        "",
+        "    Group<public>(",
+        "      Agent: agent",
+        "    )<transacts>: void = external {}",
+        "  }",
+        "",
+        "  SendMessage<public>(",
+        "    Channel: chat_channel,",
+        "    Message: string",
+        "  ): void = external {}",
+        "}",
+        "",
+        "# Module import path: /Verse.org/SceneGraph",
+        "SceneGraph<public> := module {",
+        "  entity<public><native> := class<concrete><unique><transacts><castable>(",
+        "    has_tags,",
+        "    @available { MinUploadedAtFNVersion := 4400 }",
+        "    origin",
+        "  ) {",
+        "    GetComponent<public>(component_type: castable_subtype(component))<transacts><decides>: component_type",
+        "    GetParent<public>()<reads><decides>: entity",
+        "  }",
+        "",
+        "  (/Verse.org/SceneGraph:)Qualified<public> := module {",
+        "    tag_view<public> := class {}",
+        "  }",
+        "}",
+        "",
+        "Verse<public> := module {",
+        "  event<public><native>(t: type) := class(",
+        "    signalable(t),",
+        "    @available { MinUploadedAtFNVersion := 4300 }",
+        "    listenable(t)",
+        "  ) {",
+        "    Signal<native><override>(Val: t): void",
+        "",
+        "    (/Verse.org/Verse/event:)Verse_event_Variance<private>(: t): tuple(t, t) = external {}",
+        "  }",
+        "",
+        "  event<public>() := event(tuple())",
+        "",
+        "  awaitable<public><native>(t: type) := interface {",
+        "    Await<public>()<suspends>: t",
+        "  }",
+        "}",
+        "",
+        "TopLevel<public>: int = external {}",
+    ].join("\n");
+
+    const fortniteDigest = [
+        "# Module import path: /Fortnite.com/Characters",
+        "Characters<public> := module {",
+        "  fort_character<public><native> := interface<epic_internal><unique>(",
+        "    positional,",
+        "    healable,",
+        "    damageable",
+        "  ) {",
+        "    IsCrouching<public>()<transacts><decides>: void",
+        "",
+        "    TeleportTo<public>(",
+        "      Position: vector3,",
+        "      Rotation: rotation",
+        "    )<transacts><decides>: void",
+        "  }",
+        "",
+        "  GetFortCharacter<public>(Agent: agent)<transacts><decides>: fort_character = external {}",
+        "}",
+    ].join("\n");
+
+    it("keeps class kind for multi-line class and interface heads", () => {
+        const verse = parseDigestContent(verseDigest, "/Verse.org").entries;
+        const fortnite = parseDigestContent(fortniteDigest, "/Fortnite.com").entries;
+
+        expect(verse["chat_channel"]).toEqual([expect.objectContaining({ type: "class", modulePath: "/Verse.org/Chat" })]);
+        expect(verse["entity"]).toEqual([expect.objectContaining({ type: "class", modulePath: "/Verse.org/SceneGraph" })]);
+        expect(verse["awaitable"]).toEqual([expect.objectContaining({ type: "class", modulePath: "/Verse.org/Verse" })]);
+        expect(verse["event"]).toEqual([expect.objectContaining({ type: "class", modulePath: "/Verse.org/Verse" })]);
+        expect(fortnite["fort_character"]).toEqual([expect.objectContaining({ type: "class", modulePath: "/Fortnite.com/Characters" })]);
+    });
+
+    it("puts no class member and no continuation line at module scope", () => {
+        const verse = parseDigestContent(verseDigest, "/Verse.org").entries;
+        const fortnite = parseDigestContent(fortniteDigest, "/Fortnite.com").entries;
+
+        for (const member of ["Name", "Group", "Agent", "Channel", "Message", "GetComponent", "GetParent", "Signal", "Await", "has_tags", "origin", "signalable"]) {
+            expect(verse[member]).toBeUndefined();
+        }
+        for (const member of ["IsCrouching", "TeleportTo", "Position", "Rotation", "positional", "healable"]) {
+            expect(fortnite[member]).toBeUndefined();
+        }
+    });
+
+    it("reads a module-scope function after a class body and with a multi-line parameter list", () => {
+        const verse = parseDigestContent(verseDigest, "/Verse.org").entries;
+        const fortnite = parseDigestContent(fortniteDigest, "/Fortnite.com").entries;
+
+        expect(verse["SendMessage"]).toEqual([expect.objectContaining({ type: "function", modulePath: "/Verse.org/Chat" })]);
+        expect(fortnite["GetFortCharacter"]).toEqual([expect.objectContaining({ type: "function", modulePath: "/Fortnite.com/Characters" })]);
+    });
+
+    it("resolves the module import path comment, the scope qualifier and the closing brace", () => {
+        const { entries } = parseDigestContent(verseDigest, "/Verse.org");
+
+        expect(entries["Chat"][0].modulePath).toBe("/Verse.org/Chat");
+        expect(entries["Qualified"][0].modulePath).toBe("/Verse.org/SceneGraph/Qualified");
+        expect(entries["tag_view"][0].modulePath).toBe("/Verse.org/SceneGraph/Qualified");
+        expect(entries["Verse"][0].modulePath).toBe("/Verse.org/Verse");
+        expect(entries["TopLevel"]).toEqual([expect.objectContaining({ type: "variable", modulePath: "/Verse.org" })]);
+    });
+
+    it("reads nothing from inside a block comment", () => {
+        const { entries, moduleIndex } = parseDigestContent(verseDigest, "/Verse.org");
+
+        expect(entries["Ghost"]).toBeUndefined();
+        expect(entries["phantom"]).toBeUndefined();
+        expect(Object.keys(moduleIndex).some((path) => path.startsWith("/Wrong.path"))).toBe(false);
+        expect(entries["Chat"][0].modulePath).toBe("/Verse.org/Chat");
+    });
+
+    it("parses the 41.30 indented form of the same declarations to the same result", () => {
+        const indentedDigest = [
+            "# Copyright Epic Games, Inc. All Rights Reserved.",
+            "# Module import path: /Fortnite.com/Characters",
+            "Characters<public> := module:",
+            "    fort_character<native><public> := interface<unique><epic_internal>(positional, healable, damageable):",
+            "        IsCrouching<public>()<transacts><decides>:void",
+            "",
+            "        TeleportTo<public>(Position:vector3, Rotation:rotation)<transacts><decides>:void",
+            "",
+            "    GetFortCharacter<public>(Agent:agent)<transacts><decides>:fort_character = external {}",
+        ].join("\n");
+
+        expect(parseDigestContent(indentedDigest, "/Fortnite.com")).toEqual(parseDigestContent(fortniteDigest, "/Fortnite.com"));
+    });
+});

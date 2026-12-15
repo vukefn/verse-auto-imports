@@ -53,6 +53,92 @@ export function maskCommentsAndStrings(content: string): string {
         .join("\n");
 }
 
+/** One statement of a digest file, read by {@link readDigestStatements}. */
+export interface DigestStatement {
+    /**
+     * The statement's code, comments and literals blanked, trimmed, and its
+     * continuation lines joined with a space. Empty where the line holds only
+     * comment or whitespace.
+     */
+    code: string;
+    /** Indent width of the statement's first line, which is what opens and closes a block. */
+    indent: number;
+    /**
+     * The text of a whole-line `#` comment from its `#`, or null. Never set for
+     * text inside a `<# #>` block or a `<#>` body.
+     */
+    lineComment: string | null;
+}
+
+/** The paren and square-bracket depth after the masked line, from the depth before it. */
+function groupDepthAfter(masked: string, depth: number): number {
+    let next = depth;
+    for (const character of masked) {
+        if (character === "(" || character === "[") {
+            next++;
+        } else if ((character === ")" || character === "]") && next > 0) {
+            next--;
+        }
+    }
+    return next;
+}
+
+/**
+ * The statements of a machine-generated digest file, one per declaration head
+ * however many lines it spans.
+ *
+ * A line that leaves a `(` or `[` open is joined with the lines below it until
+ * the group closes, so a head whose parent or parameter list is broken across
+ * lines reads as one head, and its continuation lines never reach a caller as
+ * declarations or as indent changes. A `{` does not join: it opens a body whose
+ * members a caller must see line by line.
+ */
+export function readDigestStatements(content: string): DigestStatement[] {
+    const state: LexState = { depth: 0, markerIndent: null, openFrames: [], lineComment: null };
+    const statements: DigestStatement[] = [];
+    let open: { parts: string[]; indent: number; depth: number } | null = null;
+
+    for (const line of content.split("\n")) {
+        const lexed = lexVerseLine(line, state);
+        state.depth = lexed.depth;
+        state.markerIndent = lexed.markerIndent;
+        state.openFrames = lexed.openFrames;
+        state.lineComment = lexed.lineComment;
+
+        const code = lexed.masked.trim();
+        if (open !== null) {
+            if (code !== "") {
+                open.parts.push(code);
+                open.depth = groupDepthAfter(code, open.depth);
+            }
+            if (open.depth === 0) {
+                statements.push({ code: open.parts.join(" "), indent: open.indent, lineComment: null });
+                open = null;
+            }
+            continue;
+        }
+
+        if (code === "") {
+            const isLineComment = lexed.depthBefore === 0 && !lexed.insideIndentedComment && lexed.commentStart >= 0 && line[lexed.commentStart] === "#";
+            statements.push({ code: "", indent: 0, lineComment: isLineComment ? line.slice(lexed.commentStart).trim() : null });
+            continue;
+        }
+
+        const indent = indentOf(line, 0);
+        const depth = groupDepthAfter(code, 0);
+        if (depth > 0) {
+            open = { parts: [code], indent, depth };
+            continue;
+        }
+        statements.push({ code, indent, lineComment: null });
+    }
+
+    if (open !== null) {
+        statements.push({ code: open.parts.join(" "), indent: open.indent, lineComment: null });
+    }
+    return statements;
+}
+
 /**
  * Leading whitespace width of a whole line, each tab counted as four spaces, for
  * a scan that already holds the line rather than an offset into the file.

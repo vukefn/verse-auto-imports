@@ -18,16 +18,14 @@
  * assets parser and the project scan; only the policy over its answer lives
  * here.
  *
- * Comments are skipped only where `#` is the line's first non-whitespace
- * character. Verse also has `<# #>` and `<#>` comments, and a `#` after code or
- * inside a string is not a comment at all, so this is a narrower rule than the
- * language's. It holds because the digests are machine-generated and carry only
- * whole-line `#` comments; a hand-written file would need the masking that
- * ProjectPathScanner does.
+ * Lines are read through `readDigestStatements`, which masks every comment and
+ * literal and joins a head whose parent or parameter list spans lines, so the
+ * indented colon form and the braced form with multi-line heads read alike. A
+ * `# Module import path:` comment counts only as a whole-line `#` comment.
  */
 
 import { DeclarationKeyword, matchDeclarationHead } from "../utils/verseDeclarationHead";
-import { lineIndentWidth, popClosedBlocks } from "../utils/verseText";
+import { popClosedBlocks, readDigestStatements } from "../utils/verseText";
 
 /** A single importable declaration extracted from a digest file. */
 export interface DigestEntry {
@@ -197,14 +195,9 @@ export function parseDigestContent(content: string, rootDomain: string): ParsedD
         classBodyIndents.push(indent);
     };
 
-    for (const rawLine of content.split("\n")) {
-        const line = rawLine.trim();
-
+    for (const { code: line, indent, lineComment } of readDigestStatements(content)) {
         if (line === "") {
-            continue;
-        }
-        if (line.startsWith("#")) {
-            const commentMatch = line.match(MODULE_PATH_COMMENT_RE);
+            const commentMatch = lineComment?.match(MODULE_PATH_COMMENT_RE);
             if (commentMatch) {
                 pendingModulePath = commentMatch[1];
             }
@@ -215,7 +208,6 @@ export function parseDigestContent(content: string, rootDomain: string): ParsedD
             continue;
         }
 
-        const indent = lineIndentWidth(rawLine);
         // Holds frames rather than bare indents, so it cannot use
         // popClosedBlocks; the closing rule has to stay in step with it.
         while (moduleStack.length > 0 && indent <= moduleStack[moduleStack.length - 1].indent) {
