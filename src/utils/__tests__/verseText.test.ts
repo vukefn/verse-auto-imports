@@ -1,4 +1,4 @@
-import { countBraces, lineIndentWidth, maskCommentsAndStrings, popClosedBlocks, scanBraces } from "../verseText";
+import { countBraces, lineIndentWidth, maskCommentsAndStrings, popClosedBlocks, readDigestStatements, scanBraces } from "../verseText";
 
 /**
  * The masker's contract, rather than its lexing: which Verse constructs it
@@ -127,5 +127,30 @@ describe("popClosedBlocks", () => {
         const open: number[] = [];
         popClosedBlocks(open, 0);
         expect(open).toEqual([]);
+    });
+});
+
+describe("readDigestStatements", () => {
+    it("joins a head whose parent list spans lines into one statement at the head's indent", () => {
+        const statements = readDigestStatements(["  entity<public> := class(", "    has_tags,", "    origin", "  ) {", "    Field<public>: int = external {}", "  }"].join("\n"));
+
+        expect(statements).toEqual([
+            { code: "entity<public> := class( has_tags, origin ) {", indent: 2, lineComment: null },
+            { code: "Field<public>: int = external {}", indent: 4, lineComment: null },
+            { code: "}", indent: 2, lineComment: null },
+        ]);
+    });
+
+    it("reports a whole-line # comment, and nothing inside a block comment", () => {
+        const statements = readDigestStatements(["<#", "# Module import path: /Hidden", "Ghost := module {", "#>", "  # Module import path: /Shown"].join("\n"));
+
+        expect(statements.filter((statement) => statement.code !== "")).toEqual([]);
+        expect(statements.map((statement) => statement.lineComment).filter((comment) => comment !== null)).toEqual(["# Module import path: /Shown"]);
+    });
+
+    it("strips a trailing comment and does not count a paren inside it", () => {
+        const statements = readDigestStatements(["Foo<public>: int = external {} # (open", "Bar<public>: int = external {}"].join("\n"));
+
+        expect(statements.map((statement) => statement.code)).toEqual(["Foo<public>: int = external {}", "Bar<public>: int = external {}"]);
     });
 });

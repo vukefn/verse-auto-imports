@@ -50,6 +50,40 @@ describe("AssetsDigestParser.parseDigestContent", () => {
         });
     });
 
+    describe("44.00 brace form (issue #524)", () => {
+        const digest = [
+            "<#",
+            "Generated Digest of Verse API",
+            "ghost_asset<scoped {/mygame@fortnite.com/mygame}>:texture = external {}",
+            "Ghost<scoped {/mygame@fortnite.com/mygame}> := class(material) {}",
+            "#>",
+            "",
+            "image1<scoped {/mygame@fortnite.com/mygame}>: texture = external {}",
+            "TestMaterial<scoped {/mygame@fortnite.com/mygame}> := class<scoped {/mygame@fortnite.com/mygame}>(",
+            "  material",
+            ") {",
+            "  BaseColor<public>: texture = external {}",
+            "  GetColor<public>(",
+            "    Tint: color",
+            "  )<transacts>: vector3 = external {}",
+            "}",
+            "",
+            "Folder1<public> := module {",
+            "  image2<scoped {/mygame@fortnite.com/mygame}>: texture = external {}",
+            "  TestSphere<scoped {/mygame@fortnite.com/mygame}> := class<final><scoped {/mygame@fortnite.com/mygame}>(mesh_component) {",
+            "    Mesh<public>: mesh = external {}",
+            "  }",
+            "  image3<scoped {/mygame@fortnite.com/mygame}>: texture = external {}",
+            "}",
+        ].join("\n");
+
+        it("reads module-scope assets and classes, and skips class members", () => {
+            const names = AssetsDigestParser.parseDigestContent(digest);
+
+            expect(names).toEqual(["image1", "TestMaterial", "image2", "TestSphere", "image3"]);
+        });
+    });
+
     describe("pre-41.10 declaration shapes (older UEFN versions still supported)", () => {
         it("parses the legacy public/internal/private class and struct forms", () => {
             const names = AssetsDigestParser.parseDigestContent(["Foo<public> := class:", "Bar<internal> := struct:", "Baz<private> := class(parent):"].join("\n"));

@@ -18,7 +18,7 @@
  * **Comments and literals are the caller's problem.** This takes a trimmed line
  * and reads every character of it as code, so a caller whose input may hold a
  * comment or a string must mask first - `ProjectPathScanner` does, and the two
- * digest parsers rely on their input being machine-generated instead. The cost
+ * digest parsers read through `readDigestStatements`, which does. The cost
  * of not masking is a paren or a keyword inside a string literal on the head
  * line being read as structure.
  *
