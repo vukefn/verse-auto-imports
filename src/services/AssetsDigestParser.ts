@@ -5,7 +5,7 @@ import * as os from "os";
 import { logger } from "../utils";
 import { singleFlight } from "../utils/singleFlight";
 import { DeclarationHead, matchDeclarationHead } from "../utils/verseDeclarationHead";
-import { lineIndentWidth, popClosedBlocks } from "../utils/verseText";
+import { popClosedBlocks, readDigestStatements } from "../utils/verseText";
 import { ProjectPathHandler } from "../project";
 
 /**
@@ -190,11 +190,9 @@ export class AssetsDigestParser {
      * members (which share the instance declaration shape) are not mistaken for
      * asset names.
      *
-     * Comments are skipped only where `#` is the line's first non-whitespace
-     * character, which is narrower than Verse's own rule: `<# #>` and `<#>`
-     * comments, a `#` after code, and a `#` inside a string are all missed.
-     * UEFN generates this file and writes only whole-line `#` comments into it,
-     * so the narrow rule holds here.
+     * Lines are read through `readDigestStatements`, as the API digest parser
+     * reads them, so comments and literals are masked and a head whose parent
+     * or parameter list spans lines reads as one head.
      *
      * @param content Raw text of the Assets.digest.verse file.
      * @returns The distinct asset type names, in first-seen order.
@@ -205,10 +203,8 @@ export class AssetsDigestParser {
         // and methods rather than top-level assets.
         const classBodyIndents: number[] = [];
 
-        for (const rawLine of content.split("\n")) {
-            const indent = lineIndentWidth(rawLine);
-            const line = rawLine.trim();
-            if (line === "" || line.startsWith("#")) {
+        for (const { code: line, indent } of readDigestStatements(content)) {
+            if (line === "") {
                 continue;
             }
 
