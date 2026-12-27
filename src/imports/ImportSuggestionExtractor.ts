@@ -1,6 +1,6 @@
 import * as vscode from "vscode";
 import { logger, settingsFor } from "../utils";
-import { DiagnosticPosition, ImportSuggestion, ImportSuggestionSource, ImportConfidence, MissingImports } from "../types";
+import { DiagnosticPosition, ImportSuggestion, ImportSuggestionSource, ImportConfidence, MissingImports, QualifiedNameSuggestion } from "../types";
 import { DigestParser, AssetsDigestParser } from "../services";
 import { ImportFormatter } from "./ImportFormatter";
 
@@ -12,8 +12,10 @@ const PATTERNS = {
     DID_YOU_MEAN_ANY: /Did you mean any of:\s*\n(.+)/s,
     /** "Did you forget to specify one of:\nusing { /Path }" */
     FORGET_ONE_OF: /Did you forget to specify one of:\s*\n((?:using \{[^}]+\}\s*\n?)+)/s,
-    /** "Identifier X could be one of many types: (/Path1:)X or (/Path2:)X" */
-    IDENTIFIER_MANY_TYPES: /Identifier \w+ could be one of many types:\s*(.+)/,
+    /** "Identifier X could be one of many types: (/Path1:)X, (/Path2:)X, or (/Path3:)X" */
+    IDENTIFIER_MANY_TYPES: /Identifier (\w+) could be one of many types:\s*(.+)/,
+    /** What separates the types in that list: " or " between two, ", " and ", or " among more. */
+    TYPE_SEPARATOR: /,\s*(?:or\s+)?|\s+or\s+/,
     /** "Did you forget to specify using { /Path }" */
     FORGET_SINGLE: /Did you forget to specify using \{ (\/[^}]+) \}/,
     /** "Unknown identifier `x`. Did you forget to specify using { /Path }" */
@@ -31,8 +33,8 @@ const PATTERNS = {
     MIXED_JOINER: / or [Dd]id you forget to specify /,
     /** Extracts path from "using { /Path }" */
     USING_PATH: /using \{ (\/[^}]+) \}/g,
-    /** Extracts path from "(/Path:)" format */
-    PATH_IN_PARENS: /\((\/[^:)]+):\)/g,
+    /** A type qualified by its module's path, "(/Path:)X" */
+    QUALIFIED_TYPE: /^\((\/[^():]+):\)(\w+)$/,
 } as const;
 
 /**
@@ -56,6 +58,12 @@ interface ImportCandidate {
     description: string;
 }
 
+/** One type that an ambiguous identifier can refer to. */
+interface QualifiedType {
+    modulePath: string;
+    qualifiedName: string;
+}
+
 /**
  * Classification of a single compiler message. Both extraction entry points
  * (suggestion extraction for auto-import/quick fixes and path extraction for
@@ -67,6 +75,7 @@ type DiagnosticClassification =
     | { kind: "none" }
     | { kind: "multiOption"; candidates: ImportCandidate[] }
     | { kind: "singleImport"; candidate: ImportCandidate }
+    | { kind: "ambiguousType"; identifier: string; types: QualifiedType[] }
     | { kind: "identifier"; identifier: string; inferred?: ImportCandidate };
 
 /**
@@ -95,15 +104,30 @@ export class ImportSuggestionExtractor {
         return paths;
     }
 
-    /** Every path written as `(/Path:)`, the form used by "could be one of many types". */
-    private extractParenPaths(text: string): string[] {
-        const paths: string[] = [];
-        const pattern = new RegExp(PATTERNS.PATH_IN_PARENS.source, "g");
-        let match: RegExpExecArray | null;
-        while ((match = pattern.exec(text)) !== null) {
-            paths.push(match[1]);
+    /**
+     * The identifier and the types behind a "could be one of many types"
+     * message, or null for any other message.
+     *
+     * An option that is not exactly a qualified form of the identifier is
+     * dropped, because each one is offered as a replacement for it.
+     */
+    private parseAmbiguousType(errorMessage: string): { identifier: string; types: QualifiedType[] } | null {
+        const match = errorMessage.match(PATTERNS.IDENTIFIER_MANY_TYPES);
+        if (!match) {
+            return null;
         }
-        return paths;
+
+        const [, identifier, list] = match;
+        const types: QualifiedType[] = [];
+        for (const option of list.trim().split(PATTERNS.TYPE_SEPARATOR)) {
+            const type = option.match(PATTERNS.QUALIFIED_TYPE);
+            if (type && type[2] === identifier) {
+                types.push({ modulePath: type[1], qualifiedName: option });
+            } else {
+                logger.debug("ImportSuggestionExtractor", `Dropping type that does not qualify ${identifier}: ${option}`);
+            }
+        }
+        return { identifier, types };
     }
 
     /**
@@ -226,7 +250,7 @@ export class ImportSuggestionExtractor {
      * matched at all, [] when one matched but no option was importable, such as
      * a list of bare identifiers.
      *
-     * The mixed pattern is tried first and stands in front of all three below,
+     * The mixed pattern is tried first and stands in front of both below,
      * because a non-null result never falls back into the cascade. A mixed
      * message also matches the same-package pattern, which would read the
      * joined tail as options and drop every candidate but the first.
@@ -246,13 +270,6 @@ export class ImportSuggestionExtractor {
         if (match2) {
             const options = this.extractUsingPaths(match2[1]);
             logger.debug("ImportSuggestionExtractor", `Found ${options.length} multi-options (pattern 2): ${options.join(", ")}`);
-            return options.map((path) => ({ path, description: `Import from ${path}` }));
-        }
-
-        const match3 = errorMessage.match(PATTERNS.IDENTIFIER_MANY_TYPES);
-        if (match3) {
-            const options = this.extractParenPaths(match3[1]);
-            logger.debug("ImportSuggestionExtractor", `Found ${options.length} multi-options (pattern 3): ${options.join(", ")}`);
             return options.map((path) => ({ path, description: `Import from ${path}` }));
         }
 
@@ -300,7 +317,14 @@ export class ImportSuggestionExtractor {
             return { kind: "none" };
         }
 
-        // Multi-option patterns first. A single surviving candidate is
+        // The compiler reports this only when every listed module is already
+        // imported, so the paths in it must not reach the import patterns.
+        const ambiguousType = this.parseAmbiguousType(errorMessage);
+        if (ambiguousType) {
+            return { kind: "ambiguousType", ...ambiguousType };
+        }
+
+        // Multi-option patterns before single-option ones. A single surviving candidate is
         // unambiguous; an empty result falls through so the unknown-identifier
         // handling below still gets a chance to resolve the message.
         const candidates = this.parseMultiOptionCandidates(errorMessage);
@@ -355,6 +379,19 @@ export class ImportSuggestionExtractor {
     }
 
     /**
+     * The path `behavior.ambiguousImports` sets for an identifier, or undefined
+     * when it sets none.
+     *
+     * The identifier comes from the user's code, so a plain property read would
+     * answer `toString` with the method every object inherits.
+     */
+    private configuredPathFor(identifier: string, config: vscode.WorkspaceConfiguration): string | undefined {
+        const mappings = config.get<Record<string, unknown>>("behavior.ambiguousImports", DEFAULT_AMBIGUOUS_IMPORTS) ?? {};
+        const path = Object.prototype.hasOwnProperty.call(mappings, identifier) ? mappings[identifier] : undefined;
+        return typeof path === "string" && path.trim() !== "" ? path.trim() : undefined;
+    }
+
+    /**
      * The import suggestions the digest files offer for an identifier. Empty
      * unless `experimental.useDigestFiles` is on, and empty rather than
      * throwing when the lookup fails.
@@ -402,8 +439,11 @@ export class ImportSuggestionExtractor {
      * ones included - the quick-fix menu is where the user picks between them.
      *
      * An unknown identifier is resolved in a fixed order: a configured
-     * ambiguous mapping first, then the digest lookup, then the path inferred
-     * from a "Did you mean". The order is the precedence, most specific first.
+     * ambiguous mapping first, then the paths the message states, then the
+     * digest lookup, then the path inferred from a "Did you mean".
+     *
+     * Empty for an identifier that several imported modules declare, which
+     * extractQualifiedNameSuggestions answers instead.
      *
      * @param resource The document the message was reported on. Pass it
      *   wherever one exists: `behavior.importSyntax` is resource-scoped, and a
@@ -416,13 +456,21 @@ export class ImportSuggestionExtractor {
 
         const config = settingsFor(resource);
         const preferDotSyntax = config.get<string>("behavior.importSyntax", "curly") === "dot";
-        const ambiguousImportMappings = config.get<Record<string, string>>("behavior.ambiguousImports", DEFAULT_AMBIGUOUS_IMPORTS);
 
         const classification = this.classifyMessage(errorMessage);
+
+        const unknownIdentifier = classification.kind === "ignored" ? undefined : errorMessage.match(PATTERNS.UNKNOWN_IDENTIFIER)?.[1];
+        const configuredPath = unknownIdentifier === undefined ? undefined : this.configuredPathFor(unknownIdentifier, config);
+        if (configuredPath !== undefined) {
+            const importStatement = this.formatter.formatImportStatement(configuredPath, preferDotSyntax);
+            logger.debug("ImportSuggestionExtractor", `Using configured path for ${unknownIdentifier}: ${importStatement}`);
+            return [this.createImportSuggestion(importStatement, "error_message", "high", `Configured import for ${unknownIdentifier}`)];
+        }
 
         switch (classification.kind) {
             case "ignored":
             case "none":
+            case "ambiguousType":
                 logger.debug("ImportSuggestionExtractor", "No import suggestions found in error message");
                 return [];
 
@@ -439,13 +487,6 @@ export class ImportSuggestionExtractor {
             }
 
             case "identifier": {
-                if (ambiguousImportMappings[classification.identifier]) {
-                    const preferredPath = ambiguousImportMappings[classification.identifier];
-                    const importStatement = this.formatter.formatImportStatement(preferredPath, preferDotSyntax);
-                    logger.debug("ImportSuggestionExtractor", `Using configured path for ambiguous class ${classification.identifier}: ${importStatement}`);
-                    return [this.createImportSuggestion(importStatement, "error_message", "high", `Configured import for ${classification.identifier}`)];
-                }
-
                 const digestSuggestions = await this.lookupIdentifierInDigest(classification.identifier, resource);
                 if (digestSuggestions.length > 0) {
                     logger.debug("ImportSuggestionExtractor", `Found digest-based suggestions for unknown identifier: ${classification.identifier}`);
@@ -467,6 +508,23 @@ export class ImportSuggestionExtractor {
                 return exhaustive;
             }
         }
+    }
+
+    /**
+     * The qualified names that can replace an identifier which several imported
+     * modules declare. Empty for every other message.
+     *
+     * @param resource The document the message was reported on.
+     */
+    extractQualifiedNameSuggestions(errorMessage: string, resource?: vscode.Uri): QualifiedNameSuggestion[] {
+        const classification = this.classifyMessage(errorMessage);
+        if (classification.kind !== "ambiguousType") {
+            return [];
+        }
+
+        const { identifier, types } = classification;
+        const configuredPath = this.configuredPathFor(identifier, settingsFor(resource));
+        return types.map(({ modulePath, qualifiedName }) => ({ identifier, qualifiedName, isConfigured: modulePath === configuredPath }));
     }
 
     /**
@@ -520,6 +578,7 @@ export class ImportSuggestionExtractor {
                     logger.debug("ImportSuggestionExtractor", `Skipping ambiguous diagnostic with ${classification.candidates.length} candidates`);
                     break;
 
+                case "ambiguousType":
                 case "ignored":
                 case "none":
                     break;

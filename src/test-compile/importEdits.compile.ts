@@ -1,23 +1,26 @@
 import { findEpicServer } from "./epicServer";
-import { autoImport, ExtensionEdit, optimizeImports } from "./extensionEdits";
+import { autoImport, ExtensionEdit, optimizeImports, replaceWithQualifiedName } from "./extensionEdits";
 import { CompileError, compileVerse } from "./verseCompiler";
 import { VerseSources } from "./verseProject";
 
 const EDITED_FILE = "main.verse";
 
-const EDITS = { "auto-import": autoImport, "Optimize Imports": optimizeImports } satisfies Record<string, ExtensionEdit>;
+const EDITS = { "auto-import": autoImport, "Optimize Imports": optimizeImports, "Replace with": replaceWithQualifiedName } satisfies Record<string, ExtensionEdit>;
 type EditName = keyof typeof EDITS;
 
+/** The edits that add a missing import. */
+const IMPORT_EDITS: EditName[] = ["auto-import", "Optimize Imports"];
+
 /**
- * A project that compiles without errors once `main.verse` has the right
- * imports. Before the edit, its only errors may be missing imports, so every
- * error after the edit is one that the edit made or did not fix.
+ * A project that compiles without errors once the edit is made. Before the
+ * edit, its only errors may be ones the extension reads, so every error after
+ * the edit is one that the edit made or did not fix.
  */
 interface ImportEditCase {
     name: string;
     main: string;
     otherFiles?: VerseSources;
-    /** Both edits unless given: auto-import does nothing in a file that compiles. */
+    /** IMPORT_EDITS unless given: auto-import does nothing in a file that compiles. */
     edits?: EditName[];
     /**
      * The issue that fixes this case, for each edit that fails today. The
@@ -94,11 +97,16 @@ const CASES: ImportEditCase[] = [
         name: "error on a using line, which needs the new import above it",
         main: lines("using { /Fortnite.com/Devices }", "using { Random }", ...DEVICE),
     },
+    {
+        name: "type that two imported modules declare",
+        main: lines("using { /Verse.org/SpatialMath }", "using { /UnrealEngine.com/Temporary/SpatialMath }", "", "marker := class:", "    Position:vector3 = vector3{}"),
+        edits: ["Replace with"],
+    },
 ];
 
 const server = findEpicServer();
 
-const TESTS = CASES.flatMap(({ name, main, otherFiles, edits = Object.keys(EDITS) as EditName[], knownFailures = {} }) => {
+const TESTS = CASES.flatMap(({ name, main, otherFiles, edits = IMPORT_EDITS, knownFailures = {} }) => {
     const compile = (text: string): Promise<CompileError[]> => compileVerse(server, { ...otherFiles, [EDITED_FILE]: text });
     let before: Promise<CompileError[]> | undefined;
     const compileBefore = (): Promise<CompileError[]> => (before ??= compile(main));
@@ -112,9 +120,9 @@ const TESTS = CASES.flatMap(({ name, main, otherFiles, edits = Object.keys(EDITS
 // and in one list, because jest runs `describe` blocks one after another.
 test.concurrent.each(TESTS)("$name: $edit", async ({ edit, main, compile, compileBefore, issue }) => {
     const before = await compileBefore();
-    const invalid = before.filter(({ message }) => !message.includes("Did you forget to specify"));
+    const invalid = before.filter(({ message }) => !/Did you forget to specify|could be one of many types/.test(message));
     if (invalid.length > 0) {
-        throw new Error(`The case is wrong: before the edit it has errors other than a missing import\n${report(main, invalid)}`);
+        throw new Error(`The case is wrong: before the edit it has errors that the extension does not read\n${report(main, invalid)}`);
     }
 
     const edited = await EDITS[edit](main, before);

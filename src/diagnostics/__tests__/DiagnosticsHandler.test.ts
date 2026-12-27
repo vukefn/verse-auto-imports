@@ -166,6 +166,22 @@ describe("DiagnosticsHandler auto-import suppression", () => {
         expect(importHandler.addImportsToDocument).toHaveBeenCalledTimes(1);
     });
 
+    it("imports for the other diagnostics when one fails (#535)", async () => {
+        const importHandler = makeImportHandler();
+        (importHandler.extractImportSuggestions as jest.Mock).mockRejectedValueOnce(new Error("extraction failed"));
+        (vscode.languages.getDiagnostics as jest.Mock).mockReturnValue([
+            { message: "Unknown identifier `toString`.", range: { start: { line: 3 } } },
+            { message: "Unknown identifier `button_device`.", range: { start: { line: 7 } } },
+        ]);
+        const handler = new DiagnosticsHandler(vscode.window.createOutputChannel("test"), importHandler, () => false);
+        handler.setDelay(DELAY_MS);
+
+        await handler.handle(makeDocument());
+        await jest.advanceTimersByTimeAsync(DELAY_MS);
+
+        expect((importHandler.addImportsToDocument as jest.Mock).mock.calls[0][1]).toEqual(["using { /Fortnite.com/Devices }"]);
+    });
+
     // Regression: the debounce timer re-reads the auto-import decision when it
     // fires, so a snooze started while a timer is already pending suppresses
     // that import too. Gating only where the timer is scheduled left a window

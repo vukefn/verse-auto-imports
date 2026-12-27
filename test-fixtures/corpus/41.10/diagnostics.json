@@ -116,17 +116,17 @@
         {
             "id": "identifier-many-types",
             "source": "synthetic",
-            "context": "ambiguous type identifier; Optimize must not bulk-add both",
+            "context": "ambiguous type identifier; both modules are already imported, so no import is offered",
             "message": "Identifier vector3 could be one of many types: (/Verse.org/SpatialMath:)vector3 or (/UnrealEngine.com/Temporary/SpatialMath:)vector3",
             "expected": {
-                "suggestions": ["using { /Verse.org/SpatialMath }", "using { /UnrealEngine.com/Temporary/SpatialMath }"],
+                "suggestions": [],
                 "optimizePaths": []
             }
         },
         {
             "id": "unknown-identifier-bare-ambiguous",
             "source": "synthetic",
-            "context": "bare unknown identifier with no inline suggestion; settings configures a behavior.ambiguousImports mapping for vector3, so extraction resolves it without any inline hint (issue #77 regression, also asserted by the integration suite, which sets the same mapping explicitly rather than relying on a shipped default).",
+            "context": "bare unknown identifier with no inline suggestion; settings configures a behavior.ambiguousImports mapping for vector3, so extraction resolves it without any inline hint (issue #77 regression).",
             "message": "Unknown identifier `vector3`.\nUsed inside module /vukefn@fortnite.com/VerseAutoImports/Scripts.",
             "settings": {
                 "behavior.ambiguousImports": { "vector3": "/UnrealEngine.com/Temporary/SpatialMath" }

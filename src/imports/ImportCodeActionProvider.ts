@@ -1,13 +1,14 @@
 import * as vscode from "vscode";
 import { logger, settingsFor } from "../utils";
-import { ImportSuggestion } from "../types";
+import { ImportSuggestion, QualifiedNameSuggestion } from "../types";
 import { ImportHandler } from "./ImportHandler";
 
 /**
- * Turns the imports a Verse diagnostic suggests into quick fixes.
+ * Turns the imports a Verse diagnostic suggests into quick fixes, and the types
+ * it lists for an ambiguous identifier into replacements for that identifier.
  *
  * The suggestions come from the diagnostic's own message, so a compiler error
- * naming no import produces no action.
+ * naming neither produces no action.
  */
 export class ImportCodeActionProvider implements vscode.CodeActionProvider {
     /**
@@ -24,10 +25,10 @@ export class ImportCodeActionProvider implements vscode.CodeActionProvider {
     ) {}
 
     /**
-     * A quick fix for every import the diagnostics at this range suggest, or
-     * undefined when they suggest none.
+     * A quick fix for everything the diagnostics at this range suggest, or
+     * undefined when they suggest nothing.
      *
-     * The first action of each diagnostic is marked preferred, so which
+     * The first import of each diagnostic is marked preferred, so which
      * suggestion the editor offers first depends on the sort.
      */
     async provideCodeActions(document: vscode.TextDocument, range: vscode.Range, context: vscode.CodeActionContext, token: vscode.CancellationToken): Promise<vscode.CodeAction[] | undefined> {
@@ -48,7 +49,16 @@ export class ImportCodeActionProvider implements vscode.CodeActionProvider {
                 return undefined;
             }
 
-            const suggestions = await this.importHandler.extractImportSuggestions(diagnostic.message, document.uri);
+            // Caught here so that one diagnostic that fails leaves the quick
+            // fixes of the others in the menu.
+            let suggestions: ImportSuggestion[];
+            try {
+                codeActions.push(...this.createQualifiedNameActions(diagnostic, document, sortAlphabetically));
+                suggestions = await this.importHandler.extractImportSuggestions(diagnostic.message, document.uri);
+            } catch (error) {
+                logger.error("ImportCodeActionProvider", `Error creating quick fixes for diagnostic: ${diagnostic.message}`, error);
+                continue;
+            }
 
             if (suggestions.length === 0) {
                 continue;
@@ -85,6 +95,33 @@ export class ImportCodeActionProvider implements vscode.CodeActionProvider {
         }
 
         return sorted;
+    }
+
+    /**
+     * One replacement for each type an ambiguous identifier can refer to, the
+     * configured one first. Only that one is preferred: without a mapping
+     * nothing says which type the user means.
+     *
+     * Empty when the text at the diagnostic is no longer the identifier, since
+     * a diagnostic outlives the edit that moved or fixed its code.
+     */
+    private createQualifiedNameActions(diagnostic: vscode.Diagnostic, document: vscode.TextDocument, sortAlphabetically: boolean): vscode.CodeAction[] {
+        const suggestions = this.importHandler.extractQualifiedNameSuggestions(diagnostic.message, document.uri);
+        if (suggestions.length === 0 || document.getText(diagnostic.range) !== suggestions[0].identifier) {
+            return [];
+        }
+
+        const byName = (a: QualifiedNameSuggestion, b: QualifiedNameSuggestion): number => (sortAlphabetically ? a.qualifiedName.localeCompare(b.qualifiedName) : 0);
+        const sorted = [...suggestions].sort((a, b) => Number(b.isConfigured) - Number(a.isConfigured) || byName(a, b));
+
+        return sorted.map(({ qualifiedName, isConfigured }) => {
+            const action = new vscode.CodeAction(`Replace with ${qualifiedName}`, vscode.CodeActionKind.QuickFix);
+            action.isPreferred = isConfigured;
+            action.diagnostics = [diagnostic];
+            action.edit = new vscode.WorkspaceEdit();
+            action.edit.replace(document.uri, diagnostic.range, qualifiedName);
+            return action;
+        });
     }
 
     private createQuickFixAction(suggestion: ImportSuggestion, diagnostic: vscode.Diagnostic, document: vscode.TextDocument, isPreferred: boolean, showDescriptions: boolean): vscode.CodeAction {

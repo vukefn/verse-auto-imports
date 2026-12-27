@@ -177,7 +177,15 @@ export class DiagnosticsHandler {
                 let hasMultiOptionSuggestions = false;
 
                 for (const diagnostic of currentDiagnostics) {
-                    const suggestions = await this.importHandler.extractImportSuggestions(diagnostic.message, document.uri);
+                    // Caught here so that one diagnostic that fails does not
+                    // cost the file the imports of the others.
+                    let suggestions: ImportSuggestion[];
+                    try {
+                        suggestions = await this.importHandler.extractImportSuggestions(diagnostic.message, document.uri);
+                    } catch (error) {
+                        logger.error("DiagnosticsHandler", `Error extracting imports from diagnostic: ${diagnostic.message}`, error);
+                        continue;
+                    }
 
                     if (suggestions.length === 0) {
                         continue;

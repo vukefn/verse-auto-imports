@@ -21,6 +21,15 @@ export interface ImportSuggestion {
     modulePath?: string;
 }
 
+/** One qualified name that can replace an identifier which several imported modules declare. */
+export interface QualifiedNameSuggestion {
+    identifier: string;
+    /** The identifier behind its module's path, e.g. `(/Verse.org/SpatialMath:)vector3`. */
+    qualifiedName: string;
+    /** Whether `behavior.ambiguousImports` names this module for the identifier. */
+    isConfigured: boolean;
+}
+
 /**
  * Where a diagnostic was reported: its range's 0-based start line and start
  * character. Structurally a vscode.Position, kept as a bare shape so the pure

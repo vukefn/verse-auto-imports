@@ -91,12 +91,77 @@ describe("ImportSuggestionExtractor", () => {
             expect(suggestions.every((s) => s.confidence === "high")).toBe(true);
         });
 
-        it("should return one suggestion per path in a 'could be one of many types' message", async () => {
-            const errorMessage = "Identifier vector3 could be one of many types: (/Verse.org/SpatialMath:)vector3 or (/UnrealEngine.com/Temporary/SpatialMath:)vector3";
+        describe("with a configured mapping for vector3 (#535)", () => {
+            const VERSE = "/Verse.org/SpatialMath";
+            const TEMPORARY = "/UnrealEngine.com/Temporary/SpatialMath";
+            const USED_INSIDE = "Used inside class /mygame@fortnite.com/mygame/p.";
 
-            const suggestions = await extractor.extractImportSuggestions(errorMessage);
+            const configure = (mapping: unknown): void => {
+                (vscode.workspace.getConfiguration as jest.Mock).mockReturnValueOnce(mappingConfig(mapping));
+            };
+            const mappingConfig = (mapping: unknown) => ({
+                get: jest.fn().mockImplementation((key: string, defaultValue?: unknown) => (key === "behavior.ambiguousImports" ? mapping : defaultValue)),
+                update: jest.fn().mockResolvedValue(undefined),
+            });
 
-            expect(suggestions.map((s) => s.importStatement)).toEqual(["using { /Verse.org/SpatialMath }", "using { /UnrealEngine.com/Temporary/SpatialMath }"]);
+            afterEach(() => {
+                // Drops a queued config that the extraction did not read.
+                const getConfiguration = vscode.workspace.getConfiguration as jest.Mock;
+                const original = getConfiguration.getMockImplementation();
+                getConfiguration.mockReset();
+                getConfiguration.mockImplementation(original);
+            });
+
+            it.each([
+                ["one of two paths", `Did you forget to specify one of:\nusing { ${VERSE} }\nusing { ${TEMPORARY} }`],
+                ["a single path", `Did you forget to specify using { ${VERSE} }`],
+            ])("reads the mapping before %s in the message", async (_name, hint) => {
+                configure({ vector3: TEMPORARY });
+
+                const suggestions = await extractor.extractImportSuggestions(`Unknown identifier \`vector3\`.\n${USED_INSIDE}\n ${hint}`);
+
+                expect(suggestions.map((s) => s.importStatement)).toEqual([`using { ${TEMPORARY} }`]);
+            });
+
+            it.each([[{ vector3: 5 }], [{ vector3: " " }], [null]])("ignores the unusable mapping %j", async (mapping) => {
+                configure(mapping);
+
+                const suggestions = await extractor.extractImportSuggestions(`Unknown identifier \`vector3\`.\n${USED_INSIDE}\n Did you forget to specify using { ${VERSE} }`);
+
+                expect(suggestions.map((s) => s.importStatement)).toEqual([`using { ${VERSE} }`]);
+            });
+        });
+
+        it.each(["toString", "valueOf"])("should not read the inherited method %s as a mapping (#535)", async (identifier) => {
+            await expect(extractor.extractImportSuggestions(`Unknown identifier \`${identifier}\`.\nUsed inside function /mygame@fortnite.com/mygame/F.\n`)).resolves.toEqual([]);
+        });
+
+        describe("types that several imported modules declare (#535)", () => {
+            const TWO_TYPES = "Identifier vector3 could be one of many types: (/Verse.org/SpatialMath:)vector3 or (/UnrealEngine.com/Temporary/SpatialMath:)vector3";
+            const names = (message: string): string[] => extractor.extractQualifiedNameSuggestions(message).map(({ qualifiedName }) => qualifiedName);
+
+            it("suggests no import, because the modules are already imported", async () => {
+                expect(await extractor.extractImportSuggestions(TWO_TYPES)).toEqual([]);
+            });
+
+            it("suggests the qualified name of each of two types", () => {
+                expect(names(TWO_TYPES)).toEqual(["(/Verse.org/SpatialMath:)vector3", "(/UnrealEngine.com/Temporary/SpatialMath:)vector3"]);
+            });
+
+            it("suggests the qualified name of each of three types", () => {
+                const message =
+                    "Identifier vector3 could be one of many types: (/Verse.org/SpatialMath:)vector3, (/UnrealEngine.com/Temporary/SpatialMath:)vector3, or (/mygame@fortnite.com/mygame:)vector3";
+
+                expect(names(message)).toEqual(["(/Verse.org/SpatialMath:)vector3", "(/UnrealEngine.com/Temporary/SpatialMath:)vector3", "(/mygame@fortnite.com/mygame:)vector3"]);
+            });
+
+            it("drops an option that does not qualify the identifier", () => {
+                expect(names("Identifier vector3 could be one of many types: vector3 or (/A:)vector2 or (/B:)vector3")).toEqual(["(/B:)vector3"]);
+            });
+
+            it("suggests nothing for another message", () => {
+                expect(names("Unknown identifier `vector3`. Did you forget to specify using { /Verse.org/SpatialMath }")).toEqual([]);
+            });
         });
 
         it("should infer the module path from a single 'Did you mean Module.Member' suggestion", async () => {

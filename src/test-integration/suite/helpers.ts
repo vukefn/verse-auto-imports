@@ -18,14 +18,13 @@ interface CorpusEntry {
 }
 
 interface CorpusFile {
-    uefnVersion: string;
     entries: CorpusEntry[];
 }
 
 const REPO_ROOT = path.resolve(__dirname, "..", "..", "..");
-const CORPUS_PATH = path.join(REPO_ROOT, "test-fixtures", "corpus", "41.10", "diagnostics.json");
+const CORPUS_ROOT = path.join(REPO_ROOT, "test-fixtures", "corpus");
 
-let corpusCache: CorpusFile | null = null;
+let corpusCache: CorpusEntry[] | null = null;
 
 /**
  * Loads a recorded compiler message from the diagnostics corpus. The corpus is
@@ -34,11 +33,14 @@ let corpusCache: CorpusFile | null = null;
  */
 export function corpusMessage(id: string): string {
     if (!corpusCache) {
-        corpusCache = JSON.parse(fs.readFileSync(CORPUS_PATH, "utf8")) as CorpusFile;
+        corpusCache = fs
+            .readdirSync(CORPUS_ROOT, { withFileTypes: true })
+            .filter((folder) => folder.isDirectory())
+            .flatMap((folder) => (JSON.parse(fs.readFileSync(path.join(CORPUS_ROOT, folder.name, "diagnostics.json"), "utf8")) as CorpusFile).entries);
     }
-    const entry = corpusCache.entries.find((candidate) => candidate.id === id);
+    const entry = corpusCache.find((candidate) => candidate.id === id);
     if (!entry) {
-        throw new Error(`Corpus entry '${id}' not found in ${CORPUS_PATH}`);
+        throw new Error(`Corpus entry '${id}' not found in ${CORPUS_ROOT}`);
     }
     return entry.message;
 }

@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { DiagnosticPositionsByPath, DiagnosticPositionsByStatement, ImportSuggestion, MissingImports } from "../types";
+import { DiagnosticPositionsByPath, DiagnosticPositionsByStatement, ImportSuggestion, MissingImports, QualifiedNameSuggestion } from "../types";
 import { AssetsDigestParser } from "../services";
 import { ImportFormatter } from "./ImportFormatter";
 import { ImportSuggestionExtractor } from "./ImportSuggestionExtractor";
@@ -36,6 +36,11 @@ export class ImportHandler {
      */
     async extractImportSuggestions(errorMessage: string, resource?: vscode.Uri): Promise<ImportSuggestion[]> {
         return this.suggestionExtractor.extractImportSuggestions(errorMessage, resource);
+    }
+
+    /** @param resource The document the message was reported on. */
+    extractQualifiedNameSuggestions(errorMessage: string, resource?: vscode.Uri): QualifiedNameSuggestion[] {
+        return this.suggestionExtractor.extractQualifiedNameSuggestions(errorMessage, resource);
     }
 
     async addImportsToDocument(document: vscode.TextDocument, importStatements: string[], diagnosticPositionsByStatement?: DiagnosticPositionsByStatement): Promise<boolean> {
