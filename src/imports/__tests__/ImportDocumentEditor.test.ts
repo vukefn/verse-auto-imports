@@ -740,6 +740,17 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
             );
         });
 
+        it("keeps each comment on its import when two moved imports are sorted", () => {
+            expect(organize("using { Random }\n# for B\nusing { /B }\n# for A\nusing { /A }\n\ncode()\n", { "/A": 0, "/B": 0 }, curlySorted)).toBe(
+                "# for A\nusing { /A }\n# for B\nusing { /B }\nusing { Random }\n\ncode()\n",
+            );
+        });
+
+        it("moves no relative import, which can need an import that it would pass", () => {
+            const input = "using { Random }\nusing { /Proj }\nusing { Foo }\n\ncode()\n";
+            expect(organize(input, { Foo: 0 })).toBe(input);
+        });
+
         it("moves an import on a last line with no line break", () => {
             expect(organize("using { Random }\r\nusing { /Verse.org }", { "/Verse.org": 0 })).toMatch(/^using \{ \/Verse\.org \}\r\nusing \{ Random \}(\r\n)?$/);
         });

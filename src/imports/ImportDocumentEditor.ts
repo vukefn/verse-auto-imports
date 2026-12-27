@@ -493,8 +493,9 @@ export class ImportDocumentEditor {
      * above it asks for, comments attached to it included, and the positions
      * of the diagnostics in the returned text.
      *
-     * Only a relative import is a reason to move: an absolute one resolves
-     * wherever it is. An import that is pinned to its line stays there.
+     * Only a relative import is a reason to move, and only an absolute one
+     * moves: a relative one could lose the import that it resolves through.
+     * An import that is pinned to its line stays there.
      */
     private moveImportsUp(text: string, diagnosticPositionsByPath: DiagnosticPositionsByPath, eol: LineEnding): { text: string; diagnosticPositionsByPath: DiagnosticPositionsByPath } {
         const unchanged = { text, diagnosticPositionsByPath };
@@ -511,6 +512,9 @@ export class ImportDocumentEditor {
 
         const moves: { start: number; endExclusive: number; target: number }[] = [];
         for (const path of this.newPaths([...diagnosticPositionsByPath.keys()], new Set())) {
+            if (this.formatter.resolvesAgainstScopeAbove(path)) {
+                continue;
+            }
             const consumer = this.highestDiagnosed(relativeImports, path, diagnosticPositionsByPath);
             if (!consumer || imports.some((imp) => imp.path === path && imp.startLine <= consumer.endLine)) {
                 continue;
@@ -832,7 +836,10 @@ export class ImportDocumentEditor {
         const moved = this.moveImportsUp(text, diagnosticPositionsByPath, eol);
         const lines = moved.text.split(LINE_SPLIT);
         const classifications = classifyLines(lines);
-        const headerEnd = headerLineCount(classifications);
+        // Read from the original text: a comment that a move brought to the top
+        // belongs to its import and is no header. Nothing moves into the header,
+        // so the count is also correct for the moved text.
+        const headerEnd = headerLineCount(classifyLines(text.split(LINE_SPLIT)));
         // A pinned import - one anchored by a comment marker, or one sharing its
         // span with another statement - is neither hoisted nor removed from the
         // body: its line stays exactly where it is, and the rest of the file is
