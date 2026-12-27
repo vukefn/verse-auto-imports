@@ -37,9 +37,8 @@ export interface DiagnosticPosition {
  * order alone, so a key carrying surrounding whitespace silently supplies no
  * evidence rather than failing.
  *
- * Placement reads these to tell a pinned import that failed to resolve from one
- * that merely looks as though it could
- * (ImportDocumentEditor.couldResolveAgainst). The position is a diagnostic's
+ * Placement reads these to tell an existing import that failed to resolve from
+ * one that merely looks as though it could (ImportDocumentEditor.isDiagnosed). The position is a diagnostic's
  * range *start* - line and character both - so every producer must record that
  * same one or the span test compares unlike things.
  */

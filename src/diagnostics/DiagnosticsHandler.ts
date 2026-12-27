@@ -158,10 +158,10 @@ export class DiagnosticsHandler {
 
                 const autoImportSuggestions = new Set<string>();
                 // The position a diagnostic was reported at, kept beside the
-                // statement it asked for. Placement needs it to tell a pinned
+                // statement it asked for. Placement needs it to tell an existing
                 // import that failed to resolve from one that merely looks as
-                // though it could (ImportDocumentEditor.couldResolveAgainst),
-                // and this loop is the last place it exists.
+                // though it could (ImportDocumentEditor.isDiagnosed), and this
+                // loop is the last place it exists.
                 //
                 // Both go through one function so the set and the map cannot
                 // disagree about which statements were added: a statement in

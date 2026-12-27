@@ -37,21 +37,19 @@ const CASES: ImportEditCase[] = [
         name: "project folder that shares its name with a class of a later import",
         main: lines("using { player_ui }", "using { /Fortnite.com/Devices }", "using { /UnrealEngine.com/Temporary/UI }", ...DEVICE_WITH_BAR),
         otherFiles: PLAYER_UI,
-        knownFailures: { "auto-import": 534, "Optimize Imports": 534 },
     },
     {
         name: "the same project folder, with no import missing",
         main: lines(
             "using { player_ui }",
-            "using { /Fortnite.com/Devices }",
             "using { /UnrealEngine.com/Temporary/UI }",
+            "using { /Fortnite.com/Devices }",
             "",
             "test_device := class(creative_device):",
             "    Bar:health_bar = health_bar{}",
         ),
         otherFiles: PLAYER_UI,
         edits: ["Optimize Imports"],
-        knownFailures: { "Optimize Imports": 534 },
     },
     {
         name: "only absolute imports",

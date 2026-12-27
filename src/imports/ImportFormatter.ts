@@ -312,158 +312,71 @@ export class ImportFormatter {
     }
 
     /**
-     * The form of an import path: 0 for an absolute path, 1 for a bare module
-     * reference, 2 for anything else (a dotted reference such as
-     * `Economy.Shop`).
-     *
-     * Ranks 1 and 2 differ in form, not in ordering: either can bring the scope
-     * the other resolves through, so neither belongs above the other. Which of
-     * the two a path is still narrows one thing - whether a pinned import may
-     * be read as the consumer a newly added one was added for, which takes a
-     * diagnostic to establish and not the form alone
-     * (ImportDocumentEditor.couldResolveAgainst). Everything else asks only
-     * whether the rank is 0, through resolvesAgainstScopeAbove.
-     */
-    importRank(path: string): number {
-        if (path.startsWith("/")) {
-            return 0;
-        }
-        if (!path.includes(".") && !path.includes("/")) {
-            return 1;
-        }
-        return 2;
-    }
-
-    /**
-     * Whether `path` resolves its first segment against what the `using`
-     * statements above it brought into scope, which makes every import written
-     * above it a possible provider for it.
-     *
-     * True of every relative path, dotted and bare alike. Either can provide
-     * for the other: `using { Features }` brings the `Economy` that
-     * `using { Economy.Shop }` needs, and `using { GameSystems.Inventory }`
-     * brings the `Weapons` that a later bare `using { Weapons }` needs. Only an
-     * absolute path resolves from the global registry and needs nothing above
-     * it.
+     * Whether `path` is relative (bare or dotted), so that its first segment
+     * resolves against what the `using` statements above it brought into scope.
      */
     resolvesAgainstScopeAbove(path: string): boolean {
-        return this.importRank(path) !== 0;
+        return !path.startsWith("/");
     }
 
     /**
-     * A new array with the absolute paths hoisted to the front and
-     * alphabetized, and every relative path left in input order. The input is
-     * not modified.
+     * Formats `importPaths` as statements, with an empty string where a
+     * grouping strategy separates digest imports from local ones.
      *
-     * Not plain alphabetical order, because Verse resolves `using` statements
-     * top-down and importing a scope exposes that scope's member modules to the
-     * statements below it. Which of two relative imports provides for the other
-     * can go either way, and their written order is the only evidence of which
-     * way round it is here - so relative imports keep it, and a file that
-     * compiles still compiles after being organized.
+     * Sorting and grouping act inside each run of consecutive absolute paths.
+     * A relative path keeps its place and nothing crosses it: an import above
+     * it can provide its first segment, and one moved there can make that
+     * segment ambiguous.
      *
-     * Absolute paths are free to sort: one needs nothing in scope, and hoisting
-     * it takes scope away from nothing below it.
-     *
-     * The sort is stable, which is what keeps the relative paths in input order
-     * once their comparator returns 0.
-     */
-    sortImportsByRank(paths: string[]): string[] {
-        return [...paths].sort((a, b) => {
-            const aIsRelative = this.resolvesAgainstScopeAbove(a);
-            const bIsRelative = this.resolvesAgainstScopeAbove(b);
-            if (aIsRelative !== bIsRelative) {
-                return aIsRelative ? 1 : -1;
-            }
-            return aIsRelative ? 0 : a.localeCompare(b);
-        });
-    }
-
-    /**
-     * The formatted `using` statements for a set of paths, with an empty string
-     * between each pair of groups a grouping strategy puts imports in.
-     *
-     * `localFirst` writes three groups rather than two once the paths include a
-     * digest import: the local absolute paths, then the digest ones, then the
-     * local relative paths. A relative path resolves its first segment against
-     * what the `using` statements above it brought into scope
-     * (resolvesAgainstScopeAbove), so a digest import written below one that
-     * resolves through it stops the file compiling. The preference is honoured
-     * wherever it is free - an absolute path needs nothing above it, so the
-     * local absolutes stay on top - and yields only where the compiler forbids
-     * it.
-     *
-     * `digestFirst` needs no such split: the only imports it moves are the
-     * digest ones, and it moves them up. Whatever order the local imports were
-     * written in survives, so nothing it does crosses a provider.
-     *
-     * @param sortAlphabetically Enables the rank sort, which is not alphabetical
-     *   order - see sortImportsByRank for why plain alphabetical order breaks
-     *   local imports.
-     * @param importGrouping 'none', 'digestFirst' or 'localFirst'. Any other
-     *   value falls back to 'none', so a setting typo or a renamed enum member
-     *   degrades to ungrouped output rather than dropping imports.
+     * @param importGrouping `digestFirst` or `localFirst`; any other value
+     *   writes the imports ungrouped
      */
     groupAndFormatImports(importPaths: string[], preferDotSyntax: boolean, sortAlphabetically: boolean, importGrouping: string): string[] {
-        if (importGrouping !== "digestFirst" && importGrouping !== "localFirst") {
-            const sortedPaths = sortAlphabetically ? this.sortImportsByRank(importPaths) : importPaths;
-            return sortedPaths.map((path) => this.formatImportStatement(path, preferDotSyntax));
-        }
-
-        let digestImports: string[] = [];
-        let localImports: string[] = [];
-
-        for (const path of importPaths) {
-            if (this.isDigestImport(path)) {
-                digestImports.push(path);
-            } else {
-                localImports.push(path);
+        const isGrouped = importGrouping === "digestFirst" || importGrouping === "localFirst";
+        const statements: string[] = [];
+        let previousIsDigest: boolean | undefined;
+        for (const path of this.arrangeAbsoluteRuns(importPaths, sortAlphabetically, importGrouping)) {
+            const isDigest = this.isDigestImport(path);
+            if (isGrouped && previousIsDigest !== undefined && isDigest !== previousIsDigest) {
+                statements.push("");
             }
+            statements.push(this.formatImportStatement(path, preferDotSyntax));
+            previousIsDigest = isDigest;
         }
-
-        // digestImports are always absolute paths, so rank sort and plain
-        // alphabetical sort agree there; one helper serves both groups.
-        if (sortAlphabetically) {
-            digestImports = this.sortImportsByRank(digestImports);
-            localImports = this.sortImportsByRank(localImports);
-        }
-
-        const format = (paths: string[]): string[] => paths.map((path) => this.formatImportStatement(path, preferDotSyntax));
-
-        if (importGrouping === "digestFirst") {
-            return this.joinGroups([format(digestImports), format(localImports)]);
-        }
-
-        // With no digest group to write between them the local imports stay one
-        // group: splitting them would separate imports nothing needs apart, and
-        // with the sort off it would reorder what the author wrote. Where there
-        // is a digest group the split happens whatever the sort setting says,
-        // since crossing that group is what stops the file compiling.
-        if (digestImports.length === 0) {
-            return format(localImports);
-        }
-
-        // Partitioned in one pass rather than filtered twice, so the two groups
-        // are complements by construction: predicates that have to stay each
-        // other's negation put a path in both, or in neither, once one is
-        // edited alone.
-        const localAbsolute: string[] = [];
-        const localRelative: string[] = [];
-        for (const path of localImports) {
-            (this.resolvesAgainstScopeAbove(path) ? localRelative : localAbsolute).push(path);
-        }
-
-        return this.joinGroups([format(localAbsolute), format(digestImports), format(localRelative)]);
+        return statements;
     }
 
-    /**
-     * The groups run together with one empty string between each adjacent pair.
-     *
-     * An empty group contributes no separator of its own, so a strategy whose
-     * groups do not all have imports writes one blank line between the ones that
-     * do, rather than opening or closing the run with a stray blank line.
-     */
-    private joinGroups(groups: string[][]): string[] {
-        return groups.filter((group) => group.length > 0).reduce<string[]>((result, group) => (result.length === 0 ? [...group] : [...result, "", ...group]), []);
+    private arrangeAbsoluteRuns(paths: string[], sortAlphabetically: boolean, importGrouping: string): string[] {
+        const arranged: string[] = [];
+        let run: string[] = [];
+        const flushRun = () => {
+            for (const group of this.splitByGrouping(run, importGrouping)) {
+                arranged.push(...(sortAlphabetically ? group.sort((a, b) => a.localeCompare(b)) : group));
+            }
+            run = [];
+        };
+        for (const path of paths) {
+            if (this.resolvesAgainstScopeAbove(path)) {
+                flushRun();
+                arranged.push(path);
+            } else {
+                run.push(path);
+            }
+        }
+        flushRun();
+        return arranged;
+    }
+
+    private splitByGrouping(paths: string[], importGrouping: string): string[][] {
+        const digest = paths.filter((path) => this.isDigestImport(path));
+        const local = paths.filter((path) => !this.isDigestImport(path));
+        switch (importGrouping) {
+            case "digestFirst":
+                return [digest, local];
+            case "localFirst":
+                return [local, digest];
+            default:
+                return [[...paths]];
+        }
     }
 }

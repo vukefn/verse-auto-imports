@@ -205,7 +205,7 @@ export class StatusBarHandler {
 
         items.push({
             label: toggleIcon(sortImports, "Sort Imports Alphabetically"),
-            description: sortImports ? "Sorted A-Z" : "Original order preserved",
+            description: sortImports ? "Absolute imports sorted A-Z" : "Original order preserved",
             // No registered command backs this one, so it writes through the
             // settings module directly.
             action: async () => {
@@ -224,11 +224,11 @@ export class StatusBarHandler {
                 break;
             case "digestFirst":
                 groupingLabel = "$(list-ordered) Import Grouping: Digest First";
-                groupingDescription = "Digest imports, then local";
+                groupingDescription = "Digest imports, then absolute local imports";
                 break;
             case "localFirst":
                 groupingLabel = "$(list-ordered) Import Grouping: Local First";
-                groupingDescription = "Local imports, then digest";
+                groupingDescription = "Absolute local imports, then digest imports";
                 break;
         }
 
@@ -361,7 +361,7 @@ export class StatusBarHandler {
 
         items.push({
             label: toggleIcon(currentGrouping === "digestFirst", "Digest First"),
-            description: "Digest imports (/Verse.org, /Fortnite.com, /UnrealEngine.com), then local imports",
+            description: "Digest imports (/Verse.org, /Fortnite.com, /UnrealEngine.com), then absolute local imports",
             action: async () => {
                 await writeSetting("behavior.importGrouping", "digestFirst", resource);
                 logger.debug("StatusBarHandler", "Import grouping changed to: digestFirst");
@@ -371,7 +371,7 @@ export class StatusBarHandler {
 
         items.push({
             label: toggleIcon(currentGrouping === "localFirst", "Local First"),
-            description: "Local imports, then digest imports",
+            description: "Absolute local imports, then digest imports",
             action: async () => {
                 await writeSetting("behavior.importGrouping", "localFirst", resource);
                 logger.debug("StatusBarHandler", "Import grouping changed to: localFirst");

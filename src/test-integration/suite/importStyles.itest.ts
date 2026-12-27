@@ -53,9 +53,8 @@ describe("import styles matrix (playbook T6)", () => {
     });
 
     // `Gadgets.Tools` is the fixture's only local import and it is relative, so
-    // localFirst may not hoist it: a relative path resolves its first segment
-    // against what the `using` statements above it brought into scope, and a
-    // digest import moved below it can be the one bringing that segment. Both
+    // no import may move past it: a relative path resolves its first segment
+    // against what the `using` statements above it brought into scope. Both
     // strategies therefore write the same order here, and the unit tests in
     // ImportFormatter.test.ts cover the local absolute path localFirst does
     // hoist.
