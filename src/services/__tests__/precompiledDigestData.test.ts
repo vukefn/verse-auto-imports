@@ -3,7 +3,7 @@ import * as path from "path";
 
 /**
  * Ground-truth regression tests for the checked-in precompiled digest data
- * (`src/data/*.json`), regenerated from the 41.30 digests by `npm run parse-digest`.
+ * (`src/data/*.json`), regenerated from the 44.00 digests by `npm run parse-digest`.
  *
  * These read the build artifacts directly and assert that the identifiers from
  * issue #97 resolve to the correct module paths. If any assertion fails, the
@@ -17,7 +17,7 @@ interface PrecompiledDigest {
 }
 
 const DATA_DIR = path.resolve(__dirname, "..", "..", "data");
-const EXPECTED_BUILD = "++Fortnite+Release-41.30-CL-56430492";
+const EXPECTED_BUILD = "++Fortnite+Release-44.00-CL-61084164";
 
 function loadDigest(fileName: string): PrecompiledDigest {
     return JSON.parse(fs.readFileSync(path.join(DATA_DIR, fileName), "utf8"));
@@ -27,8 +27,8 @@ const fortnite = loadDigest("Fortnite.digest.json");
 const verse = loadDigest("Verse.digest.json");
 const unrealEngine = loadDigest("UnrealEngine.digest.json");
 
-describe("precompiled digest data (41.30)", () => {
-    it("was generated from the 41.30 build", () => {
+describe("precompiled digest data (44.00)", () => {
+    it("was generated from the 44.00 build", () => {
         expect(fortnite.sourceBuild).toBe(EXPECTED_BUILD);
         expect(verse.sourceBuild).toBe(EXPECTED_BUILD);
         expect(unrealEngine.sourceBuild).toBe(EXPECTED_BUILD);
@@ -51,20 +51,27 @@ describe("precompiled digest data (41.30)", () => {
     });
 
     it("keeps both SpatialMath homes of the identifiers they share (issue #375)", () => {
-        // The two SpatialMath modules are a live migration in the 41.30 data:
+        // The two SpatialMath modules are a live migration in the 44.00 data:
         // both are importable and their vector3 types are distinct, so serving
         // only one silently picks for the user. Each file records its own home;
         // the loader is what puts the two together.
-        for (const id of ["Distance", "vector3", "rotation", "transform"]) {
-            expect(unrealEngine.entries[id].map((declaration) => declaration.modulePath)).toEqual(["/UnrealEngine.com/Temporary/SpatialMath"]);
+        // Distance has a vector2 overload in /UnrealEngine.com/Temporary/UI too.
+        const unrealHomes: Record<string, string[]> = {
+            Distance: ["/UnrealEngine.com/Temporary/SpatialMath", "/UnrealEngine.com/Temporary/UI"],
+            vector3: ["/UnrealEngine.com/Temporary/SpatialMath"],
+            rotation: ["/UnrealEngine.com/Temporary/SpatialMath"],
+            transform: ["/UnrealEngine.com/Temporary/SpatialMath"],
+        };
+        for (const [id, homes] of Object.entries(unrealHomes)) {
+            expect(unrealEngine.entries[id].map((declaration) => declaration.modulePath)).toEqual(homes);
             expect(verse.entries[id].map((declaration) => declaration.modulePath)).toEqual(["/Verse.org/SpatialMath"]);
         }
     });
 
     it("records a module-scope overload once per module, not once per declaration", () => {
-        // ToString is declared four times across two Verse modules. One entry
+        // ToString is declared seven times across two Verse modules. One entry
         // per declaration would offer the same import several times over.
-        expect(verse.entries["ToString"].map((declaration) => declaration.modulePath)).toEqual(["/Verse.org/Verse", "/Verse.org/SpatialMath"]);
+        expect(verse.entries["ToString"].map((declaration) => declaration.modulePath)).toEqual(["/Verse.org/SpatialMath", "/Verse.org/Verse"]);
     });
 
     it("indexes button_device under the /Fortnite.com/Devices module", () => {
@@ -86,6 +93,20 @@ describe("precompiled digest data (41.30)", () => {
         }
         expect(unrealEngine.entries["peely_voice"]).toBeDefined();
         expect(unrealEngine.entries["peely_voice"][0].modulePath).toBe("/UnrealEngine.com/Conversations");
+    });
+
+    it("carries the 44.00 move of the Marketplace API to /UnrealEngine.com/Marketplace", () => {
+        // 44.00 declares the Marketplace classes in /UnrealEngine.com/Marketplace
+        // and keeps deprecated aliases in /Fortnite.com/Marketplace, so both
+        // imports stay on offer. It also drops the quest objective API.
+        for (const id of ["entitlement", "offer", "price_vbucks", "entitlement_offer", "bundle_offer"]) {
+            expect(unrealEngine.entries[id][0].modulePath).toBe("/UnrealEngine.com/Marketplace");
+            expect(unrealEngine.entries[id][0].type).toBe("class");
+            expect(fortnite.entries[id][0].modulePath).toBe("/Fortnite.com/Marketplace");
+        }
+        for (const gone of ["quest_objective", "progress_quest_objective", "grant_quest_reward_error"]) {
+            expect(unrealEngine.entries[gone]).toBeUndefined();
+        }
     });
 
     it("records parametric types but not their members (no leak)", () => {

@@ -288,6 +288,36 @@ describe("parseDigestContent - deduplication and module index", () => {
         expect(entries["ToString"].map((declaration) => declaration.modulePath)).toEqual(["/Verse.org/Verse"]);
     });
 
+    it("records a type as a type wherever its alias or constructor sits in the module (issue #522)", () => {
+        // The 44.00 Verse digest declares the zero-argument `awaitable` alias
+        // above the interface it aliases; 41.30 had them the other way round.
+        const alias = "  awaitable<public>() := awaitable(void)";
+        const head = "  awaitable<public>(payload: type) := interface {}";
+        const typeOf = (lines: string[]) => parseDigestContent(["Concurrency<public> := module {", ...lines, "}"].join("\n"), "/Verse.org").entries["awaitable"];
+        const expected = [expect.objectContaining({ modulePath: "/Verse.org/Concurrency", type: "class" })];
+
+        expect(typeOf([alias, head])).toEqual(expected);
+        expect(typeOf([head, alias])).toEqual(expected);
+    });
+
+    it("keeps the module order when a type head replaces an alias", () => {
+        const digest = [
+            "First<public> := module {",
+            "  thing<public>() := thing(void)",
+            "}",
+            "Second<public> := module {",
+            "  thing<public> := class {}",
+            "}",
+            "First<public> := module {",
+            "  thing<public>(t: type) := class {}",
+            "}",
+        ].join("\n");
+
+        const { entries } = parseDigestContent(digest, "/Verse.org");
+
+        expect(entries["thing"]).toEqual([expect.objectContaining({ modulePath: "/Verse.org/First", type: "class" }), expect.objectContaining({ modulePath: "/Verse.org/Second", type: "class" })]);
+    });
+
     it("accumulates every member of a re-opened module in the module index", () => {
         const digest = [
             "Devices<public> := module:",
