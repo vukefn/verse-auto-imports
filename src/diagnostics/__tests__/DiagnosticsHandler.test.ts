@@ -166,6 +166,37 @@ describe("DiagnosticsHandler auto-import suppression", () => {
         expect(importHandler.addImportsToDocument).toHaveBeenCalledTimes(1);
     });
 
+    it("imports for the other diagnostics when one fails (#535)", async () => {
+        const importHandler = makeImportHandler();
+        (importHandler.extractImportSuggestions as jest.Mock).mockRejectedValueOnce(new Error("extraction failed"));
+        (vscode.languages.getDiagnostics as jest.Mock).mockReturnValue([
+            { message: "Unknown identifier `toString`.", range: { start: { line: 3 } } },
+            { message: "Unknown identifier `button_device`.", range: { start: { line: 7 } } },
+        ]);
+        const handler = new DiagnosticsHandler(vscode.window.createOutputChannel("test"), importHandler, () => false);
+        handler.setDelay(DELAY_MS);
+
+        await handler.handle(makeDocument());
+        await jest.advanceTimersByTimeAsync(DELAY_MS);
+
+        expect((importHandler.addImportsToDocument as jest.Mock).mock.calls[0][1]).toEqual(["using { /Fortnite.com/Devices }"]);
+    });
+
+    it("imports the configured suggestion of several under the quickfix strategy (#535)", async () => {
+        const importHandler = makeImportHandler();
+        (importHandler.extractImportSuggestions as jest.Mock).mockResolvedValue([
+            { importStatement: "using { /UnrealEngine.com/Temporary/SpatialMath }", source: "error_message", confidence: "high", isConfigured: true },
+            { importStatement: "using { /Verse.org/SpatialMath }", source: "error_message", confidence: "high" },
+        ]);
+        const handler = new DiagnosticsHandler(vscode.window.createOutputChannel("test"), importHandler, () => false);
+        handler.setDelay(DELAY_MS);
+
+        await handler.handle(makeDocument());
+        await jest.advanceTimersByTimeAsync(DELAY_MS);
+
+        expect((importHandler.addImportsToDocument as jest.Mock).mock.calls[0][1]).toEqual(["using { /UnrealEngine.com/Temporary/SpatialMath }"]);
+    });
+
     // Regression: the debounce timer re-reads the auto-import decision when it
     // fires, so a snooze started while a timer is already pending suppresses
     // that import too. Gating only where the timer is scheduled left a window

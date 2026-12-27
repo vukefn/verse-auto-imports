@@ -1,0 +1,78 @@
+{
+    "uefnVersion": "44.10",
+    "capturedAt": "2026-12-27",
+    "notes": "Captured from the language server of UEFN 44.10 on small projects.",
+    "entries": [
+        {
+            "id": "forget-one-of-vector3",
+            "source": "captured",
+            "context": "error 3506; no mapping, so both modules are offered",
+            "message": "Unknown identifier `vector3`.\nUsed inside class /vukefn@fortnite.com/CompileTest/p.\n Did you forget to specify one of:\nusing { /Verse.org/SpatialMath }\nusing { /UnrealEngine.com/Temporary/SpatialMath }",
+            "expected": {
+                "suggestions": [
+                    "using { /Verse.org/SpatialMath }",
+                    "using { /UnrealEngine.com/Temporary/SpatialMath }"
+                ],
+                "optimizePaths": []
+            }
+        },
+        {
+            "id": "forget-one-of-vector3-mapped",
+            "source": "captured",
+            "context": "error 3506; the mapping decides between the paths the compiler lists",
+            "message": "Unknown identifier `vector3`.\nUsed inside class /vukefn@fortnite.com/CompileTest/p.\n Did you forget to specify one of:\nusing { /Verse.org/SpatialMath }\nusing { /UnrealEngine.com/Temporary/SpatialMath }",
+            "settings": {
+                "behavior.ambiguousImports": {
+                    "vector3": "/UnrealEngine.com/Temporary/SpatialMath"
+                }
+            },
+            "expected": {
+                "suggestions": [
+                    "using { /UnrealEngine.com/Temporary/SpatialMath }",
+                    "using { /Verse.org/SpatialMath }"
+                ],
+                "optimizePaths": []
+            }
+        },
+        {
+            "id": "identifier-two-types",
+            "source": "captured",
+            "context": "error 3588; both modules are already imported, so no import is offered",
+            "message": "Identifier vector3 could be one of many types: (/Verse.org/SpatialMath:)vector3 or (/UnrealEngine.com/Temporary/SpatialMath:)vector3",
+            "expected": {
+                "suggestions": [],
+                "optimizePaths": []
+            }
+        },
+        {
+            "id": "identifier-three-types",
+            "source": "captured",
+            "context": "error 3588; the list form with three types",
+            "message": "Identifier vector3 could be one of many types: (/Verse.org/SpatialMath:)vector3, (/UnrealEngine.com/Temporary/SpatialMath:)vector3, or (/vukefn@fortnite.com/CompileTest:)vector3",
+            "expected": {
+                "suggestions": [],
+                "optimizePaths": []
+            }
+        },
+        {
+            "id": "unknown-identifier-inherited-tostring",
+            "source": "captured",
+            "context": "error 3506; the name is also a method that every JavaScript object inherits",
+            "message": "Unknown identifier `toString`.\nUsed inside function /vukefn@fortnite.com/CompileTest/F.\n",
+            "expected": {
+                "suggestions": [],
+                "optimizePaths": []
+            }
+        },
+        {
+            "id": "unknown-identifier-inherited-valueof",
+            "source": "captured",
+            "context": "error 3506; the name is also a method that every JavaScript object inherits",
+            "message": "Unknown identifier `valueOf`.\nUsed inside function /vukefn@fortnite.com/CompileTest/F.\n",
+            "expected": {
+                "suggestions": [],
+                "optimizePaths": []
+            }
+        }
+    ]
+}
