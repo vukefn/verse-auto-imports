@@ -2,7 +2,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 import { CommandsDependencies, CommandsHandler } from "../commands/CommandsHandler";
 import { DiagnosticsHandler } from "../diagnostics/DiagnosticsHandler";
-import { ImportHandler } from "../imports";
+import { ImportCodeActionProvider, ImportHandler } from "../imports";
 import { CompileError } from "./verseCompiler";
 
 /** Runs one of the extension's edits on a file, given the compiler's errors in it, and returns the new text. */
@@ -29,6 +29,21 @@ export const optimizeImports: ExtensionEdit = (text, errors) =>
         if (!(await commands.organizeImportsInDocument(document))) {
             throw new Error("Optimize Imports reported that it did not apply its edit");
         }
+    });
+
+/** The first replacement that the quick fixes offer for each error. */
+export const replaceWithQualifiedName: ExtensionEdit = (text, errors) =>
+    withOpenDocument(text, errors, async (document) => {
+        const provider = new ImportCodeActionProvider(outputChannel(), newImportHandler());
+        const token = { isCancellationRequested: false } as vscode.CancellationToken;
+        const replacements = new vscode.WorkspaceEdit();
+        for (const diagnostic of vscode.languages.getDiagnostics(document.uri)) {
+            const actions = await provider.provideCodeActions(document, diagnostic.range, { diagnostics: [diagnostic] } as unknown as vscode.CodeActionContext, token);
+            for (const [uri, edits] of actions?.find((action) => action.edit)?.edit?.entries() ?? []) {
+                edits.forEach(({ range, newText }) => replacements.replace(uri, range, newText));
+            }
+        }
+        await vscode.workspace.applyEdit(replacements);
     });
 
 interface OpenDocument {
@@ -61,7 +76,10 @@ async function withOpenDocument(text: string, errors: readonly CompileError[], e
             uri,
             languageId: "verse",
             eol: text.includes("\r\n") ? vscode.EndOfLine.CRLF : vscode.EndOfLine.LF,
-            getText: () => state.text,
+            getText: (range?: vscode.Range) => {
+                const offset = offsetsIn(state.text);
+                return range ? state.text.slice(offset(range.start), offset(range.end)) : state.text;
+            },
         } as vscode.TextDocument);
         return state.text;
     } finally {
@@ -77,10 +95,15 @@ function openDocument(uri: vscode.Uri): OpenDocument {
     return document;
 }
 
+/** A function that gives the offset in `text` of a position. */
+function offsetsIn(text: string): (position: vscode.Position) => number {
+    const lineStarts = [0, ...[...text.matchAll(/\r\n|\n/g)].map((lineEnd) => lineEnd.index + lineEnd[0].length)];
+    return ({ line, character }) => (line < lineStarts.length ? lineStarts[line] + character : text.length);
+}
+
 /** `text` after `edits`, which all name positions in the text as it was, as VS Code applies them. */
 export function applyTextEdits(text: string, edits: readonly vscode.TextEdit[]): string {
-    const lineStarts = [0, ...[...text.matchAll(/\r\n|\n/g)].map((lineEnd) => lineEnd.index + lineEnd[0].length)];
-    const offsetAt = ({ line, character }: vscode.Position): number => (line < lineStarts.length ? lineStarts[line] + character : text.length);
+    const offsetAt = offsetsIn(text);
 
     let result = "";
     let cursor = 0;

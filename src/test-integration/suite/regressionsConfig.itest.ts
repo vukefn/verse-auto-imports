@@ -31,10 +31,10 @@ describe("configuration resolution regressions (issues #76/#77)", () => {
         await setWorkspaceSetting("behavior.ambiguousImports", undefined);
     });
 
-    it("#77: a configured behavior.ambiguousImports mapping drives auto-import for a bare unknown identifier", async () => {
+    it("#77: a configured behavior.ambiguousImports mapping decides between the modules the compiler lists", async () => {
         await setWorkspaceSetting("behavior.ambiguousImports", { vector3: "/UnrealEngine.com/Temporary/SpatialMath" });
         const document = await openFixture("r77_ambiguous_mapping.verse");
-        injector.inject(document, [corpusMessage("unknown-identifier-bare-ambiguous")], "vector3");
+        injector.inject(document, [corpusMessage("forget-one-of-vector3")], "vector3");
 
         await waitForDocumentChange(document, (text) => text.includes("using { /UnrealEngine.com/Temporary/SpatialMath }"), "auto-import of the mapped SpatialMath path");
         await sleep(500);

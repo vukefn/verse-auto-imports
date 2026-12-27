@@ -60,6 +60,28 @@ describe("auto-import pipeline (playbook T1/T2/T3)", () => {
         await assertNoDocumentChange(document);
     });
 
+    it("T2: the quick fix for an ambiguous type replaces it with the qualified name", async () => {
+        const document = await openFixture("t2_ambiguous_type.verse");
+        injector.inject(document, [corpusMessage("identifier-two-types")], "vector3");
+        await assertNoDocumentChange(document);
+
+        const anchor = document.getText().indexOf("vector3");
+        const range = new vscode.Range(document.positionAt(anchor), document.positionAt(anchor + "vector3".length));
+        const actions = (await vscode.commands.executeCommand<vscode.CodeAction[]>("vscode.executeCodeActionProvider", document.uri, range)) ?? [];
+
+        const replacements = actions.filter((action) => action.title.startsWith("Replace with "));
+        assert.deepStrictEqual(
+            replacements.map((action) => action.title),
+            ["Replace with (/Verse.org/SpatialMath:)vector3", "Replace with (/UnrealEngine.com/Temporary/SpatialMath:)vector3"],
+        );
+        assert.ok(!actions.some((action) => action.title.includes("Add import")), "both modules are already imported");
+
+        const verseType = replacements.find((action) => action.title.includes("/Verse.org/"));
+        assert.ok(verseType?.edit, "the quick fix must carry its edit");
+        assert.ok(await vscode.workspace.applyEdit(verseType.edit));
+        assert.ok(docText(document).includes("Position:(/Verse.org/SpatialMath:)vector3"), docText(document));
+    });
+
     it("T2: quick fixes offer every candidate of a multi-option diagnostic", async () => {
         const document = await openFixture("t2_multi_option.verse");
         injector.inject(document, [corpusMessage("did-you-mean-any-of-qualified-options")], "combat_probe");

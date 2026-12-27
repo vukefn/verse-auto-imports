@@ -177,13 +177,22 @@ export class DiagnosticsHandler {
                 let hasMultiOptionSuggestions = false;
 
                 for (const diagnostic of currentDiagnostics) {
-                    const suggestions = await this.importHandler.extractImportSuggestions(diagnostic.message, document.uri);
+                    // Caught here so that one diagnostic that fails does not
+                    // cost the file the imports of the others.
+                    let suggestions: ImportSuggestion[];
+                    try {
+                        suggestions = await this.importHandler.extractImportSuggestions(diagnostic.message, document.uri);
+                    } catch (error) {
+                        logger.error("DiagnosticsHandler", `Error extracting imports from diagnostic: ${diagnostic.message}`, error);
+                        continue;
+                    }
 
                     if (suggestions.length === 0) {
                         continue;
                     }
 
-                    if (suggestions.length > 1) {
+                    const configured = suggestions.find(({ isConfigured }) => isConfigured);
+                    if (suggestions.length > 1 && !configured) {
                         hasMultiOptionSuggestions = true;
                         logger.debug("DiagnosticsHandler", `Multi-option diagnostic found with ${suggestions.length} suggestions - will use quick fixes`);
 
@@ -199,7 +208,7 @@ export class DiagnosticsHandler {
                         continue;
                     }
 
-                    const suggestion = suggestions[0];
+                    const suggestion = configured ?? suggestions[0];
                     if (autoImportEnabled && suggestion.confidence === "high") {
                         logger.debug("DiagnosticsHandler", `Adding high-confidence import: ${suggestion.importStatement}`);
                         recordSuggestion(suggestion.importStatement, diagnostic);

@@ -11,7 +11,7 @@ import { ImportSuggestion } from "../../types";
  *   identifier - the stubbed handler, not the message, supplies the suggestions.
  */
 const provideFor = async (suggestions: ImportSuggestion[], message = "Unknown identifier `button_device`"): Promise<vscode.CodeAction[]> => {
-    const importHandler = { extractImportSuggestions: jest.fn().mockResolvedValue(suggestions) } as unknown as ImportHandler;
+    const importHandler = { extractImportSuggestions: jest.fn().mockResolvedValue(suggestions), extractQualifiedNameSuggestions: () => [] } as unknown as ImportHandler;
     const provider = new ImportCodeActionProvider({ appendLine: jest.fn() } as unknown as vscode.OutputChannel, importHandler);
 
     const actions = await provider.provideCodeActions(
@@ -149,7 +149,13 @@ describe("ImportCodeActionProvider preferred action", () => {
 describe("ImportCodeActionProvider cancellation", () => {
     const driveWith = async (isCancellationRequested: boolean, diagnosticCount: number) => {
         const extractImportSuggestions = jest.fn().mockResolvedValue([]);
-        const provider = new ImportCodeActionProvider({ appendLine: jest.fn() } as unknown as vscode.OutputChannel, { extractImportSuggestions } as unknown as ImportHandler);
+        const provider = new ImportCodeActionProvider(
+            { appendLine: jest.fn() } as unknown as vscode.OutputChannel,
+            {
+                extractImportSuggestions,
+                extractQualifiedNameSuggestions: () => [],
+            } as unknown as ImportHandler,
+        );
         const diagnostics = Array.from({ length: diagnosticCount }, () => ({
             message: "Unknown identifier `button_device`",
             range: { start: { line: 7 } },
@@ -176,5 +182,89 @@ describe("ImportCodeActionProvider cancellation", () => {
         const { extractImportSuggestions } = await driveWith(false, 3);
 
         expect(extractImportSuggestions).toHaveBeenCalledTimes(3);
+    });
+});
+
+describe("ImportCodeActionProvider for a type that several imported modules declare (#535)", () => {
+    const VERSE = "(/Verse.org/SpatialMath:)vector3";
+    const TEMPORARY = "(/UnrealEngine.com/Temporary/SpatialMath:)vector3";
+    const MESSAGE = `Identifier vector3 could be one of many types: ${VERSE} or ${TEMPORARY}`;
+    const RANGE = new vscode.Range(3, 13, 3, 20);
+
+    const getConfiguration = vscode.workspace.getConfiguration as unknown as jest.Mock;
+    const original = getConfiguration.getMockImplementation();
+    const configure = (settings: Record<string, unknown>): void => {
+        getConfiguration.mockImplementation(() => ({ get: (key: string, defaultValue?: unknown) => (key in settings ? settings[key] : defaultValue) }));
+    };
+
+    afterEach(() => {
+        getConfiguration.mockReset();
+        getConfiguration.mockImplementation(original);
+    });
+
+    const actionsFor = async (messages: string[], textAtRange = "vector3", prepare?: (handler: ImportHandler) => void): Promise<vscode.CodeAction[]> => {
+        const outputChannel = { appendLine: jest.fn() } as unknown as vscode.OutputChannel;
+        const handler = new ImportHandler(outputChannel);
+        prepare?.(handler);
+        const actions = await new ImportCodeActionProvider(outputChannel, handler).provideCodeActions(
+            { uri: vscode.Uri.file("/Project/Content/device.verse"), getText: () => textAtRange } as unknown as vscode.TextDocument,
+            RANGE,
+            { diagnostics: messages.map((message) => ({ message, range: RANGE })) } as unknown as vscode.CodeActionContext,
+            {} as unknown as vscode.CancellationToken,
+        );
+        return actions ?? [];
+    };
+
+    it("prefers the mapped import and keeps the others in the menu", async () => {
+        configure({ "behavior.ambiguousImports": { vector3: "/Verse.org/SpatialMath" }, "quickFix.sortAlphabetically": true });
+
+        const actions = await actionsFor(["Unknown identifier `vector3`.\n Did you forget to specify one of:\nusing { /UnrealEngine.com/Temporary/SpatialMath }\nusing { /Verse.org/SpatialMath }"]);
+
+        expect(actions.map(({ title, isPreferred }) => [title, isPreferred])).toEqual([
+            ["Add import: using { /Verse.org/SpatialMath }", true],
+            ["Add import: using { /UnrealEngine.com/Temporary/SpatialMath }", false],
+        ]);
+    });
+
+    it("replaces the identifier with a qualified name and offers no import", async () => {
+        configure({ "quickFix.sortAlphabetically": false });
+
+        const actions = await actionsFor([MESSAGE]);
+
+        expect(actions.map(({ title }) => title)).toEqual([`Replace with ${VERSE}`, `Replace with ${TEMPORARY}`]);
+        expect(actions.map(({ isPreferred }) => isPreferred)).toEqual([false, false]);
+        expect(actions[0].edit?.entries()[0][1]).toEqual([expect.objectContaining({ range: RANGE, newText: VERSE })]);
+    });
+
+    it.each([
+        ["/Verse.org/SpatialMath", [VERSE, TEMPORARY]],
+        ["/UnrealEngine.com/Temporary/SpatialMath", [TEMPORARY, VERSE]],
+    ])("puts the type mapped to %s first and prefers it", async (path, order) => {
+        configure({ "behavior.ambiguousImports": { vector3: path }, "quickFix.sortAlphabetically": true });
+
+        const actions = await actionsFor([MESSAGE]);
+
+        expect(actions.map(({ title }) => title)).toEqual(order.map((name) => `Replace with ${name}`));
+        expect(actions.map(({ isPreferred }) => isPreferred)).toEqual([true, false]);
+    });
+
+    it("offers nothing once other text stands at the diagnostic", async () => {
+        expect(await actionsFor([MESSAGE], VERSE)).toEqual([]);
+    });
+
+    it("keeps the quick fixes of the other diagnostics when one fails", async () => {
+        const titles = (
+            await actionsFor(["broken", "Unknown identifier `player`. Did you forget to specify using { /Verse.org/Simulation }"], "player", (handler) => {
+                const extract = handler.extractImportSuggestions.bind(handler);
+                handler.extractImportSuggestions = async (message, resource) => {
+                    if (message === "broken") {
+                        throw new Error("extraction failed");
+                    }
+                    return extract(message, resource);
+                };
+            })
+        ).map(({ title }) => title);
+
+        expect(titles).toEqual(["Add import: using { /Verse.org/Simulation }"]);
     });
 });
