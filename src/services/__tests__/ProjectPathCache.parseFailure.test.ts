@@ -78,7 +78,7 @@ describe("ProjectPathCache.invalidateFiles when a file cannot be read", () => {
             new FakeProjectPathHandler() as unknown as CacheParams[2],
         );
 
-        await cache.initialize();
+        await cache.rebuildCache();
 
         // The declarations the failing reparse below must not lose.
         await cache.invalidateFiles([CHANGED_FILE]);
