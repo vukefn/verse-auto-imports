@@ -17,16 +17,19 @@ export class ProjectPathCache {
     private fileWatcher: vscode.FileSystemWatcher | null = null;
     private pendingUpdates: Set<string> = new Set();
     private updateDebounceTimer: NodeJS.Timeout | null = null;
-    private initialized: boolean = false;
+    /** The running {@link initialize}, so a lookup can wait for the stored cache instead of scanning. */
+    private initializeInFlight: Promise<void> | null = null;
     /** The running rebuild, shared with every caller that overlaps it. */
     private rebuildInFlight: Promise<void> | null = null;
     /**
      * Bumped by {@link clear} and at each scan's start, and re-checked before a
-     * scan commits, so a scan that was superseded while awaiting - the
-     * project-changed subscriber clears and rebuilds mid-flight - abandons its
+     * scan or a load from storage commits, so one that was superseded while
+     * awaiting - the project-changed subscriber clears mid-flight - abandons its
      * result instead of reverting the cache to it and persisting the regression.
      */
     private generation: number = 0;
+    /** Set at watcher teardown, so a waiting lookup does not scan again after it. */
+    private disposed: boolean = false;
 
     private static readonly CACHE_KEY = "projectPathTree";
     /** Storage key of the pre-2 metadata payload; cleared on save. */
@@ -56,21 +59,29 @@ export class ProjectPathCache {
     }
 
     /**
-     * Brings the cache up, from workspace storage where possible and from a
-     * fresh scan otherwise. Safe to call more than once; only a call that ends
-     * with data latches.
+     * Restores the cache from workspace storage. When storage holds nothing
+     * usable the cache stays empty, and the first lookup scans the project: a
+     * scan opens every project file as a document, and each open document costs
+     * the Verse language server work.
      *
-     * cache.autoRebuildOnStartup skips the stored payload entirely and scans
-     * the project instead. The stored cache is only as fresh as the watchers
-     * that maintained it, so a project edited outside this window - a UEFN
-     * build, a branch switch - starts stale; rebuilding trades startup time for
-     * that certainty.
+     * cache.autoRebuildOnStartup skips the stored payload and scans here
+     * instead. The stored cache is only as fresh as the watchers that maintained
+     * it, so a project edited outside this window - a UEFN build, a branch
+     * switch - starts stale; rebuilding trades startup time for that certainty.
      */
     async initialize(): Promise<void> {
-        if (this.initialized) {
+        if (this.data) {
             return;
         }
 
+        this.initializeInFlight ??= this.doInitialize().finally(() => {
+            this.initializeInFlight = null;
+        });
+
+        return this.initializeInFlight;
+    }
+
+    private async doInitialize(): Promise<void> {
         const startTime = Date.now();
         logger.info("ProjectPathCache", "Initializing project path cache...");
 
@@ -88,32 +99,23 @@ export class ProjectPathCache {
                 if (!this.data && (await this.loadFromStorage())) {
                     logger.info("ProjectPathCache", "Rebuild found no project; kept the stored cache rather than starting empty");
                 }
+            } else if (await this.loadFromStorage()) {
+                logger.info("ProjectPathCache", `Loaded cache from storage in ${Date.now() - startTime}ms`);
             } else {
-                const loaded = await this.loadFromStorage();
-
-                if (loaded) {
-                    logger.info("ProjectPathCache", `Loaded cache from storage in ${Date.now() - startTime}ms`);
-                } else {
-                    logger.info("ProjectPathCache", "No valid cache found, building fresh...");
-                    await this.rebuildCache();
-                }
+                logger.info("ProjectPathCache", "No valid cache found, the first lookup will scan the project");
             }
-
-            // Latch only once the cache actually holds data. A build that found
-            // no UEFN project - the workspace was opened before the
-            // .uefnproject existed, or it sits above the scanner's search depth
-            // - leaves the cache empty, and latching there would make every
-            // later lookup miss for the rest of the session.
-            this.initialized = this.data !== null;
         } catch (error) {
             logger.error("ProjectPathCache", "Failed to initialize cache", error);
         }
     }
 
     /**
-     * The possible locations of a module import path, empty when nothing is
-     * cached and empty again when the workspace holds no Content root to place
-     * a cached declaration under.
+     * The possible locations of a module import path, empty when the workspace
+     * holds no UEFN project, or no Content root to place a cached declaration
+     * under.
+     *
+     * A lookup on an empty cache scans the project first and resolves once the
+     * scan is complete, so the answer does not depend on when it was asked.
      *
      * Candidates use the same location contract the converter's
      * filesystem scan produces ("" or "/Dir/Sub", Content-relative), each
@@ -123,12 +125,15 @@ export class ProjectPathCache {
      * folder modules are the filesystem scan's job.
      */
     async lookupModuleLocations(modulePath: string): Promise<ModuleLocationCandidate[]> {
-        if (!this.data) {
+        const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
+        if (!workspaceFolder) {
             return [];
         }
 
-        const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
-        if (!workspaceFolder) {
+        if (!this.data) {
+            await this.fillForLookup();
+        }
+        if (!this.data) {
             return [];
         }
 
@@ -144,6 +149,23 @@ export class ProjectPathCache {
         return resolveModuleLocations(modulePath, this.indexes.moduleNameIndex, {
             workspaceFolderPath: workspaceFolder.uri.fsPath,
             contentRootPath: contentRoot.fsPath,
+        });
+    }
+
+    /** Fills an empty cache while the status bar shows that a lookup is waiting for it. */
+    private async fillForLookup(): Promise<void> {
+        await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: "Building project path cache..." }, async () => {
+            await this.initializeInFlight;
+
+            // A clear during the scan discards its result, and nothing else
+            // would scan again for the lookup that waits here.
+            let superseded = true;
+            while (!this.data && superseded && !this.disposed) {
+                const scan = this.rebuildCache();
+                const generation = this.generation;
+                await scan;
+                superseded = generation !== this.generation;
+            }
         });
     }
 
@@ -198,7 +220,6 @@ export class ProjectPathCache {
                 }
 
                 this.data = data;
-                this.initialized = true;
                 this.rebuildIndexes();
                 await this.saveToStorage();
 
@@ -226,6 +247,12 @@ export class ProjectPathCache {
      * one a rebuild has already repopulated.
      */
     async invalidateFiles(filePaths: string[]): Promise<void> {
+        // A running scan may have read these files before they changed, and its
+        // result replaces the cache, so the update must come after it.
+        if (this.rebuildInFlight) {
+            await this.rebuildInFlight;
+        }
+
         const data = this.data;
         if (!data) {
             return;
@@ -302,30 +329,33 @@ export class ProjectPathCache {
 
         disposables.push(this.fileWatcher);
 
-        // Rebuild on ProjectPathHandler's project-changed event rather than a
+        // Listen to ProjectPathHandler's project-changed event rather than a
         // watcher of this class's own: the handler is the one place that can
         // observe a .uefnproject outside the workspace folders, and it clears
-        // its identity cache before firing, so the rescan reads the new
+        // its identity cache before firing, so the next scan reads the new
         // project. The event covers creation only where a watcher already
         // looks - inside the workspace folders, or in a project directory a
         // past discovery anchored; a project whose directory was never
         // discovered is picked up lazily by the next identity read instead.
-        // On a delete the scan finds no project and commits nothing, which
-        // leaves the cache cleared rather than serving the deleted project's
-        // paths.
+        // The stored copy goes too: file changes are not recorded while the
+        // cache is empty, so a later session would load it stale.
         disposables.push(
             this.projectPathHandler.onDidChangeProject(() => {
-                logger.debug("ProjectPathCache", "Project changed, triggering cache rebuild");
-                this.clear();
-                this.rebuildCache().catch((error) => {
-                    logger.error("ProjectPathCache", "Failed to rebuild cache after project change", error);
+                logger.debug("ProjectPathCache", "Project changed, clearing the cache until the next lookup");
+                this.clearAll().catch((error) => {
+                    logger.error("ProjectPathCache", "Failed to clear the cache after project change", error);
                 });
             }),
         );
 
         // Clear any pending debounced update on teardown so it cannot run
         // against a disposed extension context after deactivation.
-        disposables.push({ dispose: () => this.clear() });
+        disposables.push({
+            dispose: () => {
+                this.disposed = true;
+                this.clear();
+            },
+        });
 
         logger.debug("ProjectPathCache", "File watchers set up");
 
@@ -355,9 +385,6 @@ export class ProjectPathCache {
      */
     clear(): void {
         this.data = null;
-        // Keeps `initialized` meaning "the cache holds data", so a later
-        // initialize() rebuilds instead of returning early onto nothing.
-        this.initialized = false;
         // Invalidate any scan still in flight - its result predates this clear
         // - and drop its memo so the next rebuildCache() starts a fresh scan
         // instead of joining the superseded one.
@@ -378,8 +405,8 @@ export class ProjectPathCache {
      * Clear the in-memory cache and remove the persisted copy from workspace
      * storage. Unlike {@link clear}, which only wipes in-memory state and is
      * reused as the watcher-teardown hook, this also drops the stored payload
-     * so the next session starts cold. Use it to recover from a corrupt cache
-     * or to test cold-start behavior; it does not trigger a rebuild.
+     * so the next session starts cold. It does not trigger a rebuild; the next
+     * lookup does.
      */
     async clearAll(): Promise<void> {
         this.clear();
@@ -453,13 +480,22 @@ export class ProjectPathCache {
             // The nodes check also rejects the pre-2 tree-shaped payload, whose
             // version field a future bump could otherwise let through.
             if (serialized.version !== PROJECT_CACHE_VERSION || !Array.isArray(serialized.nodes)) {
-                logger.info("ProjectPathCache", "Cache version mismatch, will rebuild");
+                logger.info("ProjectPathCache", "Cache version mismatch, ignoring the stored cache");
                 return false;
             }
 
+            const generation = this.generation;
             const currentProjectName = await this.projectPathHandler.getProjectName();
+            if (generation !== this.generation) {
+                logger.debug("ProjectPathCache", "Cache changed during the load, discarding the stored copy");
+                return false;
+            }
+
+            // Dropped rather than ignored: no file change reaches a rejected
+            // copy, so it would load stale once the project has its name again.
             if (currentProjectName && serialized.projectName !== currentProjectName) {
-                logger.info("ProjectPathCache", "Project name mismatch, will rebuild");
+                logger.info("ProjectPathCache", "Project name mismatch, dropping the stored cache");
+                await ProjectPathCache.clearPersistedCache(this.context);
                 return false;
             }
 
@@ -535,7 +571,14 @@ export class ProjectPathCache {
         }
 
         const relativePath = vscode.workspace.asRelativePath(uri, false);
+        this.removeFile(relativePath);
 
+        // A running scan may have read the file before it was deleted, and its
+        // result replaces the cache.
+        this.rebuildInFlight?.then(() => this.removeFile(relativePath));
+    }
+
+    private removeFile(relativePath: string): void {
         if (!this.data) {
             return;
         }

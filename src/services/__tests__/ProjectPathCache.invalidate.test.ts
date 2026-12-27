@@ -109,7 +109,7 @@ describe("ProjectPathCache.invalidateFiles when the cache changes mid-parse", ()
             new FakeProjectPathHandler() as unknown as CacheParams[2],
         );
 
-        await cache.initialize();
+        await cache.rebuildCache();
         expect(cache.getStats().loaded).toBe(true);
     });
 

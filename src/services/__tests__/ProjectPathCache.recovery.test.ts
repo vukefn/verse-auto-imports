@@ -2,14 +2,12 @@ import * as vscode from "vscode";
 import { ProjectPathCache } from "../ProjectPathCache";
 
 /**
- * Regression tests for issue #146: a first build that finds no UEFN project
- * must not leave the cache permanently disengaged.
+ * Regression tests for issue #146: a first scan that finds no UEFN project
+ * must not leave the cache permanently empty.
  *
  * The workspace can be opened before the .uefnproject file exists, or with it
- * further up than the scanner searches. The scan then yields nothing, and the
- * cache used to latch `initialized` anyway and ignore the project file being
- * created, so every module lookup missed for the rest of the session and only
- * a manual rebuild or a window reload recovered.
+ * further up than the scanner searches. The scan then yields nothing, and a
+ * later lookup has to scan again.
  *
  * These run against stub VS Code workspace APIs, so no extension host is needed.
  */
@@ -66,15 +64,20 @@ describe("ProjectPathCache recovery after an empty first build", () => {
         async getProjectVersePath(): Promise<string | null> {
             return this.projectName ? "/mygame@fortnite.com/mygame" : null;
         }
+
+        async getRootPluginName(): Promise<string | null> {
+            return null;
+        }
+
+        async getProjectFileDirectory(): Promise<string | null> {
+            return null;
+        }
     }
 
     type CacheParams = ConstructorParameters<typeof ProjectPathCache>;
 
     let handler: FakeProjectPathHandler;
     let cache: ProjectPathCache;
-
-    /** Drains the microtask queue so fire-and-forget rebuilds settle. */
-    const flushAsync = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
     /** workspaceFolders is readonly in the real typings; the mock is writable. */
     const setWorkspaceFolders = (folders: unknown): void => {
@@ -94,51 +97,35 @@ describe("ProjectPathCache recovery after an empty first build", () => {
         setWorkspaceFolders(undefined);
     });
 
-    it("rebuilds on a later initialize when the first build found no project", async () => {
-        await cache.initialize();
+    it("scans again on a later lookup when the first scan found no project", async () => {
+        await cache.lookupModuleLocations("Inventory");
         expect(cache.getStats().loaded).toBe(false);
 
         // The .uefnproject is now discoverable.
         handler.projectName = "MyGame";
 
-        await cache.initialize();
+        await cache.lookupModuleLocations("Inventory");
 
         expect(cache.getStats().loaded).toBe(true);
     });
 
-    it("rebuilds when the project appears after startup", async () => {
+    it("scans the project that appears after startup", async () => {
         await cache.initialize();
+        await cache.lookupModuleLocations("Inventory");
         expect(cache.getStats().loaded).toBe(false);
 
         cache.setupFileWatchers();
 
         // The cache watches only .verse files itself; .uefnproject events
-        // arrive as ProjectPathHandler's project-changed event, so the
-        // create-after-startup recovery rides that signal.
+        // arrive as ProjectPathHandler's project-changed event.
         const watchers = createFileSystemWatcher.mock.results.map((result) => result.value as FakeWatcher);
         expect(watchers).toHaveLength(1);
         expect(watchers[0].globPattern).toBe("**/*.verse");
 
         handler.projectName = "MyGame";
         handler.fireProjectChanged();
-        await flushAsync();
+        await cache.lookupModuleLocations("Inventory");
 
-        expect(cache.getStats().loaded).toBe(true);
-    });
-
-    it("keeps the cache engaged once a build has produced data", async () => {
-        handler.projectName = "MyGame";
-
-        await cache.initialize();
-
-        expect(cache.getStats().loaded).toBe(true);
-
-        // A second initialize must not re-scan once data is held.
-        const findFiles = vscode.workspace.findFiles as jest.Mock;
-        const callsAfterFirstBuild = findFiles.mock.calls.length;
-        await cache.initialize();
-
-        expect(findFiles.mock.calls.length).toBe(callsAfterFirstBuild);
         expect(cache.getStats().loaded).toBe(true);
     });
 });
