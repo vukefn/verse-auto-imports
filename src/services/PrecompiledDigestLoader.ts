@@ -4,7 +4,7 @@ import * as fs from "fs";
 import { logger } from "../utils";
 import { singleFlight } from "../utils/singleFlight";
 import { DigestEntry } from "./DigestParser";
-import { appendDeclaration } from "./digestParsing";
+import { recordDeclaration } from "./digestParsing";
 import { BUNDLED_DIGEST_NAMES, digestDataFile } from "./digestManifest";
 
 /**
@@ -139,7 +139,7 @@ export class PrecompiledDigestLoader {
                 for (const [identifier, declarations] of Object.entries(digest.entries)) {
                     const merged = this.digestCache.get(identifier) ?? [];
                     for (const declaration of declarations) {
-                        appendDeclaration(merged, declaration);
+                        recordDeclaration(merged, declaration);
                     }
                     this.digestCache.set(identifier, merged);
                 }

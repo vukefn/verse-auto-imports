@@ -53,8 +53,10 @@ export interface ParsedDigest {
 }
 
 /**
- * Appends a declaration unless the identifier already has one from that module,
- * and reports whether it was appended.
+ * Records a declaration, keeping one per module path. Of several from the same
+ * module the first stands, except that a type takes the place of an alias or
+ * constructor function of its name: 44.00 declares
+ * `awaitable<public>() := awaitable(void)` above the `awaitable` interface.
  *
  * Shared by the two places that build an identifier's declaration list - the
  * parser within one file, the loader across files - because both rest on the
@@ -64,12 +66,16 @@ export interface ParsedDigest {
  *
  * @param declarations Mutated in place.
  */
-export function appendDeclaration(declarations: DigestEntry[], declaration: DigestEntry): boolean {
-    if (declarations.some((existing) => existing.modulePath === declaration.modulePath)) {
-        return false;
+export function recordDeclaration(declarations: DigestEntry[], declaration: DigestEntry): void {
+    const index = declarations.findIndex((existing) => existing.modulePath === declaration.modulePath);
+    if (index === -1) {
+        declarations.push(declaration);
+        return;
     }
-    declarations.push(declaration);
-    return true;
+    const recorded = declarations[index].type;
+    if (declaration.type === "class" && (recorded === "function" || recorded === "variable")) {
+        declarations[index] = declaration;
+    }
 }
 
 /** An open module on the indentation stack, holding its resolved import path. */
@@ -167,7 +173,7 @@ export function parseDigestContent(content: string, rootDomain: string): ParsedD
         members.add(identifier);
 
         const declarations = entries[identifier] ?? (entries[identifier] = []);
-        appendDeclaration(declarations, { identifier, modulePath, type, isPublic });
+        recordDeclaration(declarations, { identifier, modulePath, type, isPublic });
     };
 
     // Explicit path from the most recent `# Module import path:` comment, applied
