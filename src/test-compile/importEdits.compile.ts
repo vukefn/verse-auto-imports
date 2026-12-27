@@ -107,6 +107,9 @@ const TESTS = CASES.flatMap(({ name, main, otherFiles, edits = Object.keys(EDITS
     return edits.map((edit) => ({ name, edit, main, compile, compileBefore, issue: knownFailures[edit] }));
 });
 
+// `npm run test:compile` sets the limits: four at a time, because each server
+// keeps a core busy, and time for two compiles of up to a minute each.
+//
 // Concurrent, because nearly all of the time is spent waiting for the server,
 // and in one list, because jest runs `describe` blocks one after another.
 test.concurrent.each(TESTS)("$name: $edit", async ({ edit, main, compile, compileBefore, issue }) => {

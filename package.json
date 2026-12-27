@@ -391,7 +391,7 @@
     "watch": "tsc -watch -p ./",
     "parse-digest": "ts-node src/scripts/parseDigestFiles.ts",
     "test": "jest --verbose",
-    "test:compile": "jest --config jest.compile.config.ts --verbose",
+    "test:compile": "jest --verbose --globalSetup=./src/test-compile/globalSetup.ts --maxConcurrency=4 --testTimeout=130000 --testMatch=**/*.compile.ts",
     "test:integration": "npm run compile && tsc -p tsconfig.integration.json && node out-integration/test-integration/runTests.js",
     "test:integration:vsix": "npm run compile && tsc -p tsconfig.integration.json && node out-integration/test-integration/runVsixTest.js",
     "format": "prettier --write \"**/*.ts\"",
