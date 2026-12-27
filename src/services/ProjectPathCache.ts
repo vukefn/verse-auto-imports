@@ -152,7 +152,7 @@ export class ProjectPathCache {
 
     /** Fills an empty cache while the status bar shows that a lookup is waiting for it. */
     private async fillForLookup(): Promise<void> {
-        await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: "Scanning Verse project files..." }, async () => {
+        await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: "Building project path cache..." }, async () => {
             await this.initializeInFlight;
 
             if (!this.data) {
