@@ -31,19 +31,25 @@ async function main(): Promise<void> {
     // test (Optimize Imports) save documents, and the checked-in fixtures must
     // stay pristine between runs.
     const workspaceSource = path.join(repoRoot, "test-fixtures", "integration-workspace");
-    const workspaceRoot = fs.mkdtempSync(path.join(os.tmpdir(), "verse-auto-imports-itest-"));
+    const scratchRoot = fs.mkdtempSync(path.join(os.tmpdir(), "verse-auto-imports-itest-"));
+    const workspaceRoot = path.join(scratchRoot, "workspace");
     fs.cpSync(workspaceSource, workspaceRoot, { recursive: true });
     const workspaceFile = path.join(workspaceRoot, "VerseAutoImportsIT.code-workspace");
+
+    // test-electron keeps one profile for all versions, and an old VS Code must
+    // not start on a profile that a newer one wrote.
+    const userDataDir = path.join(scratchRoot, "user-data");
 
     try {
         await runTests({
             version,
             extensionDevelopmentPath: repoRoot,
             extensionTestsPath,
-            launchArgs: [workspaceFile, "--disable-extensions", "--disable-workspace-trust", "--disable-gpu"],
+            launchArgs: [workspaceFile, `--user-data-dir=${userDataDir}`, "--disable-extensions", "--disable-workspace-trust", "--disable-gpu"],
         });
     } finally {
-        fs.rmSync(workspaceRoot, { recursive: true, force: true });
+        // Windows can hold profile files for a moment after VS Code exits.
+        fs.rmSync(scratchRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     }
 }
 
