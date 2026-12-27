@@ -37,7 +37,7 @@ function getConfiguredDebounceDelay(config: vscode.WorkspaceConfiguration): numb
 
 /**
  * Builds the handlers, registers every provider, watcher, command and listener
- * on the extension context, and starts the two caches.
+ * on the extension context, and starts loading the two caches.
  *
  * Whether the project path cache exists at all is decided once, here, from the
  * setting as it reads at activation. Nothing downstream can turn it on later.
@@ -91,8 +91,8 @@ export function activate(context: vscode.ExtensionContext) {
     };
     const commandsHandler = new CommandsHandler(commandsDeps);
 
-    // Both caches populate off the activation path: a synchronous scan here
-    // would delay every other registration below.
+    // Both caches load off the activation path: awaiting them here would delay
+    // every other registration below.
     assetsDigestParser.ensureCachePopulated().catch((err) => {
         logger.warn("Extension", `Failed to initialize assets digest cache: ${err}`);
     });

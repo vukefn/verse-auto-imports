@@ -87,13 +87,15 @@ describe("project identity change in the UEFN multi-root shape", () => {
         const parser = new AssetsDigestParser(outputChannel, handler);
         const cache = new ProjectPathCache({ workspaceState: new FakeMemento() } as unknown as CacheParams[0], outputChannel as unknown as CacheParams[1], handler);
 
-        // Activation order: both caches start populating off the activation
-        // path, then the watcher wiring runs, as in extension.ts.
+        // Activation order: both caches start loading off the activation path,
+        // then the watcher wiring runs, as in extension.ts. The path cache
+        // scans at the first lookup.
         const populated = parser.ensureCachePopulated();
         const initialized = cache.initialize();
         const subscriptions = [handler.setupFileWatcher(), parser.setupFileWatcher(), cache.setupFileWatchers()];
         await populated;
         await initialized;
+        await cache.lookupModuleLocations("Inventory");
 
         expect(cache.getStats().loaded).toBe(true);
         expect(cache.getStats().projectName).toBe("MyGame");
@@ -113,6 +115,7 @@ describe("project identity change in the UEFN multi-root shape", () => {
         await jest.advanceTimersByTimeAsync(1000);
 
         expect(await handler.getProjectName()).toBe("RenamedGame");
+        await cache.lookupModuleLocations("Inventory");
         expect(cache.getStats().projectName).toBe("RenamedGame");
         expect(digestReads.some((read) => read.includes("RenamedGame"))).toBe(true);
 

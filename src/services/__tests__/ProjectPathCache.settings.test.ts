@@ -218,14 +218,15 @@ describe("ProjectPathCache settings", () => {
             expect(cache.getStats().files).toBe(1);
         });
 
-        it("still builds fresh when it is off and storage holds nothing", async () => {
+        it("does not scan at startup when it is off and storage holds nothing", async () => {
             stubSettings({ "cache.autoRebuildOnStartup": false });
             findFiles.mockResolvedValue([]);
 
             const cache = makeCache();
             await cache.initialize();
 
-            expect(findFiles).toHaveBeenCalled();
+            expect(findFiles).not.toHaveBeenCalled();
+            expect(cache.getStats().loaded).toBe(false);
         });
     });
 });
