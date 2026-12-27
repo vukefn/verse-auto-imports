@@ -19,6 +19,9 @@ export interface ImportSuggestion {
      * could not be extracted, so callers must not treat it as always present.
      */
     modulePath?: string;
+
+    /** Set when `behavior.ambiguousImports` names this import for the identifier, which settles the choice between several. */
+    isConfigured?: boolean;
 }
 
 /** One qualified name that can replace an identifier which several imported modules declare. */

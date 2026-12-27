@@ -28,7 +28,8 @@
             },
             "expected": {
                 "suggestions": [
-                    "using { /UnrealEngine.com/Temporary/SpatialMath }"
+                    "using { /UnrealEngine.com/Temporary/SpatialMath }",
+                    "using { /Verse.org/SpatialMath }"
                 ],
                 "optimizePaths": []
             }

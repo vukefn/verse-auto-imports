@@ -112,21 +112,44 @@ describe("ImportSuggestionExtractor", () => {
                 getConfiguration.mockImplementation(original);
             });
 
-            it.each([
-                ["one of two paths", `Did you forget to specify one of:\nusing { ${VERSE} }\nusing { ${TEMPORARY} }`],
-                ["a single path", `Did you forget to specify using { ${VERSE} }`],
-            ])("reads the mapping before %s in the message", async (_name, hint) => {
+            const ONE_OF = `Unknown identifier \`vector3\`.\n${USED_INSIDE}\n Did you forget to specify one of:\nusing { ${VERSE} }\nusing { ${TEMPORARY} }`;
+            const SINGLE = `Unknown identifier \`vector3\`.\n${USED_INSIDE}\n Did you forget to specify using { ${VERSE} }`;
+
+            it("puts the mapped path before the other paths in the message", async () => {
                 configure({ vector3: TEMPORARY });
 
-                const suggestions = await extractor.extractImportSuggestions(`Unknown identifier \`vector3\`.\n${USED_INSIDE}\n ${hint}`);
+                const suggestions = await extractor.extractImportSuggestions(ONE_OF);
 
-                expect(suggestions.map((s) => s.importStatement)).toEqual([`using { ${TEMPORARY} }`]);
+                expect(suggestions.map((s) => [s.importStatement, s.isConfigured])).toEqual([
+                    [`using { ${TEMPORARY} }`, true],
+                    [`using { ${VERSE} }`, undefined],
+                ]);
+            });
+
+            it.each([
+                ["one of two paths", ONE_OF, "/mygame@fortnite.com/mygame/Stale", [VERSE, TEMPORARY]],
+                ["a single path", SINGLE, TEMPORARY, [VERSE]],
+            ])("ignores a mapping that is not %s in the message", async (_name, message, mapped, paths) => {
+                configure({ vector3: mapped });
+
+                const suggestions = await extractor.extractImportSuggestions(message);
+
+                expect(suggestions.map((s) => s.importStatement)).toEqual(paths.map((path) => `using { ${path} }`));
+                expect(suggestions.some((s) => s.isConfigured)).toBe(false);
+            });
+
+            it("keeps the mapping when the message states relative paths", async () => {
+                configure({ probe: "/mygame@fortnite.com/mygame/Systems" });
+
+                const [first] = await extractor.extractImportSuggestions("Unknown identifier `probe`. Did you mean any of:\nSystems.probe\nFeatures.probe");
+
+                expect(first).toMatchObject({ importStatement: "using { /mygame@fortnite.com/mygame/Systems }", isConfigured: true });
             });
 
             it.each([[{ vector3: 5 }], [{ vector3: " " }], [null]])("ignores the unusable mapping %j", async (mapping) => {
                 configure(mapping);
 
-                const suggestions = await extractor.extractImportSuggestions(`Unknown identifier \`vector3\`.\n${USED_INSIDE}\n Did you forget to specify using { ${VERSE} }`);
+                const suggestions = await extractor.extractImportSuggestions(SINGLE);
 
                 expect(suggestions.map((s) => s.importStatement)).toEqual([`using { ${VERSE} }`]);
             });

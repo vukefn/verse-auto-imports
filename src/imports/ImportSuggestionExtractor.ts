@@ -391,6 +391,32 @@ export class ImportSuggestionExtractor {
         return typeof path === "string" && path.trim() !== "" ? path.trim() : undefined;
     }
 
+    /** The import paths the message itself states, without any inferred from a name. */
+    private statedCandidates(classification: DiagnosticClassification): ImportCandidate[] {
+        switch (classification.kind) {
+            case "multiOption":
+                return classification.candidates;
+            case "singleImport":
+                return [classification.candidate];
+            default:
+                return [];
+        }
+    }
+
+    /**
+     * Whether a configured path can resolve an identifier the compiler stated
+     * these candidates for. Absolute candidates are every module that declares
+     * the name, so a path missing from them is stale. A relative one can be the
+     * configured module under another spelling, so it rules nothing out.
+     */
+    private canResolveTo(configuredPath: string, candidates: ImportCandidate[]): boolean {
+        return candidates.length === 0 || candidates.some(({ path }) => path === configuredPath || !path.startsWith("/"));
+    }
+
+    private suggestCandidate(candidate: ImportCandidate, preferDotSyntax: boolean): ImportSuggestion {
+        return this.createImportSuggestion(this.formatter.formatImportStatement(candidate.path, preferDotSyntax), "error_message", "high", candidate.description);
+    }
+
     /**
      * The import suggestions the digest files offer for an identifier. Empty
      * unless `experimental.useDigestFiles` is on, and empty rather than
@@ -440,7 +466,9 @@ export class ImportSuggestionExtractor {
      *
      * An unknown identifier is resolved in a fixed order: a configured
      * ambiguous mapping first, then the paths the message states, then the
-     * digest lookup, then the path inferred from a "Did you mean".
+     * digest lookup, then the path inferred from a "Did you mean". A mapping
+     * that the message rules out is skipped, and one that applies comes first,
+     * marked `isConfigured`, with the other stated paths behind it.
      *
      * Empty for an identifier that several imported modules declare, which
      * extractQualifiedNameSuggestions answers instead.
@@ -461,10 +489,13 @@ export class ImportSuggestionExtractor {
 
         const unknownIdentifier = classification.kind === "ignored" ? undefined : errorMessage.match(PATTERNS.UNKNOWN_IDENTIFIER)?.[1];
         const configuredPath = unknownIdentifier === undefined ? undefined : this.configuredPathFor(unknownIdentifier, config);
-        if (configuredPath !== undefined) {
+        const statedCandidates = this.statedCandidates(classification);
+        if (configuredPath !== undefined && this.canResolveTo(configuredPath, statedCandidates)) {
             const importStatement = this.formatter.formatImportStatement(configuredPath, preferDotSyntax);
             logger.debug("ImportSuggestionExtractor", `Using configured path for ${unknownIdentifier}: ${importStatement}`);
-            return [this.createImportSuggestion(importStatement, "error_message", "high", `Configured import for ${unknownIdentifier}`)];
+            const configured = this.createImportSuggestion(importStatement, "error_message", "high", `Configured import for ${unknownIdentifier}`);
+            const alternatives = statedCandidates.filter(({ path }) => path !== configuredPath).map((candidate) => this.suggestCandidate(candidate, preferDotSyntax));
+            return [{ ...configured, isConfigured: true }, ...alternatives];
         }
 
         switch (classification.kind) {
@@ -476,15 +507,11 @@ export class ImportSuggestionExtractor {
 
             case "multiOption":
                 logger.debug("ImportSuggestionExtractor", `Found multi-option pattern with ${classification.candidates.length} options`);
-                return classification.candidates.map((candidate) =>
-                    this.createImportSuggestion(this.formatter.formatImportStatement(candidate.path, preferDotSyntax), "error_message", "high", candidate.description),
-                );
+                return classification.candidates.map((candidate) => this.suggestCandidate(candidate, preferDotSyntax));
 
-            case "singleImport": {
-                const importStatement = this.formatter.formatImportStatement(classification.candidate.path, preferDotSyntax);
-                logger.debug("ImportSuggestionExtractor", `Found import statement: ${importStatement}`);
-                return [this.createImportSuggestion(importStatement, "error_message", "high", classification.candidate.description)];
-            }
+            case "singleImport":
+                logger.debug("ImportSuggestionExtractor", `Found single import path: ${classification.candidate.path}`);
+                return [this.suggestCandidate(classification.candidate, preferDotSyntax)];
 
             case "identifier": {
                 const digestSuggestions = await this.lookupIdentifierInDigest(classification.identifier, resource);
@@ -494,9 +521,8 @@ export class ImportSuggestionExtractor {
                 }
 
                 if (classification.inferred) {
-                    const importStatement = this.formatter.formatImportStatement(classification.inferred.path, preferDotSyntax);
-                    logger.debug("ImportSuggestionExtractor", `Inferred import statement: ${importStatement}`);
-                    return [this.createImportSuggestion(importStatement, "error_message", "high", classification.inferred.description)];
+                    logger.debug("ImportSuggestionExtractor", `Inferred import path: ${classification.inferred.path}`);
+                    return [this.suggestCandidate(classification.inferred, preferDotSyntax)];
                 }
 
                 logger.debug("ImportSuggestionExtractor", "No import suggestions found in error message");

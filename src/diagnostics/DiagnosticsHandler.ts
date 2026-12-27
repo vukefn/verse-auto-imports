@@ -191,7 +191,8 @@ export class DiagnosticsHandler {
                         continue;
                     }
 
-                    if (suggestions.length > 1) {
+                    const configured = suggestions.find(({ isConfigured }) => isConfigured);
+                    if (suggestions.length > 1 && !configured) {
                         hasMultiOptionSuggestions = true;
                         logger.debug("DiagnosticsHandler", `Multi-option diagnostic found with ${suggestions.length} suggestions - will use quick fixes`);
 
@@ -207,7 +208,7 @@ export class DiagnosticsHandler {
                         continue;
                     }
 
-                    const suggestion = suggestions[0];
+                    const suggestion = configured ?? suggestions[0];
                     if (autoImportEnabled && suggestion.confidence === "high") {
                         logger.debug("DiagnosticsHandler", `Adding high-confidence import: ${suggestion.importStatement}`);
                         recordSuggestion(suggestion.importStatement, diagnostic);

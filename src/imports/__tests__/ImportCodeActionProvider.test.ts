@@ -215,6 +215,17 @@ describe("ImportCodeActionProvider for a type that several imported modules decl
         return actions ?? [];
     };
 
+    it("prefers the mapped import and keeps the others in the menu", async () => {
+        configure({ "behavior.ambiguousImports": { vector3: "/Verse.org/SpatialMath" }, "quickFix.sortAlphabetically": true });
+
+        const actions = await actionsFor(["Unknown identifier `vector3`.\n Did you forget to specify one of:\nusing { /UnrealEngine.com/Temporary/SpatialMath }\nusing { /Verse.org/SpatialMath }"]);
+
+        expect(actions.map(({ title, isPreferred }) => [title, isPreferred])).toEqual([
+            ["Add import: using { /Verse.org/SpatialMath }", true],
+            ["Add import: using { /UnrealEngine.com/Temporary/SpatialMath }", false],
+        ]);
+    });
+
     it("replaces the identifier with a qualified name and offers no import", async () => {
         configure({ "quickFix.sortAlphabetically": false });
 

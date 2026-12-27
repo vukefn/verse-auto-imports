@@ -85,16 +85,12 @@ export class ImportCodeActionProvider implements vscode.CodeActionProvider {
 
     /**
      * A new array of the suggestions, alphabetized by statement or left in the
-     * order the extractor produced them. The input is not modified.
+     * order the extractor produced them, with a configured one always first
+     * because the first is the preferred fix. The input is not modified.
      */
     private sortSuggestions(suggestions: ImportSuggestion[], sortAlphabetically: boolean): ImportSuggestion[] {
-        const sorted = [...suggestions];
-
-        if (sortAlphabetically) {
-            sorted.sort((a, b) => a.importStatement.localeCompare(b.importStatement));
-        }
-
-        return sorted;
+        const byStatement = (a: ImportSuggestion, b: ImportSuggestion): number => (sortAlphabetically ? a.importStatement.localeCompare(b.importStatement) : 0);
+        return [...suggestions].sort((a, b) => Number(b.isConfigured ?? false) - Number(a.isConfigured ?? false) || byStatement(a, b));
     }
 
     /**
