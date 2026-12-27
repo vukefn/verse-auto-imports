@@ -18,7 +18,7 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       # Patch and minor updates merge automatically once required checks pass.
-      # Major updates are left open and get a Claude review via claude-pr-review.yml.
+      # Major updates stay open for the maintainer.
       - name: Enable auto-merge for patch and minor updates
         if: steps.metadata.outputs.update-type != 'version-update:semver-major'
         run: gh pr merge --auto --squash "$PR_URL"
