@@ -139,7 +139,7 @@ function makeImportHandler(): ImportHandler {
  * stringifies the same for every path would collapse them all onto one key and
  * hide the very collision the tests below exist to catch.
  */
-function makeDocument(fsPath = "C:\\Project\\Content\\device.verse"): vscode.TextDocument {
+function makeDocument(fsPath = "/Project/Content/device.verse"): vscode.TextDocument {
     return { uri: vscode.Uri.file(fsPath), languageId: "verse" } as unknown as vscode.TextDocument;
 }
 
