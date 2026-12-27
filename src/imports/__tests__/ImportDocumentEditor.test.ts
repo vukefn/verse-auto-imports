@@ -328,7 +328,7 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
 
     it("organizes the other imports around a using: pair opened after a semicolon", () => {
         const input = ["using { /X }; using:", "    Economy.Shop", "using { /B }", "", "code()"].join("\n");
-        expect(editor.buildOrganizedContent(input, [], curlySorted)).toBe(["using { /B }", "", "using { /X }; using:", "    Economy.Shop", "", "code()"].join("\n"));
+        expect(editor.buildOrganizedContent(input, [], curlySorted)).toBe(["using { /X }; using:", "    Economy.Shop", "using { /B }", "", "code()"].join("\n"));
     });
 
     it("does not write a second copy of a path such a pair already provides", () => {
@@ -386,7 +386,7 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
     // Where the opener line is definition-headed the pair is declined on
     // content, so no entry spans the path line at all and the span above cannot
     // be what holds the import out. The statement before the `;` is pinned to
-    // the opener line alone, and a floor taken from its own end leaves the path
+    // the opener line alone, and a line taken from its own end leaves the path
     // line free.
     it("writes a new relative import below a pair a definition-headed line opens", () => {
         const input = ["X := 1; using { /A }; using:", "    Foo'Loc'", "code()"].join("\n");
@@ -430,8 +430,8 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
         );
     });
 
-    // The floor is the line a new import is written below, and a pinned line
-    // that also opens a block owns the lines indented under it. Writing at
+    // A new import is written below the pinned line, and a pinned line that
+    // also opens a block owns the lines indented under it. Writing at
     // column 0 on the first of them ended the block before its body and left
     // that body indented under nothing.
     it("writes a new relative import below the body a pinned line opens, not into it", () => {
@@ -458,9 +458,8 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
         );
     });
 
-    // A relative path was floored to the last line and written after it, inside
-    // the comment - where the scan skips it, so the next compile added it
-    // again. The absolute case above it never reached this: it raises no floor.
+    // Written below the import, the new one would be inside the comment, where
+    // the scan skips it and the next compile adds it again.
     it("does not write a newly added relative import into an unclosed opener that ends the buffer", () => {
         const input = ["code()", "using { /A } <#"].join("\n");
         expect(editor.buildOrganizedContent(input, ["Gadgets.Tools"], curlySorted)).toBe(["using { Gadgets.Tools }", "", "code()", "using { /A } <#"].join("\n"));
@@ -489,11 +488,9 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
         expect(editor.buildOrganizedContent(input, ["Gadgets.Tools"], curlySorted)).toBe(["using { Gadgets.Tools }", "", "code()", "using { /A } <# note", "more note"].join("\n"));
     });
 
-    // The floor is the last line owned by the *lowest* pinned import, so an
-    // unwritable one has to be passed over rather than take the whole floor
-    // with it: dropping the maximum would carry the path above the provider
-    // pinned higher up, which is the order the floor exists to keep.
-    it("keeps the floor a pinned import above an unclosed opener raises", () => {
+    // An import with no writable line below it is passed over. The provider
+    // pinned above it still holds the new path below itself.
+    it("writes below a pinned provider when the lowest pinned import opens an unclosed comment", () => {
         const input = ["using { Features }; X := 1", "code()", "using { /B } <# note"].join("\n");
         expect(editor.buildOrganizedContent(input, ["Features.Shop"], curlySorted)).toBe(["using { Features }; X := 1", "using { Features.Shop }", "code()", "using { /B } <# note"].join("\n"));
     });
@@ -509,7 +506,7 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
 
     it("organizes the other imports around a line carrying two statements", () => {
         const input = ["using { /X }; using { Economy.Shop }", "using { /B }", "", "code()"].join("\n");
-        expect(editor.buildOrganizedContent(input, [], curlySorted)).toBe(["using { /B }", "", "using { /X }; using { Economy.Shop }", "", "code()"].join("\n"));
+        expect(editor.buildOrganizedContent(input, [], curlySorted)).toBe(["using { /X }; using { Economy.Shop }", "using { /B }", "", "code()"].join("\n"));
     });
 
     it("does not write a second copy of a path such a line already provides", () => {
@@ -611,7 +608,7 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
     // must not be what turns that into a deleted provider.
     it("keeps a duplicate when a using behind comment trivia could resolve against it", () => {
         const input = ["<# note #> using { Economy.Shop }", "using { /A }", "using { /A } <#> anchor", "    body", "code()"].join("\n");
-        expect(editor.buildOrganizedContent(input, [], curlySorted)).toBe(["using { /A }", "", "<# note #> using { Economy.Shop }", "using { /A } <#> anchor", "    body", "code()"].join("\n"));
+        expect(editor.buildOrganizedContent(input, [], curlySorted)).toBe(["<# note #> using { Economy.Shop }", "using { /A }", "using { /A } <#> anchor", "    body", "code()"].join("\n"));
     });
 
     // The same miss, made by a string literal rather than by comment trivia: a
@@ -619,7 +616,7 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
     // guard has to see.
     it("keeps a duplicate when a using behind a string literal could resolve against it", () => {
         const input = ['X := "a#b"; using { Economy.Shop }', "using { /A }", "using { /A } <#> anchor", "    body", "code()"].join("\n");
-        expect(editor.buildOrganizedContent(input, [], curlySorted)).toBe(["using { /A }", "", 'X := "a#b"; using { Economy.Shop }', "using { /A } <#> anchor", "    body", "code()"].join("\n"));
+        expect(editor.buildOrganizedContent(input, [], curlySorted)).toBe(['X := "a#b"; using { Economy.Shop }', "using { /A }", "using { /A } <#> anchor", "    body", "code()"].join("\n"));
     });
 
     // scanModuleImports skips indented lines, so a module-body `using` is
@@ -652,7 +649,7 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
     // A bare path is not absolute either, so it is never the one withheld.
     it("keeps a duplicate of a bare anchored path even when every other import is absolute", () => {
         const input = ["using { Features } <#> note", "    body", "using { Features }", "using { /A }", "code()"].join("\n");
-        expect(editor.buildOrganizedContent(input, [], curlySorted)).toBe(["using { /A }", "using { Features }", "", "using { Features } <#> note", "    body", "code()"].join("\n"));
+        expect(editor.buildOrganizedContent(input, [], curlySorted)).toBe(["using { Features }", "", "using { Features } <#> note", "    body", "using { /A }", "code()"].join("\n"));
     });
 
     // Telling a module body from a function body needs the enclosing construct,
@@ -701,9 +698,8 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
         expect(editor.buildOrganizedContent(input, [], curlySorted)).toBeNull();
     });
 
-    // The block is rebuilt above every pinned line, so hoisting a path a pinned
-    // import brings into scope puts the consumer above its provider and the
-    // file stops compiling. Both pin reasons reach it, so both are pinned here.
+    // The block is rebuilt above every pinned line, so hoisting an import across
+    // one changes their order. Both pin reasons reach it, so both are covered.
     describe("hoisting past an import pinned to its line", () => {
         it("leaves a dotted consumer below the pinned import opening a block comment over it", () => {
             const input = ["using { Features } <# note", "using { Old }", "#>", "using { Economy.Other }", "", "code()"].join("\n");
@@ -752,7 +748,7 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
             const input = ["using { Economy.Shop } <#> note", "    body", "code()"].join("\n");
 
             expect(editor.buildOrganizedContent(input, ["Features"], curlySorted, new Map([["Features", [{ line: 0, character: 0 }]]]))).toBe(
-                ["using { Features }", "", "using { Economy.Shop } <#> note", "    body", "code()"].join("\n"),
+                ["using { Features }", "using { Economy.Shop } <#> note", "    body", "code()"].join("\n"),
             );
         });
 
@@ -782,12 +778,12 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
         });
 
         // The same line with the diagnostic inside the clause itself - the
-        // narrowing must not cost the override its reach on a shared line.
+        // narrowing must not cost the exception its reach on a shared line.
         it("still writes the provider above a shared-line consumer the diagnostic reports inside", () => {
             const input = ["using { Economy.Shop }; MyVal := 5", "code()"].join("\n");
 
             expect(editor.buildOrganizedContent(input, ["Features"], curlySorted, new Map([["Features", [{ line: 0, character: 8 }]]]))).toBe(
-                ["using { Features }", "", "using { Economy.Shop }; MyVal := 5", "code()"].join("\n"),
+                ["using { Features }", "using { Economy.Shop }; MyVal := 5", "code()"].join("\n"),
             );
         });
 
@@ -805,18 +801,18 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
         });
 
         // The same file with the diagnostic inside the `using:` opener itself -
-        // the narrowing must not cost the override its reach on a pair.
+        // the narrowing must not cost the exception its reach on a pair.
         it("still writes the provider above a pinned pair the diagnostic reports on its opener", () => {
             const input = ["X := 1; using:", "    Economy.Shop", "code()"].join("\n");
 
             expect(editor.buildOrganizedContent(input, ["Features"], curlySorted, new Map([["Features", [{ line: 0, character: 8 }]]]))).toBe(
-                ["using { Features }", "", "X := 1; using:", "    Economy.Shop", "code()"].join("\n"),
+                ["using { Features }", "X := 1; using:", "    Economy.Shop", "code()"].join("\n"),
             );
         });
 
         // The path ends at column 16 and the span is half-open, so evidence
         // starting exactly there is past the pair, not inside it.
-        it("takes no override from a diagnostic starting exactly at the end of a pair's path", () => {
+        it("is not drawn above an import by a diagnostic starting exactly at the end of a pair's path", () => {
             const input = ["X := 1; using:", "    Economy.Shop", "code()"].join("\n");
 
             expect(editor.buildOrganizedContent(input, ["Features"], curlySorted, new Map([["Features", [{ line: 1, character: 16 }]]]))).toBe(
@@ -830,27 +826,20 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
             const input = ["X := 1; using:", "    # note", "    Economy.Shop", "code()"].join("\n");
 
             expect(editor.buildOrganizedContent(input, ["Features"], curlySorted, new Map([["Features", [{ line: 1, character: 4 }]]]))).toBe(
-                ["using { Features }", "", "X := 1; using:", "    # note", "    Economy.Shop", "code()"].join("\n"),
+                ["using { Features }", "X := 1; using:", "    # note", "    Economy.Shop", "code()"].join("\n"),
             );
         });
 
-        // Only the paths the pinned import could provide are held back. An
-        // absolute path needs nothing in scope, so the file is still organized
-        // around what stays.
-        it("still hoists the absolute imports past a pinned bare provider", () => {
+        // The block is written above the pinned line, so the two absolute imports
+        // cannot join it, and an import that keeps its line is not sorted either.
+        it("leaves the absolute imports below a relative one on their side of it", () => {
             const input = ["using { Features } <#> note", "    body", "using { Economy.Other }", "using { /Zebra }", "using { /Apple }", "code()"].join("\n");
-            const organized = ["using { /Apple }", "using { /Zebra }", "", "using { Features } <#> note", "    body", "using { Economy.Other }", "code()"].join("\n");
-            expect(editor.buildOrganizedContent(input, [], curlySorted)).toBe(organized);
-            expect(editor.buildOrganizedContent(organized, [], curlySorted)).toBe(organized);
+            expect(editor.buildOrganizedContent(input, [], curlySorted)).toBe(input);
         });
 
-        // Hoisting only carries an import across the pinned lines above it, so
-        // one already written above them all is sorted as it always was. Held
-        // back on the presence of a pinned import rather than on crossing it,
-        // this file would go untidied.
-        it("still sorts the imports written above the pinned line", () => {
+        it("does not move an absolute import above the relative one written before it", () => {
             const input = ["using { Features }", "using { /Zebra }", "using { /A }; X := 1", "code()"].join("\n");
-            expect(editor.buildOrganizedContent(input, [], curlySorted)).toBe(["using { /Zebra }", "using { Features }", "", "using { /A }; X := 1", "code()"].join("\n"));
+            expect(editor.buildOrganizedContent(input, [], curlySorted)).toBe(["using { Features }", "using { /Zebra }", "", "using { /A }; X := 1", "code()"].join("\n"));
         });
 
         // A stale diagnostic naming a path the buffer already imports is the
@@ -869,7 +858,7 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
         });
 
         // The control for the cases above: written order survives because the
-        // sort keeps it, not because a pinned line held anything back.
+        // sort never moves a relative import, not because a pinned line held anything back.
         it("keeps a dotted import above the bare one below it when no import is pinned", () => {
             const input = ["using { Economy.Other }", "using { Features }", "code()"].join("\n");
             expect(editor.buildOrganizedContent(input, [], curlySorted)).toBe(["using { Economy.Other }", "using { Features }", "", "code()"].join("\n"));
@@ -1024,8 +1013,7 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
     // A file opening with an opener that never closes is comment to its last
     // line, so the header ran to the end of the buffer and the added import was
     // written past it - inside the comment, where the scan cannot see it and
-    // the next compile adds it again. The floor never gets a say here: nothing
-    // is pinned, which is what separates this from the shape #454 covered.
+    // the next compile adds it again.
     it("writes an added path above an unclosed opener that opens the file", () => {
         const input = ["<# note", "still note"].join("\n");
         expect(editor.buildOrganizedContent(input, ["/B"], curlySorted)).toBe(["using { /B }", "", "<# note", "still note"].join("\n"));
@@ -1379,14 +1367,14 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
     });
 
     it("adds a new import without rebuilding an import line that opens a block comment", async () => {
-        // Merging into that line would rewrite it from its path alone and drop
-        // the `<#`, making the disabled import below it live again.
+        // Below the comment the line opens, not under the import itself: a line
+        // there is inside the comment and imports nothing.
         const input = ["using { /A } <# disabled below", "using { /Old/Path }", "#>", "", "code()"].join("\n");
 
         const success = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Devices }"]);
 
         expect(success).toBe(true);
-        expect(appliedText(input)).toBe("using { /Fortnite.com/Devices }\n\nusing { /A } <# disabled below\nusing { /Old/Path }\n#>\n\ncode()");
+        expect(appliedText(input)).toBe("using { /A } <# disabled below\nusing { /Old/Path }\n#>\nusing { /Fortnite.com/Devices }\n\ncode()");
     });
 
     it("still counts an import whose line opens a block comment as already present", async () => {
@@ -1447,17 +1435,14 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         expect(appliedText(input)).toBe("using { /Fortnite.com/Devices }\nusing { /Top }\n\nUtilities := module:\n    using { /Verse.org/Random }\n\n    GenerateId<public>():int = 1");
     });
 
-    // The auto-import path, which users reach without invoking a command. It
-    // rebuilds a block in place through blockReplacementLines rather than
-    // through buildOrganizedContent, and reads trailing comments off that
-    // block alone.
-    it("keeps the comment trailing an existing import when a new one joins its block", async () => {
+    // The auto-import path, which users reach without a command.
+    it("leaves an existing import and its trailing comment as they are when a new one is added", async () => {
         const input = ["using { /Zebra } # network only", "", "hello := 1"].join("\n");
 
         const success = await editor.addImportsToDocument(fakeDocument(input), ["using { /Apple }"]);
 
         expect(success).toBe(true);
-        expect(appliedText(input)).toBe("using { /Apple }\nusing { /Zebra } # network only\n\nhello := 1");
+        expect(appliedText(input)).toBe("using { /Zebra } # network only\nusing { /Apple }\n\nhello := 1");
     });
 
     it("keeps that comment when consolidating every import at the top", async () => {
@@ -1488,19 +1473,17 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         expect(success).toBe(true);
         // Pinned to the whole document rather than to "no `<#` above the new
         // import": that reading holds vacuously of an edit writing nothing.
-        expect(appliedText(input)).toBe("using { /B }\n\nhello := 1\nusing { /A } <#");
+        expect(appliedText(input)).toBe("using { /B }\nhello := 1\nusing { /A } <#");
     });
 
-    // The same two shapes through the auto-import path, which reaches the floor
-    // by a different route: placementLine rather than the grounded-extras
-    // splice buildOrganizedContent uses.
+    // The same shapes through the auto-import path.
     it("does not add a relative import into the body a pinned line opens", async () => {
         const input = ["using { /A }; M := module:", "    Body<public>():int = 1", "code()"].join("\n");
 
         const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Gadgets.Tools }"]);
 
         expect(success).toBe(true);
-        expect(appliedText(input)).toBe("using { /A }; M := module:\n    Body<public>():int = 1\nusing { Gadgets.Tools }\n\ncode()");
+        expect(appliedText(input)).toBe("using { /A }; M := module:\n    Body<public>():int = 1\nusing { Gadgets.Tools }\ncode()");
     });
 
     it("does not add a relative import under an unclosed opener that ends the buffer", async () => {
@@ -1509,7 +1492,7 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Gadgets.Tools }"]);
 
         expect(success).toBe(true);
-        expect(appliedText(input)).toBe("using { Gadgets.Tools }\n\nhello := 1\nusing { /A } <#");
+        expect(appliedText(input)).toBe("using { Gadgets.Tools }\nhello := 1\nusing { /A } <#");
     });
 
     it("adds it below a comment trailing the body a blank line separates from it", async () => {
@@ -1518,19 +1501,18 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Gadgets.Tools }"]);
 
         expect(success).toBe(true);
-        expect(appliedText(input)).toBe("using { /A }; M := module:\n    Body<public>():int = 1\n\n    # what the module is for\nusing { Gadgets.Tools }\n\ncode()");
+        expect(appliedText(input)).toBe("using { /A }; M := module:\n    Body<public>():int = 1\n\n    # what the module is for\nusing { Gadgets.Tools }\ncode()");
     });
 
-    it("keeps the floor a pinned import above an unclosed opener raises", async () => {
+    it("adds below the last import that has a writable line below it", async () => {
         const input = ["using { Features }; X := 1", "code()", "using { /B } <# note"].join("\n");
 
         const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Features.Shop }"]);
 
         expect(success).toBe(true);
-        // Below the provider that could be bringing `Features` into scope, not
-        // at the top of the file: the unwritable span above the comment is
-        // skipped on its own, and takes no other pinned import's floor with it.
-        expect(appliedText(input)).toBe("using { Features }; X := 1\nusing { Features.Shop }\n\ncode()\nusing { /B } <# note");
+        // Nothing can be written below the unclosed comment, so the import above
+        // it is the last one that counts.
+        expect(appliedText(input)).toBe("using { Features }; X := 1\nusing { Features.Shop }\ncode()\nusing { /B } <# note");
     });
 
     function mockConfig(overrides: Record<string, unknown>): void {
@@ -1545,7 +1527,7 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         });
     }
 
-    it("preserve + digestFirst: replaces a single import block below a header in place, not at the top", async () => {
+    it("preserve + digestFirst: adds below the last import and leaves the block ungrouped", async () => {
         mockConfig({
             "behavior.preserveImportLocations": true,
             "behavior.importGrouping": "digestFirst",
@@ -1557,11 +1539,11 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
 
         expect(success).toBe(true);
         expect(appliedText(input)).toBe(
-            "# Header comment line 1\n# Header comment line 2\n\nusing { /Fortnite.com/Devices }\nusing { /Fortnite.com/Random }\nusing { /Verse.org/Simulation }\n\nhello := 1",
+            "# Header comment line 1\n# Header comment line 2\n\nusing { /Verse.org/Simulation }\nusing { /Fortnite.com/Devices }\nusing { /Fortnite.com/Random }\n\nhello := 1",
         );
     });
 
-    it("preserve + localFirst: replaces a single import block below a header in place, not at the top", async () => {
+    it("preserve + localFirst: adds below the last import and leaves the block ungrouped", async () => {
         mockConfig({
             "behavior.preserveImportLocations": true,
             "behavior.importGrouping": "localFirst",
@@ -1573,14 +1555,11 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
 
         expect(success).toBe(true);
         expect(appliedText(input)).toBe(
-            "# Header comment line 1\n# Header comment line 2\n\nusing { /Fortnite.com/Devices }\nusing { /Fortnite.com/Random }\nusing { /Verse.org/Simulation }\n\nhello := 1",
+            "# Header comment line 1\n# Header comment line 2\n\nusing { /Verse.org/Simulation }\nusing { /Fortnite.com/Devices }\nusing { /Fortnite.com/Random }\n\nhello := 1",
         );
     });
 
-    // Regrouping an ungrouped block writes the whole block, so localFirst gets
-    // to move the digest import there. Below a relative import that may resolve
-    // through it, the file stops compiling.
-    it("preserve + localFirst: regrouping a block keeps the digest import above the relative ones", async () => {
+    it("preserve + localFirst: adds below a block that mixes digest and relative imports without regrouping it", async () => {
         mockConfig({
             "behavior.preserveImportLocations": true,
             "behavior.importGrouping": "localFirst",
@@ -1591,14 +1570,12 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"]);
 
         expect(success).toBe(true);
-        expect(appliedText(input)).toBe("# Header comment line 1\n# Header comment line 2\n\nusing { /Verse.org/Simulation }\n\nusing { Economy.Shop }\nusing { Features }\n\nhello := 1");
+        expect(appliedText(input)).toBe("# Header comment line 1\n# Header comment line 2\n\nusing { /Verse.org/Simulation }\nusing { Economy.Shop }\nusing { Features }\n\nhello := 1");
     });
 
-    // A file localFirst organized has two local blocks, one either side of the
-    // digest one. A new absolute local import belongs in the upper one: sending
-    // every local path to the last local block would put it below the digest
-    // group the strategy exists to hoist it above.
-    it("preserve + localFirst: a new absolute local import joins the block above the digest group, a relative one the block below", async () => {
+    // The absolute import could be placed in the upper block, but above a
+    // relative import it can make the first segment of that one ambiguous.
+    it("preserve + localFirst: every new import goes below the last block, absolute ones first", async () => {
         mockConfig({
             "behavior.preserveImportLocations": true,
             "behavior.importGrouping": "localFirst",
@@ -1609,7 +1586,7 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
 
         expect(success).toBe(true);
         expect(appliedText(input)).toBe(
-            "using { /mygame@fortnite.com/mygame/Combat }\nusing { /mygame@fortnite.com/mygame/Utils }\n\nusing { /Verse.org/Simulation }\n\nusing { Economy.Shop }\nusing { Features }\n\nhello := 1",
+            "using { /mygame@fortnite.com/mygame/Utils }\n\nusing { /Verse.org/Simulation }\n\nusing { Economy.Shop }\nusing { /mygame@fortnite.com/mygame/Combat }\nusing { Features }\n\nhello := 1",
         );
     });
 
@@ -1627,7 +1604,7 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         expect(appliedText(input)).toBe("# Header comment line 1\n# Header comment line 2\n\nusing { /Verse.org/Simulation }\n\nusing { Economy.Shop }\nusing { Features }\n\nhello := 1");
     });
 
-    it("preserve + grouping none + sort on (default config): merges a new bare import into the existing block, below the import already there", async () => {
+    it("preserve + grouping none + sort on (default config): adds a new bare import below the import already there", async () => {
         mockConfig({
             "behavior.preserveImportLocations": true,
             "behavior.importGrouping": "none",
@@ -1641,7 +1618,7 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         expect(appliedText(input)).toBe("using { Economy.Shop }\nusing { Features }\n\nhello := 1");
     });
 
-    it("preserve + grouping none + sort OFF: keeps the original append-after-block behavior and leaves existing lines untouched", async () => {
+    it("preserve + grouping none + sort OFF: adds below the import already there", async () => {
         mockConfig({
             "behavior.preserveImportLocations": true,
             "behavior.importGrouping": "none",
@@ -1657,9 +1634,8 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         expect(appliedText(input)).toBe("using { Economy.Shop }\nusing { Features }\n\nhello := 1");
     });
 
-    // A blank line between imports starts a second block, and rank-sorting only
-    // the first block ordered a new import against that block alone - which put
-    // a dotted consumer above the bare provider it needs in the block below.
+    // A blank line between imports starts a second block. The new import goes
+    // below the last one, so below every import that can provide for it.
     it("preserve + grouping none + sort on: a new dotted consumer joins the block holding its bare provider, not the first block", async () => {
         mockConfig({
             "behavior.preserveImportLocations": true,
@@ -1691,7 +1667,7 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         expect(appliedText(input)).toBe("using { Economy.Shop }\n\nusing { /Verse.org/Simulation }\nusing { Features }\n\nhello := 1");
     });
 
-    it("preserve + grouping none + sort on: a new absolute import still joins the first block", async () => {
+    it("preserve + grouping none + sort on: a new absolute import joins the last block, not the first", async () => {
         mockConfig({
             "behavior.preserveImportLocations": true,
             "behavior.importGrouping": "none",
@@ -1702,10 +1678,10 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         const success = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Random }"]);
 
         expect(success).toBe(true);
-        expect(appliedText(input)).toBe("using { /Fortnite.com/Random }\nusing { /Verse.org/Simulation }\n\nusing { /Fortnite.com/Devices }\n\nhello := 1");
+        expect(appliedText(input)).toBe("using { /Verse.org/Simulation }\n\nusing { /Fortnite.com/Devices }\nusing { /Fortnite.com/Random }\n\nhello := 1");
     });
 
-    it("preserve + grouping none + sort on: imports whose ranks want different blocks are merged into each block separately", async () => {
+    it("preserve + grouping none + sort on: an absolute and a relative import are added together, below the last block", async () => {
         mockConfig({
             "behavior.preserveImportLocations": true,
             "behavior.importGrouping": "none",
@@ -1716,9 +1692,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         const success = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Random }", "using { Economy.Shop }"]);
 
         expect(success).toBe(true);
-        // The absolute path joins the block of absolute paths, the dotted
-        // reference the block holding its provider.
-        expect(appliedText(input)).toBe("using { /Fortnite.com/Random }\nusing { /Verse.org/Simulation }\n\nusing { Features }\nusing { Economy.Shop }\n\nhello := 1");
+        // The absolute one is written first, because the relative one can resolve
+        // through it.
+        expect(appliedText(input)).toBe("using { /Verse.org/Simulation }\n\nusing { Features }\nusing { /Fortnite.com/Random }\nusing { Economy.Shop }\n\nhello := 1");
     });
 
     it("preserve + grouping none + sort OFF: appends after the last import block, not the first", async () => {
@@ -1769,7 +1745,7 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         expect(appliedText(input)).toBe("code()\nusing { /A }\nusing { /B }");
     });
 
-    it("writes CRLF endings into a CRLF document when merging into an existing block", async () => {
+    it("writes CRLF endings into a CRLF document when adding to an existing block", async () => {
         mockConfig({
             "behavior.preserveImportLocations": true,
             "behavior.importGrouping": "none",
@@ -1815,7 +1791,7 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         const success = await editor.addImportsToDocument(fakeDocument(input), ["using { /A }"]);
 
         expect(success).toBe(true);
-        expect(appliedText(input)).toBe("using { /A }\nusing { /M }\nusing { /Z }\n\ncode()\r\nmore()\nlast()\n");
+        expect(appliedText(input)).toBe("using { /M }\nusing { /Z }\nusing { /A }\n\ncode()\r\nmore()\nlast()\n");
     });
 
     it("preserve + digestFirst: inserts at the top when the file has no existing imports", async () => {
@@ -1851,9 +1827,7 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             expect(appliedText(input)).toBe("# Copyright 2026 MyGame\n\nusing { /Fortnite.com/Devices }\n\nhello := 1");
         });
 
-        // Grouping with no block of its own to regroup: the file's only import
-        // is pinned, which is a block to no placement decision.
-        it("preserve + digestFirst: writes below the header when the only import is pinned", async () => {
+        it("preserve + digestFirst: writes below the only import when it is pinned", async () => {
             mockConfig({
                 "behavior.preserveImportLocations": true,
                 "behavior.importGrouping": "digestFirst",
@@ -1864,7 +1838,7 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             const success = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Devices }"]);
 
             expect(success).toBe(true);
-            expect(appliedText(input)).toBe("# Copyright 2026 MyGame\n\nusing { /Fortnite.com/Devices }\n\nusing { Economy.Shop } <#> note\n    body\nhello := 1");
+            expect(appliedText(input)).toBe("# Copyright 2026 MyGame\n\nusing { Economy.Shop } <#> note\n    body\nusing { /Fortnite.com/Devices }\nhello := 1");
         });
 
         it("consolidating: writes the consolidated block below the header", async () => {
@@ -1921,7 +1895,7 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             // Below the comment body, not between the marker and it: an import
             // at column 0 there both lands inside the comment and truncates the
             // rest of what the author wrote.
-            expect(appliedText(input)).toBe("using { Features } <#> why this is here\n    it brings Economy into scope\nusing { Economy.Shop }\n\ncode()");
+            expect(appliedText(input)).toBe("using { Features } <#> why this is here\n    it brings Economy into scope\nusing { Economy.Shop }\ncode()");
         });
 
         it("writes a new consumer below an anchored provider, past the block comment it leaves open", async () => {
@@ -1935,7 +1909,7 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Economy.Shop }"]);
 
             expect(success).toBe(true);
-            expect(appliedText(input)).toBe("using { Features } <# why this is here\nit brings Economy into scope\n#>\nusing { Economy.Shop }\n\ncode()");
+            expect(appliedText(input)).toBe("using { Features } <# why this is here\nit brings Economy into scope\n#>\nusing { Economy.Shop }\ncode()");
         });
 
         it("keeps a new consumer out of a block that sits above the anchored provider it needs", async () => {
@@ -1949,11 +1923,10 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Economy.Shop }"]);
 
             expect(success).toBe(true);
-            // The block at line 0 would have taken it, above the provider.
-            expect(appliedText(input)).toBe("using { /Verse.org/Simulation }\n\nusing { Features } <#> note\n    body\nusing { Economy.Shop }\n\ncode()");
+            expect(appliedText(input)).toBe("using { /Verse.org/Simulation }\n\nusing { Features } <#> note\n    body\nusing { Economy.Shop }\ncode()");
         });
 
-        it("still merges a new consumer into a block that sits below the anchored provider", async () => {
+        it("adds a new consumer to a block that sits below the anchored provider", async () => {
             mockConfig({
                 "behavior.preserveImportLocations": true,
                 "behavior.importGrouping": "none",
@@ -1964,8 +1937,6 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Economy.Shop }"]);
 
             expect(success).toBe(true);
-            // Nothing forbids that block, so the ordinary merge still happens
-            // rather than a standalone line.
             expect(appliedText(input)).toBe("using { Features } <#> note\n    body\n\nusing { /Verse.org/Simulation }\nusing { Economy.Shop }\ncode()");
         });
 
@@ -1980,17 +1951,12 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"], reportedOn("using { Features }", 0));
 
             expect(success).toBe(true);
-            // Merging into the block below would put the provider under the
-            // anchored consumer, which is the same breakage the other way up.
-            expect(appliedText(input)).toBe("using { Features }\n\nusing { Economy.Shop } <#> note\n    body\n\nusing { /Verse.org/Simulation }\ncode()");
+            // Below the last import the provider would be under the import that needs
+            // it, and the error would stay.
+            expect(appliedText(input)).toBe("using { Features }\nusing { Economy.Shop } <#> note\n    body\n\nusing { /Verse.org/Simulation }\ncode()");
         });
 
-        // The anchored consumer names the line the new import must stay above,
-        // so it cannot also be read as an import the new one has to stay below.
-        // Counted as both, its two bounds cross and every block is refused -
-        // including this one, which lies wholly above the anchored line and
-        // satisfies the bound that is real.
-        it("merges into a block lying entirely above the anchored consumer rather than writing a standalone line", async () => {
+        it("writes directly above the anchored consumer rather than into the block higher up", async () => {
             mockConfig({
                 "behavior.preserveImportLocations": true,
                 "behavior.importGrouping": "none",
@@ -2001,7 +1967,7 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"], reportedOn("using { Features }", 2));
 
             expect(success).toBe(true);
-            expect(appliedText(input)).toBe("using { /Verse.org/Simulation }\nusing { Features }\n\nusing { Economy.Shop } <#> note\n    body\ncode()");
+            expect(appliedText(input)).toBe("using { /Verse.org/Simulation }\n\nusing { Features }\nusing { Economy.Shop } <#> note\n    body\ncode()");
         });
 
         it("sort OFF: appends below the anchored provider rather than after the last block", async () => {
@@ -2018,10 +1984,6 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             expect(appliedText(input)).toBe("using { /Verse.org/Simulation }\n\nusing { Features } <#> note\n    body\nusing { Economy.Shop }\ncode()");
         });
 
-        // The provider has to clear the anchored consumer, and an anchored
-        // absolute path below that consumer says only that absolute paths are
-        // written first. Honouring the preference over the requirement is how
-        // the provider ended up under its consumer again, one bound further on.
         it("writes a new provider above the anchored consumer even when an anchored absolute path sits below it", async () => {
             mockConfig({
                 "behavior.preserveImportLocations": true,
@@ -2033,7 +1995,7 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"], reportedOn("using { Features }", 0));
 
             expect(success).toBe(true);
-            expect(appliedText(input)).toBe("using { Features }\n\nusing { Economy.Shop } <#> note\n    body\nusing { /A } <#> note\n    body\ncode()");
+            expect(appliedText(input)).toBe("using { Features }\nusing { Economy.Shop } <#> note\n    body\nusing { /A } <#> note\n    body\ncode()");
         });
 
         // Directly above the statement that needs it, which is not the same
@@ -2052,15 +2014,10 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"], reportedOn("using { Features }", 2));
 
             expect(success).toBe(true);
-            expect(appliedText(input)).toBe("# Copyright 2026 MyGame\n\nusing { Features }\n\nusing { Economy.Shop } <#> note\n    body\nusing { /Verse.org/Simulation }\ncode()");
+            expect(appliedText(input)).toBe("# Copyright 2026 MyGame\n\nusing { Features }\nusing { Economy.Shop } <#> note\n    body\nusing { /Verse.org/Simulation }\ncode()");
         });
 
-        // An anchored bare import does not constrain a new absolute one: an
-        // absolute path needs nothing in scope, and a bare reference names a
-        // module beside the file rather than anything an import provides. So
-        // neither needs the other above it, and treating the rank order as a
-        // requirement would refuse the block and fragment the file for nothing.
-        it("still merges a new absolute import into a block below an anchored bare import", async () => {
+        it("adds a new absolute import to a block below an anchored bare import", async () => {
             mockConfig({
                 "behavior.preserveImportLocations": true,
                 "behavior.importGrouping": "none",
@@ -2071,7 +2028,7 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             const success = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Devices }"]);
 
             expect(success).toBe(true);
-            expect(appliedText(input)).toBe("using { Features } <#> why\n    body\nusing { /Fortnite.com/Devices }\nusing { /Verse.org/Simulation }\ncode()");
+            expect(appliedText(input)).toBe("using { Features } <#> why\n    body\nusing { /Verse.org/Simulation }\nusing { /Fortnite.com/Devices }\ncode()");
         });
 
         it("digestFirst with two existing groups: keeps a new consumer out of the group above the anchored provider", async () => {
@@ -2088,11 +2045,7 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             expect(appliedText(input)).toBe("using { /Verse.org/Simulation }\n\nusing { Other }\n\nusing { Features } <#> note\n    body\nusing { Economy.Shop }\ncode()");
         });
 
-        // Two new paths of different ranks take their bounds from different
-        // anchored imports, and one path's floor can sit below another's
-        // ceiling. Written as one run under a merged bound there is no line the
-        // group can legally occupy, and the consumer went above its provider.
-        it("digestFirst: splits new imports whose bounds want different lines", async () => {
+        it("digestFirst: adds two new imports below the last anchored one, the absolute one first", async () => {
             mockConfig({
                 "behavior.preserveImportLocations": true,
                 "behavior.importGrouping": "digestFirst",
@@ -2102,9 +2055,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             const success = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Devices }", "using { Zone.Area }"]);
 
             expect(success).toBe(true);
-            // The absolute path is only needed above the anchored consumer; the
-            // dotted one needs `Features` above it, so it goes below.
-            expect(appliedText(input)).toBe("using { /Fortnite.com/Devices }\n\nusing { Economy.Shop } <#> note\n    body\nusing { Features } <#> why\n    body\nusing { Zone.Area }\n\ncode()");
+            // No diagnostic is on either anchored import, so neither draws a new
+            // import above it.
+            expect(appliedText(input)).toBe("using { Economy.Shop } <#> note\n    body\nusing { Features } <#> why\n    body\nusing { /Fortnite.com/Devices }\nusing { Zone.Area }\ncode()");
         });
 
         // The one branch that rewrites a block in place and inserts on its own
@@ -2126,7 +2079,7 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             expect(appliedText(input)).toBe("using { Features }\nusing { Economy.Shop } <#> note\n    body\nusing { /Verse.org/Simulation }\ncode()");
         });
 
-        it("digestFirst: writes the new group below the anchored provider, not at the top", async () => {
+        it("digestFirst: writes a new import below the anchored provider, not at the top", async () => {
             mockConfig({
                 "behavior.preserveImportLocations": true,
                 "behavior.importGrouping": "digestFirst",
@@ -2136,7 +2089,7 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Economy.Shop }"]);
 
             expect(success).toBe(true);
-            expect(appliedText(input)).toBe("using { Features } <#> note\n    body\nusing { Economy.Shop }\n\ncode()");
+            expect(appliedText(input)).toBe("using { Features } <#> note\n    body\nusing { Economy.Shop }\ncode()");
         });
     });
 
@@ -2172,7 +2125,7 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             expect(appliedText(input)).toBe("using { Alpha }\n\nusing { /Verse.org/Simulation }\nusing { Beta.Gamma }\nusing { Delta }\n\ncode()");
         });
 
-        it("still merges a new relative import into its group when every block below holds only absolute imports", async () => {
+        it("adds a new relative import below the last block even when that holds only absolute imports", async () => {
             mockConfig({
                 "behavior.preserveImportLocations": true,
                 "behavior.importGrouping": "localFirst",
@@ -2182,12 +2135,11 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Delta }"]);
 
             expect(success).toBe(true);
-            // Nothing below can be providing for it, so the group still takes
-            // it rather than falling back to a standalone line.
-            expect(appliedText(input)).toBe("using { Alpha }\nusing { Delta }\n\nusing { /Verse.org/Simulation }\n\ncode()");
+            // The relative import higher up does not draw it into its own block.
+            expect(appliedText(input)).toBe("using { Alpha }\n\nusing { /Verse.org/Simulation }\nusing { Delta }\n\ncode()");
         });
 
-        it("still merges a new absolute import into the digest group above a later relative import", async () => {
+        it("adds a new absolute import below a relative one rather than into the digest group above it", async () => {
             mockConfig({
                 "behavior.preserveImportLocations": true,
                 "behavior.importGrouping": "digestFirst",
@@ -2197,9 +2149,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             const success = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Devices }"]);
 
             expect(success).toBe(true);
-            // An absolute path needs nothing in scope above it, so a relative
-            // import below is not a provider it has to stay under.
-            expect(appliedText(input)).toBe("using { /Fortnite.com/Devices }\nusing { /Verse.org/Simulation }\n\nusing { Alpha }\nusing { Beta.Gamma }\n\ncode()");
+            // Written into the group above, it would come into scope before the
+            // relative imports resolve and could make their first segment ambiguous.
+            expect(appliedText(input)).toBe("using { /Verse.org/Simulation }\n\nusing { Alpha }\nusing { Beta.Gamma }\nusing { /Fortnite.com/Devices }\n\ncode()");
         });
     });
 
@@ -2222,11 +2174,10 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Economy.Shop }"]);
 
             expect(success).toBe(true);
-            // The block at line 0 would have taken it, above the provider.
-            expect(appliedText(input)).toBe("using { /Verse.org/Simulation }\nX := 1\nusing { Features }; MyVal := 5\nusing { Economy.Shop }\n\ncode()");
+            expect(appliedText(input)).toBe("using { /Verse.org/Simulation }\nX := 1\nusing { Features }; MyVal := 5\nusing { Economy.Shop }\ncode()");
         });
 
-        it("still merges a new consumer into a block that sits below the pinned provider", async () => {
+        it("adds a new consumer to a block that sits below the pinned provider", async () => {
             mockConfig({
                 "behavior.preserveImportLocations": true,
                 "behavior.importGrouping": "none",
@@ -2237,8 +2188,6 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Economy.Shop }"]);
 
             expect(success).toBe(true);
-            // Nothing forbids that block, so the ordinary merge still happens
-            // rather than a standalone line.
             expect(appliedText(input)).toBe("using { Features }; MyVal := 5\nusing { /Verse.org/Simulation }\nusing { Economy.Shop }\ncode()");
         });
 
@@ -2253,9 +2202,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"], reportedOn("using { Features }", 0));
 
             expect(success).toBe(true);
-            // Merging into the block below would put the provider under the
-            // pinned consumer, which is the same breakage the other way up.
-            expect(appliedText(input)).toBe("using { Features }\n\nusing { Economy.Shop }; MyVal := 5\nusing { /Verse.org/Simulation }\ncode()");
+            // Below the last import the provider would be under the import that needs
+            // it, and the error would stay.
+            expect(appliedText(input)).toBe("using { Features }\nusing { Economy.Shop }; MyVal := 5\nusing { /Verse.org/Simulation }\ncode()");
         });
 
         // The same file and the same new import as the test above, differing
@@ -2283,7 +2232,7 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         // the statement beside the clause. The pinned import's own text ends at
         // column 22, and column 24 is `MyVal := 5` - the compiler reporting on
         // the definition, not on the import. Read line-wide, that evidence took
-        // the override and the provider was written above the import that may
+        // the exception and the provider was written above the import that may
         // bring its first segment into scope, and a compiling file stopped
         // compiling.
         it("leaves a new import below a pinned consumer when the diagnostic is about the statement beside it", async () => {
@@ -2300,10 +2249,8 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             expect(appliedText(input)).toBe("using { Economy.Shop }; MyVal := 5\nusing { /Verse.org/Simulation }\nusing { Features }\ncode()");
         });
 
-        // The same line, the diagnostic now inside the clause itself - column 8
-        // is the `E` of Economy. The narrowing must not cost the override its
-        // reach: a shared line whose own clause failed to resolve still forces
-        // the provider above it.
+        // The same line, the diagnostic now inside the clause itself - column 8 is
+        // the `E` of Economy.
         it("still writes the provider above a shared-line consumer the diagnostic reports inside", async () => {
             mockConfig({
                 "behavior.preserveImportLocations": true,
@@ -2315,12 +2262,12 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"], reportedOn("using { Features }", 0, 8));
 
             expect(success).toBe(true);
-            expect(appliedText(input)).toBe("using { Features }\n\nusing { Economy.Shop }; MyVal := 5\nusing { /Verse.org/Simulation }\ncode()");
+            expect(appliedText(input)).toBe("using { Features }\nusing { Economy.Shop }; MyVal := 5\nusing { /Verse.org/Simulation }\ncode()");
         });
 
         // A clause written after a definition starts at column 8, so the head
         // of its line is outside it. Both directions on one fixture: evidence
-        // inside the clause takes the override, evidence on the definition at
+        // inside the clause takes the exception, evidence on the definition at
         // the head of the line does not.
         it("reads the columns of a clause written after a definition", async () => {
             mockConfig({
@@ -2333,10 +2280,10 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"], reportedOn("using { Features }", 0, 16));
 
             expect(success).toBe(true);
-            expect(appliedText(input)).toBe("using { Features }\n\nX := 1; using { Economy.Shop }\nusing { /Verse.org/Simulation }\ncode()");
+            expect(appliedText(input)).toBe("using { Features }\nX := 1; using { Economy.Shop }\nusing { /Verse.org/Simulation }\ncode()");
         });
 
-        it("takes no override from a diagnostic on the definition preceding a clause", async () => {
+        it("is not drawn above an import by a diagnostic on the definition preceding a clause", async () => {
             mockConfig({
                 "behavior.preserveImportLocations": true,
                 "behavior.importGrouping": "none",
@@ -2350,11 +2297,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             expect(appliedText(input)).toBe("X := 1; using { Economy.Shop }\nusing { /Verse.org/Simulation }\nusing { Features }\ncode()");
         });
 
-        // The span is two lines and the compiler reports an unresolved path on
-        // the path line, so the bound is the pinned import's end and not its
-        // start. Narrowed to the start, this file takes no ceiling and the
-        // provider is written below the statement that needs it.
-        it("takes the ceiling from a diagnostic on the second line of a pinned indented pair", async () => {
+        // The compiler reports an unresolved path on the path line, so an import
+        // is diagnosed over its whole span and not only on its first line.
+        it("writes above the pair when the diagnostic is on its second line", async () => {
             mockConfig({
                 "behavior.preserveImportLocations": true,
                 "behavior.importGrouping": "none",
@@ -2365,16 +2310,15 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"], reportedOn("using { Features }", 1));
 
             expect(success).toBe(true);
-            expect(appliedText(input)).toBe("using { Features }\n\nusing { Other }; using:\n    Economy.Shop\nusing { /Verse.org/Simulation }\ncode()");
+            expect(appliedText(input)).toBe("using { Features }\nusing { Other }; using:\n    Economy.Shop\nusing { /Verse.org/Simulation }\ncode()");
         });
 
         // Regression for the diagnostic landing on the opener line of a pinned
         // pair but inside the definition beside the clause. The `using:` starts
         // at column 8, and column 0 is `X := 1` - the compiler reporting on the
-        // definition, not on the pair. Read span-wide, that evidence took the
-        // override and the provider was written above the import that may
-        // bring its first segment into scope, and a compiling file stopped
-        // compiling.
+        // definition, not on the pair. Read span-wide, that evidence
+        // would write the provider above the import that may bring its first
+        // segment into scope, and a compiling file would stop compiling.
         it("leaves a new import below a pinned pair when the diagnostic is about the statement beside its opener", async () => {
             mockConfig({
                 "behavior.preserveImportLocations": true,
@@ -2390,7 +2334,7 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         });
 
         // The same file with the diagnostic inside the `using:` opener itself -
-        // column 8 is its `u`. The narrowing must not cost the override its
+        // column 8 is its `u`. The narrowing must not cost the exception its
         // reach on the opener line.
         it("still writes the provider above a pinned pair the diagnostic reports on its opener", async () => {
             mockConfig({
@@ -2403,14 +2347,14 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"], reportedOn("using { Features }", 0, 8));
 
             expect(success).toBe(true);
-            expect(appliedText(input)).toBe("using { Features }\n\nX := 1; using:\n    Economy.Shop\nusing { /Verse.org/Simulation }\ncode()");
+            expect(appliedText(input)).toBe("using { Features }\nX := 1; using:\n    Economy.Shop\nusing { /Verse.org/Simulation }\ncode()");
         });
 
         // The path text ends at column 16 and column 17 is inside the trailing
         // comment - evidence about nothing the pair imports. Refusing it is the
-        // safe direction the whole predicate leans: a wrong override breaks a
+        // safe direction the whole predicate leans: a wrong exception breaks a
         // compiling file.
-        it("takes no override from a diagnostic past the path of a pinned pair", async () => {
+        it("is not drawn above an import by a diagnostic past the path of a pinned pair", async () => {
             mockConfig({
                 "behavior.preserveImportLocations": true,
                 "behavior.importGrouping": "none",
@@ -2424,11 +2368,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             expect(appliedText(input)).toBe("X := 1; using:\n    Economy.Shop # note\nusing { /Verse.org/Simulation }\nusing { Features }\ncode()");
         });
 
-        // The floor reaches past the pinned statement, because the `using:` at
-        // the end of its line owns the line below it and no entry of its own
-        // spans that line - the pair is declined on content. Taken from the
-        // statement's own end, the floor leaves the path line free and the
-        // import is written between the opener and the path it opens.
+        // The `using:` at the end of the line owns the line below it, and no entry
+        // of its own spans that line. Written directly below the first line, the
+        // import would go between the opener and the path it opens.
         it("writes a new import below the pair a pinned definition-headed line opens", async () => {
             mockConfig({
                 "behavior.preserveImportLocations": true,
@@ -2440,11 +2382,11 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"]);
 
             expect(success).toBe(true);
-            expect(appliedText(input)).toBe("X := 1; using { /A }; using:\n    Foo'Loc'\nusing { Features }\n\ncode()");
+            expect(appliedText(input)).toBe("X := 1; using { /A }; using:\n    Foo'Loc'\nusing { Features }\ncode()");
         });
 
         // A caller that names no diagnostic has to be read as evidence of
-        // nothing, not as evidence for the override: the override is what
+        // nothing, not as evidence for the exception: the exception is what
         // breaks a compiling file when it is wrong.
         it("writes a new import below a pinned dotted import when no diagnostic is named", async () => {
             mockConfig({
@@ -2495,31 +2437,27 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             const success = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Devices }"]);
 
             expect(success).toBe(true);
-            expect(appliedText(input)).toBe("using { /Fortnite.com/Devices }\n\nusing { Features }; X := 1\nusing { Economy.Shop }\ncode()");
+            expect(appliedText(input)).toBe("using { Features }; X := 1\nusing { Economy.Shop }\nusing { /Fortnite.com/Devices }\ncode()");
         });
 
-        it("still hoists a consumer written above the pinned line", async () => {
+        it("leaves a consumer written above the pinned line on its line", async () => {
             mockConfig(consolidating);
             const input = ["using { Economy.Shop }", "using { Features }; MyVal := 5", "code()"].join("\n");
 
             const success = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Devices }"]);
 
             expect(success).toBe(true);
-            // Position is the question, not presence: hoisting this one lands
-            // it above the pinned line, which is where it already was.
-            expect(appliedText(input)).toBe("using { /Fortnite.com/Devices }\nusing { Economy.Shop }\n\nusing { Features }; MyVal := 5\ncode()");
+            expect(appliedText(input)).toBe("using { Economy.Shop }\n\nusing { Features }; MyVal := 5\nusing { /Fortnite.com/Devices }\ncode()");
         });
 
-        it("writes a new consumer below the pinned provider instead of into the block", async () => {
+        it("writes a new consumer below the last import, past the pinned provider", async () => {
             mockConfig(consolidating);
             const input = ["using { Features }; MyVal := 5", "using { /Verse.org/Simulation }", "code()"].join("\n");
 
             const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Economy.Shop }"]);
 
             expect(success).toBe(true);
-            // The hoisted import leaves the line it was written on, or the
-            // file imports it twice.
-            expect(appliedText(input)).toBe("using { /Verse.org/Simulation }\n\nusing { Features }; MyVal := 5\nusing { Economy.Shop }\ncode()");
+            expect(appliedText(input)).toBe("using { Features }; MyVal := 5\nusing { /Verse.org/Simulation }\nusing { Economy.Shop }\ncode()");
         });
 
         // The same shape as the test below, with no diagnostic naming the
@@ -2537,29 +2475,23 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             expect(appliedText(input)).toBe("using { /A }\n\ncode()\nusing { Economy.Shop }; X := 1\nusing { Features }\nmore()");
         });
 
-        it("still consolidates a new provider the pinned consumer below it may need", async () => {
+        it("writes a new provider directly above a diagnosed pinned consumer, not into the block at the top", async () => {
             mockConfig(consolidating);
             const input = ["using { /A }", "code()", "using { Economy.Shop }; X := 1"].join("\n");
 
             const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"], reportedOn("using { Features }", 2));
 
             expect(success).toBe(true);
-            // The block itself sits above the pinned consumer, so nothing is
-            // gained by writing the provider on a line of its own further down.
-            expect(appliedText(input)).toBe("using { /A }\nusing { Features }\n\ncode()\nusing { Economy.Shop }; X := 1");
+            expect(appliedText(input)).toBe("using { /A }\n\ncode()\nusing { Features }\nusing { Economy.Shop }; X := 1");
         });
 
-        it("takes the floor over a pinned consumer sitting above it", async () => {
+        it("writes a new import below a pinned consumer when no diagnostic names it", async () => {
             mockConfig(consolidating);
             const input = ["using { Economy.Shop }; X := 1", "code()", "using { Features }; Y := 2", "more()"].join("\n");
 
             const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Economy }"]);
 
             expect(success).toBe(true);
-            // The pinned consumer at line 0 could be what this import was added
-            // for, and it is left unfixed: the line above it is also above the
-            // pinned import that may bring this path's own first segment into
-            // scope. A compiling file outranks a fixed diagnostic.
             expect(appliedText(input)).toBe("using { Economy.Shop }; X := 1\ncode()\nusing { Features }; Y := 2\nusing { Economy }\nmore()");
         });
 
@@ -2570,10 +2502,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             const success = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Devices }"]);
 
             expect(success).toBe(true);
-            // Grounding is keyed on the path: hoisting the copy above the
-            // pinned line while the block declines to re-emit the path would
-            // delete the one line that had to keep it.
-            expect(appliedText(input)).toBe("using { /Fortnite.com/Devices }\n\nusing { Economy.Shop }\nusing { Features }; X := 1\nusing { Economy.Shop }\ncode()");
+            // The copy above the pinned line can provide for it, and the copy below
+            // can need it, so neither stands in for the other.
+            expect(appliedText(input)).toBe("using { Economy.Shop }\nusing { Features }; X := 1\nusing { Economy.Shop }\nusing { /Fortnite.com/Devices }\ncode()");
         });
 
         it("splits the delete around a grounded import rather than taking its line with the block", async () => {
@@ -2585,7 +2516,7 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             expect(success).toBe(true);
             // One block, two runs: deleting it whole would take the grounded
             // line with it while nothing re-emits that path, losing the import.
-            expect(appliedText(input)).toBe("using { /A }\nusing { /B }\nusing { /Fortnite.com/Devices }\n\nusing { Features }; MyVal := 5\nusing { Economy.Shop }\ncode()");
+            expect(appliedText(input)).toBe("using { Features }; MyVal := 5\nusing { /A }\nusing { Economy.Shop }\nusing { /Fortnite.com/Devices }\nusing { /B }\ncode()");
         });
 
         it("grounds against a provider pinned by the comment it anchors, past the comment body", async () => {
@@ -2595,7 +2526,7 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             const success = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Devices }"]);
 
             expect(success).toBe(true);
-            expect(appliedText(input)).toBe("using { /Fortnite.com/Devices }\n\nusing { Features } <#> why this is here\n    it brings Economy into scope\nusing { Economy.Shop }\ncode()");
+            expect(appliedText(input)).toBe("using { Features } <#> why this is here\n    it brings Economy into scope\nusing { Economy.Shop }\nusing { /Fortnite.com/Devices }\ncode()");
         });
 
         it("consolidates a file with nothing pinned exactly as before", async () => {
@@ -2630,15 +2561,65 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
     });
 });
 
+describe("import order in a file with absolute and relative imports", () => {
+    const consolidating = { preferDotSyntax: false, sortAlphabetically: true, importGrouping: "none" };
+    const mixed = ["using { /Verse.org/Simulation }", "using { /Fortnite.com/Devices }", "using { Features }", "using { /Z }", "using { /A }", "using { Economy.Shop }", "", "code()"];
+    let editor: ImportDocumentEditor;
+
+    beforeEach(() => {
+        editor = new ImportDocumentEditor(vscode.window.createOutputChannel("test"), new ImportFormatter());
+        (vscode.workspace.applyEdit as unknown as jest.Mock).mockClear();
+    });
+
+    it.each(["/B", "Gadgets.Tools"])("auto-import adds %s below the last import and moves nothing", async (path) => {
+        const input = mixed.join("\n");
+
+        expect(await editor.addImportsToDocument(fakeDocument(input), [`using { ${path} }`])).toBe(true);
+        expect(appliedText(input)).toBe([...mixed.slice(0, 6), `using { ${path} }`, ...mixed.slice(6)].join("\n"));
+    });
+
+    it("auto-import writes directly above the import that the error is on", async () => {
+        const input = mixed.join("\n");
+        const statement = "using { Economy }";
+
+        expect(await editor.addImportsToDocument(fakeDocument(input), [statement], new Map([[statement, [{ line: 5, character: 8 }]]]))).toBe(true);
+        expect(appliedText(input)).toBe([...mixed.slice(0, 5), statement, ...mixed.slice(5)].join("\n"));
+    });
+
+    it("auto-import writes above the first of several imports that the error is on", async () => {
+        const input = mixed.join("\n");
+        const statement = "using { /B }";
+        const positions = [
+            { line: 5, character: 8 },
+            { line: 2, character: 8 },
+        ];
+
+        expect(await editor.addImportsToDocument(fakeDocument(input), [statement], new Map([[statement, positions]]))).toBe(true);
+        expect(appliedText(input)).toBe([...mixed.slice(0, 2), statement, ...mixed.slice(2)].join("\n"));
+    });
+
+    it("Optimize Imports sorts each run of absolute imports and leaves the relative ones between them", () => {
+        const organized = editor.buildOrganizedContent(mixed.join("\n"), [], consolidating);
+
+        expect(organized).toBe(
+            ["using { /Fortnite.com/Devices }", "using { /Verse.org/Simulation }", "using { Features }", "using { /A }", "using { /Z }", "using { Economy.Shop }", "", "code()"].join("\n"),
+        );
+        expect(editor.buildOrganizedContent(organized as string, [], consolidating)).toBe(organized);
+    });
+
+    it("Optimize Imports writes a new import directly above the import that the error is on", () => {
+        const input = ["using { Features }", "using { Economy.Shop }", "", "code()"].join("\n");
+
+        expect(editor.buildOrganizedContent(input, ["Economy"], consolidating, new Map([["Economy", [{ line: 1, character: 8 }]]]))).toBe(
+            ["using { Features }", "using { Economy }", "using { Economy.Shop }", "", "code()"].join("\n"),
+        );
+    });
+});
+
 /**
- * The one conflict rule. A diagnostic inside a pinned dotted import's own
- * statement licenses reading the added path as its provider, which must then
- * precede it (the ceiling); another pinned import the added path could resolve
- * through asks it to stay below (the floor). Where the two collide the ceiling
- * wins on every route: a `using` resolves through the `using` set above it in
- * document order, so a provider written below its evidenced consumer can never
- * fix the diagnostic that asked for it, while the floor is form-based
- * suspicion with no evidence behind it. See placementLine.
+ * A new import goes above the import its diagnostic is on, even when another
+ * pinned import would hold it lower: a `using` resolves through the `using`
+ * set above it, so a provider below its consumer cannot fix the error.
  */
 describe("one conflict rule across both entry points", () => {
     let editor: ImportDocumentEditor;
@@ -2652,7 +2633,7 @@ describe("one conflict rule across both entry points", () => {
         (vscode.workspace.applyEdit as unknown as jest.Mock).mockClear();
     });
 
-    it("organize writes the evidenced provider above its consumer past a floor below", async () => {
+    it("organize writes the provider above the diagnosed consumer although a pinned import follows", async () => {
         const success = await editor.organizeImports(fakeDocument(input), ["Features"], new Map([["Features", [{ line: 0, character: 8 }]]]));
 
         expect(success).toBe(true);
@@ -2676,7 +2657,7 @@ describe("one conflict rule across both entry points", () => {
 
         expect(success).toBe(true);
         // The same placement; only the blank line after a fresh run differs.
-        expect(appliedText(input)).toBe("using { Features }\n\nusing { Economy.Shop } <#> note\n    the marker body\nusing { Features2 }; X := 1\ncode()");
+        expect(appliedText(input)).toBe("using { Features }\nusing { Economy.Shop } <#> note\n    the marker body\nusing { Features2 }; X := 1\ncode()");
     });
 });
 
@@ -2857,7 +2838,7 @@ describe("ImportDocumentEditor.buildPreservedContent", () => {
 
     it("keeps the stray endings of a mixed-ending file outside the rewrite", () => {
         const input = "using { /M }\nusing { /Z }\n\ncode()\r\nmore()\nlast()\n";
-        expect(editor.buildPreservedContent(input, ["/A"], defaults)).toBe("using { /A }\nusing { /M }\nusing { /Z }\n\ncode()\r\nmore()\nlast()\n");
+        expect(editor.buildPreservedContent(input, ["/A"], defaults)).toBe("using { /M }\nusing { /Z }\nusing { /A }\n\ncode()\r\nmore()\nlast()\n");
     });
 });
 
@@ -2882,7 +2863,7 @@ describe("ImportDocumentEditor.organizeImports carries the diagnostic evidence",
         const success = await editor.organizeImports(fakeDocument(input), ["Features"], new Map([["Features", [{ line: 0, character: 0 }]]]));
 
         expect(success).toBe(true);
-        expect(appliedText(input)).toBe("using { Features }\n\nusing { Economy.Shop } <#> note\n    body\ncode()");
+        expect(appliedText(input)).toBe("using { Features }\nusing { Economy.Shop } <#> note\n    body\ncode()");
     });
 
     it("leaves the written order alone when the evidence names a line elsewhere", async () => {

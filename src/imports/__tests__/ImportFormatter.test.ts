@@ -258,38 +258,6 @@ describe("ImportFormatter trailing comments on import statements", () => {
     });
 });
 
-describe("ImportFormatter.sortImportsByRank", () => {
-    let formatter: ImportFormatter;
-
-    beforeEach(() => {
-        formatter = new ImportFormatter();
-    });
-
-    it("orders absolute paths before relative ones, which keep their written order", () => {
-        expect(formatter.sortImportsByRank(["Economy.Shop", "/Verse.org/Simulation", "Features"])).toEqual(["/Verse.org/Simulation", "Economy.Shop", "Features"]);
-    });
-
-    it("keeps bare identifiers in their original input order", () => {
-        expect(formatter.sortImportsByRank(["Zeta", "Economy.Shop", "Alpha"])).toEqual(["Zeta", "Economy.Shop", "Alpha"]);
-    });
-
-    it("alphabetizes absolute paths among themselves", () => {
-        expect(formatter.sortImportsByRank(["/Verse.org/Simulation", "/Fortnite.com/Devices"])).toEqual(["/Fortnite.com/Devices", "/Verse.org/Simulation"]);
-    });
-
-    it("keeps dotted references in their written order rather than alphabetizing them", () => {
-        expect(formatter.sortImportsByRank(["Systems.Economy", "Features.Economy"])).toEqual(["Systems.Economy", "Features.Economy"]);
-    });
-
-    // A dotted import brings the module it names into scope, so a bare import
-    // written below it can be resolving through it - `Weapons` nested inside
-    // the `Inventory` that `GameSystems.Inventory` imports. Sinking the dotted
-    // one below the bare one turns a compiling file into one that does not.
-    it("keeps a dotted import above the bare import written below it", () => {
-        expect(formatter.sortImportsByRank(["GameSystems.Inventory", "Weapons"])).toEqual(["GameSystems.Inventory", "Weapons"]);
-    });
-});
-
 describe("ImportFormatter.groupAndFormatImports", () => {
     let formatter: ImportFormatter;
 
@@ -302,9 +270,20 @@ describe("ImportFormatter.groupAndFormatImports", () => {
         expect(result).toEqual(["using { /Verse.org/Simulation }", "", "using { Economy.Shop }", "using { Features }"]);
     });
 
-    it("grouping none with sorting: absolute paths first (alpha), then every relative one in input order", () => {
+    it("sorting: an absolute path never crosses a relative one", () => {
         const result = formatter.groupAndFormatImports(["Systems.Economy", "/Verse.org/Simulation", "Zeta", "/Fortnite.com/Devices", "Alpha", "Features.Economy"], false, true, "none");
-        expect(result).toEqual(["using { /Fortnite.com/Devices }", "using { /Verse.org/Simulation }", "using { Systems.Economy }", "using { Zeta }", "using { Alpha }", "using { Features.Economy }"]);
+        expect(result).toEqual(["using { Systems.Economy }", "using { /Verse.org/Simulation }", "using { Zeta }", "using { /Fortnite.com/Devices }", "using { Alpha }", "using { Features.Economy }"]);
+    });
+
+    it("sorting: each run of absolute paths is sorted on its own", () => {
+        const result = formatter.groupAndFormatImports(["/D", "/C", "Features", "/B", "/A"], false, true, "none");
+        expect(result).toEqual(["using { /C }", "using { /D }", "using { Features }", "using { /A }", "using { /B }"]);
+    });
+
+    it("grouping: each run of absolute paths is grouped on its own", () => {
+        const local = "/mygame@fortnite.com/mygame";
+        const result = formatter.groupAndFormatImports([`${local}/A`, "/Verse.org/Simulation", "Features", `${local}/B`, "/Fortnite.com/Devices"], false, true, "digestFirst");
+        expect(result).toEqual(["using { /Verse.org/Simulation }", "", `using { ${local}/A }`, "using { Features }", "", "using { /Fortnite.com/Devices }", "", `using { ${local}/B }`]);
     });
 
     it("grouping none without sorting: leaves the original order untouched", () => {
@@ -312,9 +291,9 @@ describe("ImportFormatter.groupAndFormatImports", () => {
         expect(result).toEqual(["using { Zeta }", "using { Economy.Shop }", "using { /Verse.org/Simulation }"]);
     });
 
-    it("digestFirst without sorting: leaves the original order untouched within each group", () => {
+    it("digestFirst: a digest path keeps its place between two relative ones", () => {
         const result = formatter.groupAndFormatImports(["Zeta", "/Verse.org/Simulation", "Economy.Shop"], false, false, "digestFirst");
-        expect(result).toEqual(["using { /Verse.org/Simulation }", "", "using { Zeta }", "using { Economy.Shop }"]);
+        expect(result).toEqual(["using { Zeta }", "", "using { /Verse.org/Simulation }", "", "using { Economy.Shop }"]);
     });
 
     it("localFirst with sorting: the local absolute group precedes the digest group", () => {
@@ -322,13 +301,22 @@ describe("ImportFormatter.groupAndFormatImports", () => {
         expect(result).toEqual(["using { /mygame@fortnite.com/mygame/Combat }", "using { /mygame@fortnite.com/mygame/Utils }", "", "using { /Verse.org/Simulation }"]);
     });
 
-    // A relative path resolves its first segment against what the `using`
-    // statements above it brought into scope, so a digest import written below
-    // one that resolves through it stops the file compiling. localFirst yields
-    // for the relative imports and keeps the preference for the absolute ones.
-    it("localFirst: the relative local imports go below the digest group, the absolute ones stay above it", () => {
-        const result = formatter.groupAndFormatImports(["/Verse.org/Simulation", "Economy.Shop", "/mygame@fortnite.com/mygame/Utils", "Features"], false, true, "localFirst");
-        expect(result).toEqual(["using { /mygame@fortnite.com/mygame/Utils }", "", "using { /Verse.org/Simulation }", "", "using { Economy.Shop }", "using { Features }"]);
+    it("localFirst: only the absolute paths above the first relative one change order", () => {
+        const result = formatter.groupAndFormatImports(
+            ["/Verse.org/Simulation", "/mygame@fortnite.com/mygame/Utils", "Economy.Shop", "/mygame@fortnite.com/mygame/Combat", "Features"],
+            false,
+            true,
+            "localFirst",
+        );
+        expect(result).toEqual([
+            "using { /mygame@fortnite.com/mygame/Utils }",
+            "",
+            "using { /Verse.org/Simulation }",
+            "",
+            "using { Economy.Shop }",
+            "using { /mygame@fortnite.com/mygame/Combat }",
+            "using { Features }",
+        ]);
     });
 
     it("localFirst without sorting: the relative locals keep their written order below the digest group", () => {
@@ -357,7 +345,7 @@ describe("ImportFormatter.groupAndFormatImports", () => {
     });
 
     it("an unrecognised grouping value still honours sorting", () => {
-        const result = formatter.groupAndFormatImports(["Economy.Shop", "/Verse.org/Simulation", "Features"], false, true, "typo");
-        expect(result).toEqual(["using { /Verse.org/Simulation }", "using { Economy.Shop }", "using { Features }"]);
+        const result = formatter.groupAndFormatImports(["/B", "/A", "Features"], false, true, "typo");
+        expect(result).toEqual(["using { /A }", "using { /B }", "using { Features }"]);
     });
 });

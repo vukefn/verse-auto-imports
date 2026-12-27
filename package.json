@@ -239,14 +239,14 @@
           "scope": "resource",
           "type": "boolean",
           "default": true,
-          "description": "When true, keeps existing imports where they are and only adds new imports at the top. When false, consolidates all imports at the top of the file.",
+          "description": "When true, keeps existing imports where they are and adds new imports below the last one, or directly above the import an error points at. When false, consolidates all imports at the top of the file.",
           "order": 11
         },
         "verseAutoImports.behavior.sortImportsAlphabetically": {
           "scope": "resource",
           "type": "boolean",
           "default": true,
-          "description": "When true, sorts imports: absolute paths and dotted references alphabetically, while bare local imports keep their relative order and precede dotted ones to preserve Verse's top-down using resolution. When false, preserves the original order.",
+          "description": "When true, Optimize Imports sorts neighboring absolute imports alphabetically. Relative imports keep their place, and no import moves past one, because Verse resolves them through the imports above. When false, preserves the original order.",
           "order": 12
         },
         "verseAutoImports.behavior.importGrouping": {
@@ -258,7 +258,7 @@
             "localFirst"
           ],
           "default": "none",
-          "description": "Controls grouping of digest imports (/Verse.org, /Fortnite.com, /UnrealEngine.com) vs local imports. 'none' disables grouping, 'digestFirst' places digest imports before local, 'localFirst' places local imports before digest except where a local import uses a relative path, which Verse requires to stay below the imports it may resolve through.",
+          "description": "Controls grouping of digest imports (/Verse.org, /Fortnite.com, /UnrealEngine.com) vs local imports. 'none' disables grouping, 'digestFirst' places digest imports before local, 'localFirst' places local imports before digest. Only neighboring absolute imports are grouped; relative imports keep their place.",
           "order": 13
         },
         "verseAutoImports.behavior.emptyLinesAfterImports": {

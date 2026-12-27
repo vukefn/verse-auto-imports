@@ -72,7 +72,7 @@ export interface ScannedImport {
      * line with code it did not write - the one shape a line-granular test
      * cannot decide, since a diagnostic on the line may be about the code
      * beside the statement rather than the statement itself
-     * (ImportDocumentEditor.couldResolveAgainst). Present only with
+     * (ImportDocumentEditor.isDiagnosed). Present only with
      * `startLine === endLine`; a multi-line pair carries `spanColumns`
      * instead.
      *
@@ -87,7 +87,7 @@ export interface ScannedImport {
      * starts on `startLine`, and where its recorded path ends on `endLine`.
      * Evidence between the two positions is read as being about the pair,
      * where evidence before the opener is about a statement written beside
-     * it (ImportDocumentEditor.couldResolveAgainst). The reach is the
+     * it (ImportDocumentEditor.isDiagnosed). The reach is the
      * recorded path's, no narrower: a branch that deliberately over-records
      * the path (pairPathBelow's classifyContent) carries that reach into
      * `end`. Present only with `startLine !== endLine`, and only for the
@@ -688,7 +688,7 @@ export function scanModuleImports(lines: string[]): ScannedImport[] {
     //   only one whose span reaches the path line, and declining it lets a new
     //   relative import be written between the opener and the path it opens -
     //   a statement written there leaves the `using:` with no body. The comment
-    //   rule above costs nothing there, because pinnedSpanEnd rebuilds that
+    //   rule above costs nothing there, because importSpanEnd rebuilds that
     //   reach from the comment structure itself; a content rule has nothing to
     //   rebuild it from. Over-recording the path is the cheaper error: the entry is
     //   pinned, so no writer rebuilds the line, and no diagnostic asks for a
@@ -1199,8 +1199,8 @@ function usingStatementsOnLine(formatter: ImportFormatter, text: string): { path
  * in count with equal paths passes and hands an entry its neighbour's span.
  * What bounds that: a span is always a subset of its line, so a wrong one
  * grants nothing the whole-line fallback would not have granted - it can only
- * refuse an override, the direction placement already prefers
- * (ImportDocumentEditor.couldResolveAgainst).
+ * leave a diagnosed import unrecognised, so the new one goes below the last
+ * import as usual (ImportDocumentEditor.isDiagnosed).
  */
 function columnsForLinePaths(formatter: ImportFormatter, paths: string[], masked: string): (ColumnSpan | undefined)[] {
     const spans = usingStatementsOnLine(formatter, masked);

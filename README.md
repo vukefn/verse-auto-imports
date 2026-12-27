@@ -35,7 +35,7 @@ Stop manually managing imports in your Verse code. This extension automatically 
 - **Smart Error Recognition** - Enhanced pattern matching for various Verse compiler errors
 - **Path Tree Caching** - Fast identifier resolution with automatic cache updates
 - **Zero Configuration** - Works perfectly out of the box with sensible defaults
-- **Import Organization** - Sorts and consolidates imports with proper spacing, in an order Verse can actually resolve
+- **Import Organization** - Sorts absolute imports, keeps relative ones where Verse can resolve them, and fixes the spacing
 - **Comment-Aware** - Imports inside block comments stay commented out, and files keep their own line endings
 - **Flexible Configuration** - Customize behavior to match your coding style
 
