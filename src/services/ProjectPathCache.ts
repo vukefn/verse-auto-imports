@@ -155,8 +155,14 @@ export class ProjectPathCache {
         await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: "Building project path cache..." }, async () => {
             await this.initializeInFlight;
 
-            if (!this.data) {
-                await this.rebuildCache();
+            // A clear during the scan discards its result, and nothing else
+            // would scan again for the lookup that waits here.
+            let superseded = true;
+            while (!this.data && superseded) {
+                const scan = this.rebuildCache();
+                const generation = this.generation;
+                await scan;
+                superseded = generation !== this.generation;
             }
         });
     }
@@ -467,13 +473,16 @@ export class ProjectPathCache {
 
             const generation = this.generation;
             const currentProjectName = await this.projectPathHandler.getProjectName();
-            if (currentProjectName && serialized.projectName !== currentProjectName) {
-                logger.info("ProjectPathCache", "Project name mismatch, ignoring the stored cache");
+            if (generation !== this.generation) {
+                logger.debug("ProjectPathCache", "Cache changed during the load, discarding the stored copy");
                 return false;
             }
 
-            if (generation !== this.generation) {
-                logger.debug("ProjectPathCache", "Cache changed during the load, discarding the stored copy");
+            // Dropped rather than ignored: no file change reaches a rejected
+            // copy, so it would load stale once the project has its name again.
+            if (currentProjectName && serialized.projectName !== currentProjectName) {
+                logger.info("ProjectPathCache", "Project name mismatch, dropping the stored cache");
+                await ProjectPathCache.clearPersistedCache(this.context);
                 return false;
             }
 

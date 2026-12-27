@@ -179,6 +179,37 @@ describe("ProjectPathCache scan timing", () => {
         expect(await cache.lookupModuleLocations("Inventory")).toEqual([SCANNED]);
     });
 
+    it("scans again for a lookup whose scan a clear overtook", async () => {
+        let finishScan: (files: vscode.Uri[]) => void = () => {};
+        let scanStarted: () => void = () => {};
+        const started = new Promise<void>((resolve) => {
+            scanStarted = resolve;
+        });
+        findFiles.mockImplementationOnce(() => {
+            scanStarted();
+            return new Promise((resolve) => {
+                finishScan = resolve;
+            });
+        });
+
+        const lookup = cache.lookupModuleLocations("Inventory");
+        await started;
+        await cache.clearAll();
+        finishScan([]);
+
+        expect(await lookup).toEqual([SCANNED]);
+        expect(findFiles).toHaveBeenCalledTimes(2);
+    });
+
+    it("drops a stored cache that belongs to another project", async () => {
+        await storage.update(CACHE_KEY, { ...STORED_CACHE, projectName: "OtherProject" });
+
+        await cache.initialize();
+
+        expect(cache.getStats().loaded).toBe(false);
+        expect(storage.get(CACHE_KEY)).toBeUndefined();
+    });
+
     it("discards a load from storage that a clear overtook", async () => {
         await storage.update(CACHE_KEY, STORED_CACHE);
         const release = gateProjectName();
