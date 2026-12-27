@@ -649,8 +649,7 @@ export class ImportDocumentEditor {
 
     /**
      * Writes the statements whose paths the document does not already import,
-     * then normalizes the blank lines after the block. True when nothing needed
-     * adding, as well as when the edit succeeded.
+     * then normalizes the blank lines after the block.
      *
      * Where they go is `behavior.preserveImportLocations`: with it on, see
      * buildPreservedContent; with it off, see buildOrganizedContent.
@@ -658,13 +657,15 @@ export class ImportDocumentEditor {
      * @param diagnosticPositionsByStatement The start positions of the diagnostics
      *   that asked for each statement, keyed on the statement as it appears in
      *   `importStatements`.
+     * @returns The number of imports written, 0 when the document already has
+     *   them all, or null when the edit was refused and nothing changed.
      */
-    async addImportsToDocument(document: vscode.TextDocument, importStatements: string[], diagnosticPositionsByStatement?: DiagnosticPositionsByStatement): Promise<boolean> {
+    async addImportsToDocument(document: vscode.TextDocument, importStatements: string[], diagnosticPositionsByStatement?: DiagnosticPositionsByStatement): Promise<number | null> {
         return this.serialize(document, () => this.applyImports(document, importStatements, diagnosticPositionsByStatement));
     }
 
     /** addImportsToDocument, without the wait for the writes ahead of it. */
-    private async applyImports(document: vscode.TextDocument, importStatements: string[], diagnosticPositionsByStatement?: DiagnosticPositionsByStatement): Promise<boolean> {
+    private async applyImports(document: vscode.TextDocument, importStatements: string[], diagnosticPositionsByStatement?: DiagnosticPositionsByStatement): Promise<number | null> {
         logger.info("ImportDocumentEditor", `Adding ${importStatements.length} import statements to document`);
 
         const config = settingsFor(document.uri);
@@ -705,7 +706,7 @@ export class ImportDocumentEditor {
 
         if (newImportPaths.size === 0) {
             logger.debug("ImportDocumentEditor", "No new imports needed, skipping update");
-            return true;
+            return 0;
         }
 
         const options: RebuildOptions = { preferDotSyntax, sortAlphabetically, importGrouping, fallbackEol: documentEol(document) };
@@ -719,16 +720,17 @@ export class ImportDocumentEditor {
         // colliding splices rather than "nothing to do".
         if (target === null) {
             logger.error("ImportDocumentEditor", "Refusing to update imports: the rebuilt text could not be composed");
-            return false;
+            return null;
         }
 
-        return this.applyRebuiltText(document, text, target, requestedPaths, {
+        const applied = await this.applyRebuiltText(document, text, target, requestedPaths, {
             unchanged: "No import changes needed, skipping update",
             refuse: "Refusing to update imports",
             applied: "Successfully updated imports in document",
             failed: "Failed to update imports in document",
             errored: "Error updating imports",
         });
+        return applied ? requestedPaths.length : null;
     }
 
     /**

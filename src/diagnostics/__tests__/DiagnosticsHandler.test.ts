@@ -127,9 +127,9 @@ const DELAY_MS = 10;
 function makeImportHandler(): ImportHandler {
     return {
         extractImportSuggestions: jest.fn().mockResolvedValue([{ importStatement: "using { /Fortnite.com/Devices }", confidence: "high" }]),
-        // true is what a successful applyEdit returns; the handler reads it to
-        // decide between the success status message and a warning.
-        addImportsToDocument: jest.fn().mockResolvedValue(true),
+        // The number of imports written; the handler reads it to decide between
+        // the success status message, a warning (null) and silence (0).
+        addImportsToDocument: jest.fn().mockResolvedValue(1),
     } as unknown as ImportHandler;
 }
 
@@ -256,8 +256,8 @@ describe("DiagnosticsHandler debounce keying", () => {
         let releaseFirstImport: () => void = () => {};
         (importHandler.addImportsToDocument as jest.Mock).mockImplementationOnce(
             () =>
-                new Promise<boolean>((resolve) => {
-                    releaseFirstImport = () => resolve(true);
+                new Promise<number | null>((resolve) => {
+                    releaseFirstImport = () => resolve(1);
                 }),
         );
 
@@ -281,10 +281,10 @@ describe("DiagnosticsHandler debounce keying", () => {
     });
 });
 
-// Regression for #133: addImportsToDocument returns false when applyEdit is
+// Regression for #133: addImportsToDocument reports when applyEdit is
 // rejected, and the status message was shown regardless. The user was told
 // imports had been added to a document that never changed.
-describe("DiagnosticsHandler auto-import failure reporting", () => {
+describe("DiagnosticsHandler auto-import reporting", () => {
     beforeEach(() => {
         jest.useFakeTimers();
         (vscode.languages.getDiagnostics as jest.Mock).mockReturnValue([{ message: "Unknown identifier `button_device`.", range: { start: { line: 7 } } }]);
@@ -296,9 +296,9 @@ describe("DiagnosticsHandler auto-import failure reporting", () => {
         jest.clearAllMocks();
     });
 
-    async function runAutoImport(applyEditResult: boolean): Promise<void> {
+    async function runAutoImport(written: number | null): Promise<void> {
         const importHandler = makeImportHandler();
-        (importHandler.addImportsToDocument as jest.Mock).mockResolvedValue(applyEditResult);
+        (importHandler.addImportsToDocument as jest.Mock).mockResolvedValue(written);
 
         const handler = new DiagnosticsHandler(vscode.window.createOutputChannel("test"), importHandler, () => false);
         handler.setDelay(DELAY_MS);
@@ -308,18 +308,30 @@ describe("DiagnosticsHandler auto-import failure reporting", () => {
     }
 
     it("warns and shows no success message when the edit is rejected", async () => {
-        await runAutoImport(false);
+        await runAutoImport(null);
 
         expect(vscode.window.showWarningMessage).toHaveBeenCalledTimes(1);
-        expect((vscode.window.showWarningMessage as jest.Mock).mock.calls[0][0]).toMatch(/Could not auto-import/);
+        expect((vscode.window.showWarningMessage as jest.Mock).mock.calls[0][0]).toMatch(/^Could not add 1 import to device\.verse\./);
         expect(vscode.window.setStatusBarMessage).not.toHaveBeenCalled();
     });
 
-    it("reports success and warns about nothing when the edit applies", async () => {
-        await runAutoImport(true);
+    // Regression for #537: the message came again on each compile of a file
+    // that already had the import, and counted the statements asked for.
+    it("shows nothing when no import was written", async () => {
+        await runAutoImport(0);
+
+        expect(vscode.window.setStatusBarMessage).not.toHaveBeenCalled();
+        expect(vscode.window.showWarningMessage).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        [1, "Added 1 import to device.verse"],
+        [2, "Added 2 imports to device.verse"],
+    ])("reports the number of imports written: %i", async (written, message) => {
+        await runAutoImport(written);
 
         expect(vscode.window.setStatusBarMessage).toHaveBeenCalledTimes(1);
-        expect((vscode.window.setStatusBarMessage as jest.Mock).mock.calls[0][0]).toMatch(/Auto-imported 1 statements/);
+        expect((vscode.window.setStatusBarMessage as jest.Mock).mock.calls[0][0]).toBe(message);
         expect(vscode.window.showWarningMessage).not.toHaveBeenCalled();
     });
 });

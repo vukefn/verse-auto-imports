@@ -1366,19 +1366,27 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         });
         const input = ["using:", "    /Verse.org/Simulation", "", "hello := 1"].join("\n");
 
-        const success = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Devices }"]);
+        const written = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Devices }"]);
 
-        expect(success).toBe(true);
+        expect(written).toBe(1);
         expect(appliedText(input)).toBe("using { /Fortnite.com/Devices }\nusing { /Verse.org/Simulation }\n\nhello := 1");
     });
 
     it("recognizes an import that already exists as an indented pair and makes no edit", async () => {
         const input = ["using:", "    /Verse.org/Simulation", "", "hello := 1"].join("\n");
 
-        const success = await editor.addImportsToDocument(fakeDocument(input), ["using { /Verse.org/Simulation }"]);
+        const written = await editor.addImportsToDocument(fakeDocument(input), ["using { /Verse.org/Simulation }"]);
 
-        expect(success).toBe(true);
+        expect(written).toBe(0);
         expect(applyEditMock()).not.toHaveBeenCalled();
+    });
+
+    it("counts only the imports the document does not have yet (#537)", async () => {
+        const input = "using { /Verse.org/Simulation }\n\nhello := 1";
+
+        const written = await editor.addImportsToDocument(fakeDocument(input), ["using { /Verse.org/Simulation }", "using { /Fortnite.com/Devices }"]);
+
+        expect(written).toBe(1);
     });
 
     // The pair's path is the first line of code below the opener, so a blank
@@ -1388,18 +1396,18 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
     it("recognizes an import an indented pair provides across a blank line", async () => {
         const input = ["using:", "", "    /Verse.org/Simulation", "", "hello := 1"].join("\n");
 
-        const success = await editor.addImportsToDocument(fakeDocument(input), ["using { /Verse.org/Simulation }"]);
+        const written = await editor.addImportsToDocument(fakeDocument(input), ["using { /Verse.org/Simulation }"]);
 
-        expect(success).toBe(true);
+        expect(written).toBe(0);
         expect(applyEditMock()).not.toHaveBeenCalled();
     });
 
     it("recognizes an import an indented pair provides across a comment", async () => {
         const input = ["using:", "    # the path below", "    /Verse.org/Simulation", "", "hello := 1"].join("\n");
 
-        const success = await editor.addImportsToDocument(fakeDocument(input), ["using { /Verse.org/Simulation }"]);
+        const written = await editor.addImportsToDocument(fakeDocument(input), ["using { /Verse.org/Simulation }"]);
 
-        expect(success).toBe(true);
+        expect(written).toBe(0);
         expect(applyEditMock()).not.toHaveBeenCalled();
     });
 
@@ -1409,18 +1417,18 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
     it("recognizes an import a braced clause provides across lines", async () => {
         const input = ["using{", "    /Verse.org/Simulation", "}", "", "hello := 1"].join("\n");
 
-        const success = await editor.addImportsToDocument(fakeDocument(input), ["using { /Verse.org/Simulation }"]);
+        const written = await editor.addImportsToDocument(fakeDocument(input), ["using { /Verse.org/Simulation }"]);
 
-        expect(success).toBe(true);
+        expect(written).toBe(0);
         expect(applyEditMock()).not.toHaveBeenCalled();
     });
 
     it("recognizes an import a braced clause opening on the line below provides", async () => {
         const input = ["using", "{", "    /Verse.org/Simulation", "}", "", "hello := 1"].join("\n");
 
-        const success = await editor.addImportsToDocument(fakeDocument(input), ["using { /Verse.org/Simulation }"]);
+        const written = await editor.addImportsToDocument(fakeDocument(input), ["using { /Verse.org/Simulation }"]);
 
-        expect(success).toBe(true);
+        expect(written).toBe(0);
         expect(applyEditMock()).not.toHaveBeenCalled();
     });
 
@@ -1431,9 +1439,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
     it("adds an import that exists only inside a block comment, below the comment", async () => {
         const input = ["<#", "using { /Fortnite.com/Devices }", "#>", "", "my_device := class(creative_device):", "    Button : button_device = button_device{}"].join("\n");
 
-        const success = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Devices }"]);
+        const written = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Devices }"]);
 
-        expect(success).toBe(true);
+        expect(written).toBe(1);
         expect(appliedText(input)).toBe(
             "<#\nusing { /Fortnite.com/Devices }\n#>\n\nusing { /Fortnite.com/Devices }\n\nmy_device := class(creative_device):\n    Button : button_device = button_device{}",
         );
@@ -1444,27 +1452,27 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         // there is inside the comment and imports nothing.
         const input = ["using { /A } <# disabled below", "using { /Old/Path }", "#>", "", "code()"].join("\n");
 
-        const success = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Devices }"]);
+        const written = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Devices }"]);
 
-        expect(success).toBe(true);
+        expect(written).toBe(1);
         expect(appliedText(input)).toBe("using { /A } <# disabled below\nusing { /Old/Path }\n#>\nusing { /Fortnite.com/Devices }\n\ncode()");
     });
 
     it("still counts an import whose line opens a block comment as already present", async () => {
         const input = ["using { /A } <# disabled below", "using { /Old/Path }", "#>", "", "code()"].join("\n");
 
-        const success = await editor.addImportsToDocument(fakeDocument(input), ["using { /A }"]);
+        const written = await editor.addImportsToDocument(fakeDocument(input), ["using { /A }"]);
 
-        expect(success).toBe(true);
+        expect(written).toBe(0);
         expect(applyEditMock()).not.toHaveBeenCalled();
     });
 
     it("dedupes a bare folder import that already exists at column 0 and makes no edit", async () => {
         const input = ["using { Features }", "", "hello := 1"].join("\n");
 
-        const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"]);
+        const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"]);
 
-        expect(success).toBe(true);
+        expect(written).toBe(0);
         expect(applyEditMock()).not.toHaveBeenCalled();
     });
 
@@ -1473,9 +1481,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
     it("counts a using written after a definition on its line as already present", async () => {
         const input = ["X := 1; using { /Verse.org/Random }", "", "code()"].join("\n");
 
-        const success = await editor.addImportsToDocument(fakeDocument(input), ["using { /Verse.org/Random }"]);
+        const written = await editor.addImportsToDocument(fakeDocument(input), ["using { /Verse.org/Random }"]);
 
-        expect(success).toBe(true);
+        expect(written).toBe(0);
         expect(applyEditMock()).not.toHaveBeenCalled();
     });
 
@@ -1484,9 +1492,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
     it("counts the path below a using: opened after a definition as already present", async () => {
         const input = ["X := 1; using:", "    /Verse.org/Random", "", "code()"].join("\n");
 
-        const success = await editor.addImportsToDocument(fakeDocument(input), ["using { /Verse.org/Random }"]);
+        const written = await editor.addImportsToDocument(fakeDocument(input), ["using { /Verse.org/Random }"]);
 
-        expect(success).toBe(true);
+        expect(written).toBe(0);
         expect(applyEditMock()).not.toHaveBeenCalled();
     });
 
@@ -1502,9 +1510,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         });
         const input = ["using { /Top }", "", "Utilities := module:", "    using { /Verse.org/Random }", "", "    GenerateId<public>():int = 1"].join("\n");
 
-        const success = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Devices }"]);
+        const written = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Devices }"]);
 
-        expect(success).toBe(true);
+        expect(written).toBe(1);
         expect(appliedText(input)).toBe("using { /Fortnite.com/Devices }\nusing { /Top }\n\nUtilities := module:\n    using { /Verse.org/Random }\n\n    GenerateId<public>():int = 1");
     });
 
@@ -1512,9 +1520,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
     it("leaves an existing import and its trailing comment as they are when a new one is added", async () => {
         const input = ["using { /Zebra } # network only", "", "hello := 1"].join("\n");
 
-        const success = await editor.addImportsToDocument(fakeDocument(input), ["using { /Apple }"]);
+        const written = await editor.addImportsToDocument(fakeDocument(input), ["using { /Apple }"]);
 
-        expect(success).toBe(true);
+        expect(written).toBe(1);
         expect(appliedText(input)).toBe("using { /Zebra } # network only\nusing { /Apple }\n\nhello := 1");
     });
 
@@ -1530,9 +1538,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         });
         const input = ["using { /Zebra } # network only", "", "hello := 1"].join("\n");
 
-        const success = await editor.addImportsToDocument(fakeDocument(input), ["using { /Apple }"]);
+        const written = await editor.addImportsToDocument(fakeDocument(input), ["using { /Apple }"]);
 
-        expect(success).toBe(true);
+        expect(written).toBe(1);
         expect(appliedText(input)).toBe("using { /Apple }\nusing { /Zebra } # network only\n\nhello := 1");
     });
 
@@ -1541,9 +1549,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         // than into the comment it would otherwise open over that import.
         const input = ["hello := 1", "using { /A } <#"].join("\n");
 
-        const success = await editor.addImportsToDocument(fakeDocument(input), ["using { /B }"]);
+        const written = await editor.addImportsToDocument(fakeDocument(input), ["using { /B }"]);
 
-        expect(success).toBe(true);
+        expect(written).toBe(1);
         // Pinned to the whole document rather than to "no `<#` above the new
         // import": that reading holds vacuously of an edit writing nothing.
         expect(appliedText(input)).toBe("using { /B }\nhello := 1\nusing { /A } <#");
@@ -1553,36 +1561,36 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
     it("does not add a relative import into the body a pinned line opens", async () => {
         const input = ["using { /A }; M := module:", "    Body<public>():int = 1", "code()"].join("\n");
 
-        const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Gadgets.Tools }"]);
+        const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Gadgets.Tools }"]);
 
-        expect(success).toBe(true);
+        expect(written).toBe(1);
         expect(appliedText(input)).toBe("using { /A }; M := module:\n    Body<public>():int = 1\nusing { Gadgets.Tools }\ncode()");
     });
 
     it("does not add a relative import under an unclosed opener that ends the buffer", async () => {
         const input = ["hello := 1", "using { /A } <#"].join("\n");
 
-        const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Gadgets.Tools }"]);
+        const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Gadgets.Tools }"]);
 
-        expect(success).toBe(true);
+        expect(written).toBe(1);
         expect(appliedText(input)).toBe("using { Gadgets.Tools }\nhello := 1\nusing { /A } <#");
     });
 
     it("adds it below a comment trailing the body a blank line separates from it", async () => {
         const input = ["using { /A }; M := module:", "    Body<public>():int = 1", "", "    # what the module is for", "code()"].join("\n");
 
-        const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Gadgets.Tools }"]);
+        const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Gadgets.Tools }"]);
 
-        expect(success).toBe(true);
+        expect(written).toBe(1);
         expect(appliedText(input)).toBe("using { /A }; M := module:\n    Body<public>():int = 1\n\n    # what the module is for\nusing { Gadgets.Tools }\ncode()");
     });
 
     it("adds below the last import that has a writable line below it", async () => {
         const input = ["using { Features }; X := 1", "code()", "using { /B } <# note"].join("\n");
 
-        const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Features.Shop }"]);
+        const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Features.Shop }"]);
 
-        expect(success).toBe(true);
+        expect(written).toBe(1);
         // Nothing can be written below the unclosed comment, so the import above
         // it is the last one that counts.
         expect(appliedText(input)).toBe("using { Features }; X := 1\nusing { Features.Shop }\ncode()\nusing { /B } <# note");
@@ -1608,9 +1616,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         const header = ["# Header comment line 1", "# Header comment line 2", ""];
         const input = [...header, "using { /Verse.org/Simulation }", "using { /Fortnite.com/Devices }", "", "hello := 1"].join("\n");
 
-        const success = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Random }"]);
+        const written = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Random }"]);
 
-        expect(success).toBe(true);
+        expect(written).toBe(1);
         expect(appliedText(input)).toBe(
             "# Header comment line 1\n# Header comment line 2\n\nusing { /Verse.org/Simulation }\nusing { /Fortnite.com/Devices }\nusing { /Fortnite.com/Random }\n\nhello := 1",
         );
@@ -1624,9 +1632,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         const header = ["# Header comment line 1", "# Header comment line 2", ""];
         const input = [...header, "using { /Verse.org/Simulation }", "using { /Fortnite.com/Devices }", "", "hello := 1"].join("\n");
 
-        const success = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Random }"]);
+        const written = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Random }"]);
 
-        expect(success).toBe(true);
+        expect(written).toBe(1);
         expect(appliedText(input)).toBe(
             "# Header comment line 1\n# Header comment line 2\n\nusing { /Verse.org/Simulation }\nusing { /Fortnite.com/Devices }\nusing { /Fortnite.com/Random }\n\nhello := 1",
         );
@@ -1640,9 +1648,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         const header = ["# Header comment line 1", "# Header comment line 2", ""];
         const input = [...header, "using { /Verse.org/Simulation }", "using { Economy.Shop }", "", "hello := 1"].join("\n");
 
-        const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"]);
+        const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"]);
 
-        expect(success).toBe(true);
+        expect(written).toBe(1);
         expect(appliedText(input)).toBe("# Header comment line 1\n# Header comment line 2\n\nusing { /Verse.org/Simulation }\nusing { Economy.Shop }\nusing { Features }\n\nhello := 1");
     });
 
@@ -1655,9 +1663,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         });
         const input = ["using { /mygame@fortnite.com/mygame/Utils }", "", "using { /Verse.org/Simulation }", "", "using { Economy.Shop }", "", "hello := 1"].join("\n");
 
-        const success = await editor.addImportsToDocument(fakeDocument(input), ["using { /mygame@fortnite.com/mygame/Combat }", "using { Features }"]);
+        const written = await editor.addImportsToDocument(fakeDocument(input), ["using { /mygame@fortnite.com/mygame/Combat }", "using { Features }"]);
 
-        expect(success).toBe(true);
+        expect(written).toBe(2);
         expect(appliedText(input)).toBe(
             "using { /mygame@fortnite.com/mygame/Utils }\n\nusing { /Verse.org/Simulation }\n\nusing { Economy.Shop }\nusing { /mygame@fortnite.com/mygame/Combat }\nusing { Features }\n\nhello := 1",
         );
@@ -1671,9 +1679,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         const header = ["# Header comment line 1", "# Header comment line 2", ""];
         const input = [...header, "using { /Verse.org/Simulation }", "", "using { Economy.Shop }", "", "hello := 1"].join("\n");
 
-        const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"]);
+        const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"]);
 
-        expect(success).toBe(true);
+        expect(written).toBe(1);
         expect(appliedText(input)).toBe("# Header comment line 1\n# Header comment line 2\n\nusing { /Verse.org/Simulation }\n\nusing { Economy.Shop }\nusing { Features }\n\nhello := 1");
     });
 
@@ -1685,9 +1693,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         });
         const input = ["using { Economy.Shop }", "", "hello := 1"].join("\n");
 
-        const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"]);
+        const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"]);
 
-        expect(success).toBe(true);
+        expect(written).toBe(1);
         expect(appliedText(input)).toBe("using { Economy.Shop }\nusing { Features }\n\nhello := 1");
     });
 
@@ -1699,9 +1707,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         });
         const input = ["using { Economy.Shop }", "", "hello := 1"].join("\n");
 
-        const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"]);
+        const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"]);
 
-        expect(success).toBe(true);
+        expect(written).toBe(1);
         // Appending after the block and merging into it write the same text
         // here, and the text is the observable contract.
         expect(appliedText(input)).toBe("using { Economy.Shop }\nusing { Features }\n\nhello := 1");
@@ -1717,9 +1725,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         });
         const input = ["using { /Verse.org/Simulation }", "", "using { Features }", "", "hello := 1"].join("\n");
 
-        const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Economy.Shop }"]);
+        const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Economy.Shop }"]);
 
-        expect(success).toBe(true);
+        expect(written).toBe(1);
         expect(appliedText(input)).toBe("using { /Verse.org/Simulation }\n\nusing { Features }\nusing { Economy.Shop }\n\nhello := 1");
     });
 
@@ -1734,9 +1742,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         });
         const input = ["using { Economy.Shop }", "", "using { /Verse.org/Simulation }", "", "hello := 1"].join("\n");
 
-        const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"]);
+        const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"]);
 
-        expect(success).toBe(true);
+        expect(written).toBe(1);
         expect(appliedText(input)).toBe("using { Economy.Shop }\n\nusing { /Verse.org/Simulation }\nusing { Features }\n\nhello := 1");
     });
 
@@ -1748,9 +1756,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         });
         const input = ["using { /Verse.org/Simulation }", "", "using { /Fortnite.com/Devices }", "", "hello := 1"].join("\n");
 
-        const success = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Random }"]);
+        const written = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Random }"]);
 
-        expect(success).toBe(true);
+        expect(written).toBe(1);
         expect(appliedText(input)).toBe("using { /Verse.org/Simulation }\n\nusing { /Fortnite.com/Devices }\nusing { /Fortnite.com/Random }\n\nhello := 1");
     });
 
@@ -1762,9 +1770,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         });
         const input = ["using { /Verse.org/Simulation }", "", "using { Features }", "", "hello := 1"].join("\n");
 
-        const success = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Random }", "using { Economy.Shop }"]);
+        const written = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Random }", "using { Economy.Shop }"]);
 
-        expect(success).toBe(true);
+        expect(written).toBe(2);
         // The absolute one is written first, because the relative one can resolve
         // through it.
         expect(appliedText(input)).toBe("using { /Verse.org/Simulation }\n\nusing { Features }\nusing { /Fortnite.com/Random }\nusing { Economy.Shop }\n\nhello := 1");
@@ -1778,9 +1786,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         });
         const input = ["using { /Verse.org/Simulation }", "", "using { Features }", "", "hello := 1"].join("\n");
 
-        const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Economy.Shop }"]);
+        const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Economy.Shop }"]);
 
-        expect(success).toBe(true);
+        expect(written).toBe(1);
         expect(appliedText(input)).toBe("using { /Verse.org/Simulation }\n\nusing { Features }\nusing { Economy.Shop }\n\nhello := 1");
     });
 
@@ -1795,9 +1803,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         });
         const input = ["# Copyright 2026 MyGame", "", "using { /Verse.org/Simulation }", "", "hello := 1"].join("\n");
 
-        const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Economy.Shop }"]);
+        const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Economy.Shop }"]);
 
-        expect(success).toBe(true);
+        expect(written).toBe(1);
         expect(appliedText(input)).toBe("# Copyright 2026 MyGame\n\nusing { /Verse.org/Simulation }\nusing { Economy.Shop }\n\nhello := 1");
     });
 
@@ -1812,9 +1820,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         });
         const input = ["code()", "using { /A }"].join("\n");
 
-        const success = await editor.addImportsToDocument(fakeDocument(input), ["using { /B }"]);
+        const written = await editor.addImportsToDocument(fakeDocument(input), ["using { /B }"]);
 
-        expect(success).toBe(true);
+        expect(written).toBe(1);
         expect(appliedText(input)).toBe("code()\nusing { /A }\nusing { /B }");
     });
 
@@ -1826,9 +1834,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         });
         const input = "using { Economy.Shop }\r\n\r\nhello := 1\r\n";
 
-        const success = await editor.addImportsToDocument(fakeDocument(input, vscode.EndOfLine.CRLF), ["using { Features }"]);
+        const written = await editor.addImportsToDocument(fakeDocument(input, vscode.EndOfLine.CRLF), ["using { Features }"]);
 
-        expect(success).toBe(true);
+        expect(written).toBe(1);
         expect(appliedText(input)).toBe("using { Economy.Shop }\r\nusing { Features }\r\n\r\nhello := 1\r\n");
     });
 
@@ -1839,9 +1847,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         });
         const input = "hello := 1\r\nworld := 2\r\n";
 
-        const success = await editor.addImportsToDocument(fakeDocument(input, vscode.EndOfLine.CRLF), ["using { /Fortnite.com/Random }"]);
+        const written = await editor.addImportsToDocument(fakeDocument(input, vscode.EndOfLine.CRLF), ["using { /Fortnite.com/Random }"]);
 
-        expect(success).toBe(true);
+        expect(written).toBe(1);
         expect(appliedText(input)).toBe("using { /Fortnite.com/Random }\r\n\r\nhello := 1\r\nworld := 2\r\n");
     });
 
@@ -1849,9 +1857,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         mockConfig({ "behavior.preserveImportLocations": false });
         const input = "using { /Verse.org/Simulation }\r\n\r\nhello := 1\r\n";
 
-        const success = await editor.addImportsToDocument(fakeDocument(input, vscode.EndOfLine.CRLF), ["using { /Fortnite.com/Devices }"]);
+        const written = await editor.addImportsToDocument(fakeDocument(input, vscode.EndOfLine.CRLF), ["using { /Fortnite.com/Devices }"]);
 
-        expect(success).toBe(true);
+        expect(written).toBe(1);
         expect(appliedText(input)).toBe("using { /Fortnite.com/Devices }\r\nusing { /Verse.org/Simulation }\r\n\r\nhello := 1\r\n");
     });
 
@@ -1861,9 +1869,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
     it("leaves the stray endings of a mixed-ending document alone", async () => {
         const input = "using { /M }\nusing { /Z }\n\ncode()\r\nmore()\nlast()\n";
 
-        const success = await editor.addImportsToDocument(fakeDocument(input), ["using { /A }"]);
+        const written = await editor.addImportsToDocument(fakeDocument(input), ["using { /A }"]);
 
-        expect(success).toBe(true);
+        expect(written).toBe(1);
         expect(appliedText(input)).toBe("using { /M }\nusing { /Z }\nusing { /A }\n\ncode()\r\nmore()\nlast()\n");
     });
 
@@ -1874,9 +1882,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         });
         const input = ["hello := 1", "world := 2"].join("\n");
 
-        const success = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Random }"]);
+        const written = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Random }"]);
 
-        expect(success).toBe(true);
+        expect(written).toBe(1);
         expect(appliedText(input)).toBe("using { /Fortnite.com/Random }\n\nhello := 1\nworld := 2");
     });
 
@@ -1894,9 +1902,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             });
             const input = ["# Copyright 2026 MyGame", "", "hello := 1"].join("\n");
 
-            const success = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Devices }"]);
+            const written = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Devices }"]);
 
-            expect(success).toBe(true);
+            expect(written).toBe(1);
             expect(appliedText(input)).toBe("# Copyright 2026 MyGame\n\nusing { /Fortnite.com/Devices }\n\nhello := 1");
         });
 
@@ -1908,9 +1916,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             });
             const input = ["# Copyright 2026 MyGame", "", "using { Economy.Shop } <#> note", "    body", "hello := 1"].join("\n");
 
-            const success = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Devices }"]);
+            const written = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Devices }"]);
 
-            expect(success).toBe(true);
+            expect(written).toBe(1);
             expect(appliedText(input)).toBe("# Copyright 2026 MyGame\n\nusing { Economy.Shop } <#> note\n    body\nusing { /Fortnite.com/Devices }\nhello := 1");
         });
 
@@ -1918,9 +1926,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             mockConfig({ "behavior.preserveImportLocations": false });
             const input = ["# Copyright 2026 MyGame", "", "using { /Verse.org/Simulation }", "", "hello := 1"].join("\n");
 
-            const success = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Devices }"]);
+            const written = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Devices }"]);
 
-            expect(success).toBe(true);
+            expect(written).toBe(1);
             expect(appliedText(input)).toBe("# Copyright 2026 MyGame\n\nusing { /Fortnite.com/Devices }\nusing { /Verse.org/Simulation }\n\nhello := 1");
         });
 
@@ -1931,9 +1939,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             mockConfig({ "behavior.preserveImportLocations": true });
             const input = ["<# note", "still note"].join("\n");
 
-            const success = await editor.addImportsToDocument(fakeDocument(input), ["using { /B }"]);
+            const written = await editor.addImportsToDocument(fakeDocument(input), ["using { /B }"]);
 
-            expect(success).toBe(true);
+            expect(written).toBe(1);
             expect(appliedText(input)).toBe("using { /B }\n\n<# note\nstill note");
         });
 
@@ -1941,9 +1949,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             mockConfig({ "behavior.preserveImportLocations": true });
             const input = ["# Copyright 2026 MyGame", "<# unclosed", "more"].join("\n");
 
-            const success = await editor.addImportsToDocument(fakeDocument(input), ["using { /B }"]);
+            const written = await editor.addImportsToDocument(fakeDocument(input), ["using { /B }"]);
 
-            expect(success).toBe(true);
+            expect(written).toBe(1);
             expect(appliedText(input)).toBe("# Copyright 2026 MyGame\nusing { /B }\n\n<# unclosed\nmore");
         });
     });
@@ -1962,9 +1970,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             });
             const input = ["using { Features } <#> why this is here", "    it brings Economy into scope", "code()"].join("\n");
 
-            const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Economy.Shop }"]);
+            const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Economy.Shop }"]);
 
-            expect(success).toBe(true);
+            expect(written).toBe(1);
             // Below the comment body, not between the marker and it: an import
             // at column 0 there both lands inside the comment and truncates the
             // rest of what the author wrote.
@@ -1979,9 +1987,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             });
             const input = ["using { Features } <# why this is here", "it brings Economy into scope", "#>", "code()"].join("\n");
 
-            const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Economy.Shop }"]);
+            const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Economy.Shop }"]);
 
-            expect(success).toBe(true);
+            expect(written).toBe(1);
             expect(appliedText(input)).toBe("using { Features } <# why this is here\nit brings Economy into scope\n#>\nusing { Economy.Shop }\ncode()");
         });
 
@@ -1993,9 +2001,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             });
             const input = ["using { /Verse.org/Simulation }", "", "using { Features } <#> note", "    body", "code()"].join("\n");
 
-            const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Economy.Shop }"]);
+            const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Economy.Shop }"]);
 
-            expect(success).toBe(true);
+            expect(written).toBe(1);
             expect(appliedText(input)).toBe("using { /Verse.org/Simulation }\n\nusing { Features } <#> note\n    body\nusing { Economy.Shop }\ncode()");
         });
 
@@ -2007,9 +2015,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             });
             const input = ["using { Features } <#> note", "    body", "", "using { /Verse.org/Simulation }", "code()"].join("\n");
 
-            const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Economy.Shop }"]);
+            const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Economy.Shop }"]);
 
-            expect(success).toBe(true);
+            expect(written).toBe(1);
             expect(appliedText(input)).toBe("using { Features } <#> note\n    body\n\nusing { /Verse.org/Simulation }\nusing { Economy.Shop }\ncode()");
         });
 
@@ -2021,9 +2029,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             });
             const input = ["using { Economy.Shop } <#> note", "    body", "", "using { /Verse.org/Simulation }", "code()"].join("\n");
 
-            const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"], reportedOn("using { Features }", 0));
+            const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"], reportedOn("using { Features }", 0));
 
-            expect(success).toBe(true);
+            expect(written).toBe(1);
             // Below the last import the provider would be under the import that needs
             // it, and the error would stay.
             expect(appliedText(input)).toBe("using { Features }\nusing { Economy.Shop } <#> note\n    body\n\nusing { /Verse.org/Simulation }\ncode()");
@@ -2037,9 +2045,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             });
             const input = ["using { /Verse.org/Simulation }", "", "using { Economy.Shop } <#> note", "    body", "code()"].join("\n");
 
-            const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"], reportedOn("using { Features }", 2));
+            const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"], reportedOn("using { Features }", 2));
 
-            expect(success).toBe(true);
+            expect(written).toBe(1);
             expect(appliedText(input)).toBe("using { /Verse.org/Simulation }\n\nusing { Features }\nusing { Economy.Shop } <#> note\n    body\ncode()");
         });
 
@@ -2051,9 +2059,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             });
             const input = ["using { /Verse.org/Simulation }", "", "using { Features } <#> note", "    body", "code()"].join("\n");
 
-            const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Economy.Shop }"]);
+            const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Economy.Shop }"]);
 
-            expect(success).toBe(true);
+            expect(written).toBe(1);
             expect(appliedText(input)).toBe("using { /Verse.org/Simulation }\n\nusing { Features } <#> note\n    body\nusing { Economy.Shop }\ncode()");
         });
 
@@ -2065,9 +2073,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             });
             const input = ["using { Economy.Shop } <#> note", "    body", "using { /A } <#> note", "    body", "code()"].join("\n");
 
-            const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"], reportedOn("using { Features }", 0));
+            const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"], reportedOn("using { Features }", 0));
 
-            expect(success).toBe(true);
+            expect(written).toBe(1);
             expect(appliedText(input)).toBe("using { Features }\nusing { Economy.Shop } <#> note\n    body\nusing { /A } <#> note\n    body\ncode()");
         });
 
@@ -2084,9 +2092,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             });
             const input = ["# Copyright 2026 MyGame", "", "using { Economy.Shop } <#> note", "    body", "using { /Verse.org/Simulation }", "code()"].join("\n");
 
-            const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"], reportedOn("using { Features }", 2));
+            const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"], reportedOn("using { Features }", 2));
 
-            expect(success).toBe(true);
+            expect(written).toBe(1);
             expect(appliedText(input)).toBe("# Copyright 2026 MyGame\n\nusing { Features }\nusing { Economy.Shop } <#> note\n    body\nusing { /Verse.org/Simulation }\ncode()");
         });
 
@@ -2098,9 +2106,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             });
             const input = ["using { Features } <#> why", "    body", "using { /Verse.org/Simulation }", "code()"].join("\n");
 
-            const success = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Devices }"]);
+            const written = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Devices }"]);
 
-            expect(success).toBe(true);
+            expect(written).toBe(1);
             expect(appliedText(input)).toBe("using { Features } <#> why\n    body\nusing { /Verse.org/Simulation }\nusing { /Fortnite.com/Devices }\ncode()");
         });
 
@@ -2111,9 +2119,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             });
             const input = ["using { /Verse.org/Simulation }", "", "using { Other }", "", "using { Features } <#> note", "    body", "code()"].join("\n");
 
-            const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Economy.Shop }"]);
+            const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Economy.Shop }"]);
 
-            expect(success).toBe(true);
+            expect(written).toBe(1);
             // The local group at line 2 would have taken it, above the provider.
             expect(appliedText(input)).toBe("using { /Verse.org/Simulation }\n\nusing { Other }\n\nusing { Features } <#> note\n    body\nusing { Economy.Shop }\ncode()");
         });
@@ -2125,9 +2133,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             });
             const input = ["using { Economy.Shop } <#> note", "    body", "using { Features } <#> why", "    body", "code()"].join("\n");
 
-            const success = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Devices }", "using { Zone.Area }"]);
+            const written = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Devices }", "using { Zone.Area }"]);
 
-            expect(success).toBe(true);
+            expect(written).toBe(2);
             // No diagnostic is on either anchored import, so neither draws a new
             // import above it.
             expect(appliedText(input)).toBe("using { Economy.Shop } <#> note\n    body\nusing { Features } <#> why\n    body\nusing { /Fortnite.com/Devices }\nusing { Zone.Area }\ncode()");
@@ -2143,9 +2151,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             });
             const input = ["using { Economy.Shop } <#> note", "    body", "using { /Verse.org/Simulation }", "code()"].join("\n");
 
-            const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"], reportedOn("using { Features }", 0));
+            const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"], reportedOn("using { Features }", 0));
 
-            expect(success).toBe(true);
+            expect(written).toBe(1);
             // The existing block is rebuilt where it stands, without the
             // displaced path in it, and the provider goes above the anchored
             // consumer that needs it.
@@ -2159,9 +2167,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             });
             const input = ["using { Features } <#> note", "    body", "code()"].join("\n");
 
-            const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Economy.Shop }"]);
+            const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Economy.Shop }"]);
 
-            expect(success).toBe(true);
+            expect(written).toBe(1);
             expect(appliedText(input)).toBe("using { Features } <#> note\n    body\nusing { Economy.Shop }\ncode()");
         });
     });
@@ -2178,9 +2186,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             });
             const input = ["using { Alpha }", "", "using { /Verse.org/Simulation }", "using { Beta.Gamma }", "", "code()"].join("\n");
 
-            const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Delta }"]);
+            const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Delta }"]);
 
-            expect(success).toBe(true);
+            expect(written).toBe(1);
             // The local group at line 0 would have taken it, above Beta.Gamma.
             expect(appliedText(input)).toBe("using { Alpha }\n\nusing { /Verse.org/Simulation }\nusing { Beta.Gamma }\nusing { Delta }\n\ncode()");
         });
@@ -2192,9 +2200,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             });
             const input = ["using { Alpha }", "", "using { /Verse.org/Simulation }", "using { Beta.Gamma }", "", "code()"].join("\n");
 
-            const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Delta }"]);
+            const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Delta }"]);
 
-            expect(success).toBe(true);
+            expect(written).toBe(1);
             expect(appliedText(input)).toBe("using { Alpha }\n\nusing { /Verse.org/Simulation }\nusing { Beta.Gamma }\nusing { Delta }\n\ncode()");
         });
 
@@ -2205,9 +2213,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             });
             const input = ["using { Alpha }", "", "using { /Verse.org/Simulation }", "", "code()"].join("\n");
 
-            const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Delta }"]);
+            const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Delta }"]);
 
-            expect(success).toBe(true);
+            expect(written).toBe(1);
             // The relative import higher up does not draw it into its own block.
             expect(appliedText(input)).toBe("using { Alpha }\n\nusing { /Verse.org/Simulation }\nusing { Delta }\n\ncode()");
         });
@@ -2219,9 +2227,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             });
             const input = ["using { /Verse.org/Simulation }", "", "using { Alpha }", "using { Beta.Gamma }", "", "code()"].join("\n");
 
-            const success = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Devices }"]);
+            const written = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Devices }"]);
 
-            expect(success).toBe(true);
+            expect(written).toBe(1);
             // Written into the group above, it would come into scope before the
             // relative imports resolve and could make their first segment ambiguous.
             expect(appliedText(input)).toBe("using { /Verse.org/Simulation }\n\nusing { Alpha }\nusing { Beta.Gamma }\nusing { /Fortnite.com/Devices }\n\ncode()");
@@ -2244,9 +2252,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             });
             const input = ["using { /Verse.org/Simulation }", "X := 1", "using { Features }; MyVal := 5", "code()"].join("\n");
 
-            const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Economy.Shop }"]);
+            const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Economy.Shop }"]);
 
-            expect(success).toBe(true);
+            expect(written).toBe(1);
             expect(appliedText(input)).toBe("using { /Verse.org/Simulation }\nX := 1\nusing { Features }; MyVal := 5\nusing { Economy.Shop }\ncode()");
         });
 
@@ -2258,9 +2266,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             });
             const input = ["using { Features }; MyVal := 5", "using { /Verse.org/Simulation }", "code()"].join("\n");
 
-            const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Economy.Shop }"]);
+            const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Economy.Shop }"]);
 
-            expect(success).toBe(true);
+            expect(written).toBe(1);
             expect(appliedText(input)).toBe("using { Features }; MyVal := 5\nusing { /Verse.org/Simulation }\nusing { Economy.Shop }\ncode()");
         });
 
@@ -2272,9 +2280,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             });
             const input = ["using { Economy.Shop }; MyVal := 5", "using { /Verse.org/Simulation }", "code()"].join("\n");
 
-            const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"], reportedOn("using { Features }", 0));
+            const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"], reportedOn("using { Features }", 0));
 
-            expect(success).toBe(true);
+            expect(written).toBe(1);
             // Below the last import the provider would be under the import that needs
             // it, and the error would stay.
             expect(appliedText(input)).toBe("using { Features }\nusing { Economy.Shop }; MyVal := 5\nusing { /Verse.org/Simulation }\ncode()");
@@ -2295,9 +2303,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             });
             const input = ["using { Economy.Shop }; MyVal := 5", "using { /Verse.org/Simulation }", "code()"].join("\n");
 
-            const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"], reportedOn("using { Features }", 2));
+            const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"], reportedOn("using { Features }", 2));
 
-            expect(success).toBe(true);
+            expect(written).toBe(1);
             expect(appliedText(input)).toBe("using { Economy.Shop }; MyVal := 5\nusing { /Verse.org/Simulation }\nusing { Features }\ncode()");
         });
 
@@ -2316,9 +2324,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             });
             const input = ["using { Economy.Shop }; MyVal := 5", "using { /Verse.org/Simulation }", "code()"].join("\n");
 
-            const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"], reportedOn("using { Features }", 0, 24));
+            const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"], reportedOn("using { Features }", 0, 24));
 
-            expect(success).toBe(true);
+            expect(written).toBe(1);
             expect(appliedText(input)).toBe("using { Economy.Shop }; MyVal := 5\nusing { /Verse.org/Simulation }\nusing { Features }\ncode()");
         });
 
@@ -2332,9 +2340,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             });
             const input = ["using { Economy.Shop }; MyVal := 5", "using { /Verse.org/Simulation }", "code()"].join("\n");
 
-            const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"], reportedOn("using { Features }", 0, 8));
+            const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"], reportedOn("using { Features }", 0, 8));
 
-            expect(success).toBe(true);
+            expect(written).toBe(1);
             expect(appliedText(input)).toBe("using { Features }\nusing { Economy.Shop }; MyVal := 5\nusing { /Verse.org/Simulation }\ncode()");
         });
 
@@ -2350,9 +2358,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             });
             const input = ["X := 1; using { Economy.Shop }", "using { /Verse.org/Simulation }", "code()"].join("\n");
 
-            const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"], reportedOn("using { Features }", 0, 16));
+            const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"], reportedOn("using { Features }", 0, 16));
 
-            expect(success).toBe(true);
+            expect(written).toBe(1);
             expect(appliedText(input)).toBe("using { Features }\nX := 1; using { Economy.Shop }\nusing { /Verse.org/Simulation }\ncode()");
         });
 
@@ -2364,9 +2372,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             });
             const input = ["X := 1; using { Economy.Shop }", "using { /Verse.org/Simulation }", "code()"].join("\n");
 
-            const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"], reportedOn("using { Features }", 0, 0));
+            const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"], reportedOn("using { Features }", 0, 0));
 
-            expect(success).toBe(true);
+            expect(written).toBe(1);
             expect(appliedText(input)).toBe("X := 1; using { Economy.Shop }\nusing { /Verse.org/Simulation }\nusing { Features }\ncode()");
         });
 
@@ -2380,9 +2388,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             });
             const input = ["using { Other }; using:", "    Economy.Shop", "using { /Verse.org/Simulation }", "code()"].join("\n");
 
-            const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"], reportedOn("using { Features }", 1));
+            const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"], reportedOn("using { Features }", 1));
 
-            expect(success).toBe(true);
+            expect(written).toBe(1);
             expect(appliedText(input)).toBe("using { Features }\nusing { Other }; using:\n    Economy.Shop\nusing { /Verse.org/Simulation }\ncode()");
         });
 
@@ -2400,9 +2408,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             });
             const input = ["X := 1; using:", "    Economy.Shop", "using { /Verse.org/Simulation }", "code()"].join("\n");
 
-            const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"], reportedOn("using { Features }", 0, 0));
+            const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"], reportedOn("using { Features }", 0, 0));
 
-            expect(success).toBe(true);
+            expect(written).toBe(1);
             expect(appliedText(input)).toBe("X := 1; using:\n    Economy.Shop\nusing { /Verse.org/Simulation }\nusing { Features }\ncode()");
         });
 
@@ -2417,9 +2425,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             });
             const input = ["X := 1; using:", "    Economy.Shop", "using { /Verse.org/Simulation }", "code()"].join("\n");
 
-            const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"], reportedOn("using { Features }", 0, 8));
+            const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"], reportedOn("using { Features }", 0, 8));
 
-            expect(success).toBe(true);
+            expect(written).toBe(1);
             expect(appliedText(input)).toBe("using { Features }\nX := 1; using:\n    Economy.Shop\nusing { /Verse.org/Simulation }\ncode()");
         });
 
@@ -2435,9 +2443,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             });
             const input = ["X := 1; using:", "    Economy.Shop # note", "using { /Verse.org/Simulation }", "code()"].join("\n");
 
-            const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"], reportedOn("using { Features }", 1, 17));
+            const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"], reportedOn("using { Features }", 1, 17));
 
-            expect(success).toBe(true);
+            expect(written).toBe(1);
             expect(appliedText(input)).toBe("X := 1; using:\n    Economy.Shop # note\nusing { /Verse.org/Simulation }\nusing { Features }\ncode()");
         });
 
@@ -2452,9 +2460,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             });
             const input = ["X := 1; using { /A }; using:", "    Foo'Loc'", "code()"].join("\n");
 
-            const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"]);
+            const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"]);
 
-            expect(success).toBe(true);
+            expect(written).toBe(1);
             expect(appliedText(input)).toBe("X := 1; using { /A }; using:\n    Foo'Loc'\nusing { Features }\ncode()");
         });
 
@@ -2469,9 +2477,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             });
             const input = ["using { Economy.Shop }; MyVal := 5", "using { /Verse.org/Simulation }", "code()"].join("\n");
 
-            const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"]);
+            const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"]);
 
-            expect(success).toBe(true);
+            expect(written).toBe(1);
             expect(appliedText(input)).toBe("using { Economy.Shop }; MyVal := 5\nusing { /Verse.org/Simulation }\nusing { Features }\ncode()");
         });
 
@@ -2483,9 +2491,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             });
             const input = ["using { /Verse.org/Simulation }", "X := 1", "using { Features }; MyVal := 5", "code()"].join("\n");
 
-            const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Economy.Shop }"]);
+            const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Economy.Shop }"]);
 
-            expect(success).toBe(true);
+            expect(written).toBe(1);
             expect(appliedText(input)).toBe("using { /Verse.org/Simulation }\nX := 1\nusing { Features }; MyVal := 5\nusing { Economy.Shop }\ncode()");
         });
     });
@@ -2507,9 +2515,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             mockConfig(consolidating);
             const input = ["using { Features }; X := 1", "using { Economy.Shop }", "code()"].join("\n");
 
-            const success = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Devices }"]);
+            const written = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Devices }"]);
 
-            expect(success).toBe(true);
+            expect(written).toBe(1);
             expect(appliedText(input)).toBe("using { Features }; X := 1\nusing { Economy.Shop }\nusing { /Fortnite.com/Devices }\ncode()");
         });
 
@@ -2517,9 +2525,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             mockConfig(consolidating);
             const input = ["using { Economy.Shop }", "using { Features }; MyVal := 5", "code()"].join("\n");
 
-            const success = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Devices }"]);
+            const written = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Devices }"]);
 
-            expect(success).toBe(true);
+            expect(written).toBe(1);
             expect(appliedText(input)).toBe("using { Economy.Shop }\n\nusing { Features }; MyVal := 5\nusing { /Fortnite.com/Devices }\ncode()");
         });
 
@@ -2527,9 +2535,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             mockConfig(consolidating);
             const input = ["using { Features }; MyVal := 5", "using { /Verse.org/Simulation }", "code()"].join("\n");
 
-            const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Economy.Shop }"]);
+            const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Economy.Shop }"]);
 
-            expect(success).toBe(true);
+            expect(written).toBe(1);
             expect(appliedText(input)).toBe("using { Features }; MyVal := 5\nusing { /Verse.org/Simulation }\nusing { Economy.Shop }\ncode()");
         });
 
@@ -2542,9 +2550,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             mockConfig(consolidating);
             const input = ["using { /A }", "code()", "using { Economy.Shop }; X := 1", "more()"].join("\n");
 
-            const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"]);
+            const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"]);
 
-            expect(success).toBe(true);
+            expect(written).toBe(1);
             expect(appliedText(input)).toBe("using { /A }\n\ncode()\nusing { Economy.Shop }; X := 1\nusing { Features }\nmore()");
         });
 
@@ -2552,9 +2560,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             mockConfig(consolidating);
             const input = ["using { /A }", "code()", "using { Economy.Shop }; X := 1"].join("\n");
 
-            const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"], reportedOn("using { Features }", 2));
+            const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"], reportedOn("using { Features }", 2));
 
-            expect(success).toBe(true);
+            expect(written).toBe(1);
             expect(appliedText(input)).toBe("using { /A }\n\ncode()\nusing { Features }\nusing { Economy.Shop }; X := 1");
         });
 
@@ -2562,9 +2570,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             mockConfig(consolidating);
             const input = ["using { Economy.Shop }; X := 1", "code()", "using { Features }; Y := 2", "more()"].join("\n");
 
-            const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Economy }"]);
+            const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Economy }"]);
 
-            expect(success).toBe(true);
+            expect(written).toBe(1);
             expect(appliedText(input)).toBe("using { Economy.Shop }; X := 1\ncode()\nusing { Features }; Y := 2\nusing { Economy }\nmore()");
         });
 
@@ -2572,9 +2580,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             mockConfig(consolidating);
             const input = ["using { Economy.Shop }", "using { Features }; X := 1", "using { Economy.Shop }", "code()"].join("\n");
 
-            const success = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Devices }"]);
+            const written = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Devices }"]);
 
-            expect(success).toBe(true);
+            expect(written).toBe(1);
             // The copy above the pinned line can provide for it, and the copy below
             // can need it, so neither stands in for the other.
             expect(appliedText(input)).toBe("using { Economy.Shop }\nusing { Features }; X := 1\nusing { Economy.Shop }\nusing { /Fortnite.com/Devices }\ncode()");
@@ -2584,9 +2592,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             mockConfig(consolidating);
             const input = ["using { Features }; MyVal := 5", "using { /A }", "using { Economy.Shop }", "using { /B }", "code()"].join("\n");
 
-            const success = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Devices }"]);
+            const written = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Devices }"]);
 
-            expect(success).toBe(true);
+            expect(written).toBe(1);
             // One block, two runs: deleting it whole would take the grounded
             // line with it while nothing re-emits that path, losing the import.
             expect(appliedText(input)).toBe("using { Features }; MyVal := 5\nusing { /A }\nusing { Economy.Shop }\nusing { /Fortnite.com/Devices }\nusing { /B }\ncode()");
@@ -2596,9 +2604,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             mockConfig(consolidating);
             const input = ["using { Features } <#> why this is here", "    it brings Economy into scope", "using { Economy.Shop }", "code()"].join("\n");
 
-            const success = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Devices }"]);
+            const written = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Devices }"]);
 
-            expect(success).toBe(true);
+            expect(written).toBe(1);
             expect(appliedText(input)).toBe("using { Features } <#> why this is here\n    it brings Economy into scope\nusing { Economy.Shop }\nusing { /Fortnite.com/Devices }\ncode()");
         });
 
@@ -2606,9 +2614,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             mockConfig(consolidating);
             const input = ["using { /B }", "using { /A }", "code()"].join("\n");
 
-            const success = await editor.addImportsToDocument(fakeDocument(input), ["using { /C }"]);
+            const written = await editor.addImportsToDocument(fakeDocument(input), ["using { /C }"]);
 
-            expect(success).toBe(true);
+            expect(written).toBe(1);
             expect(appliedText(input)).toBe("using { /A }\nusing { /B }\nusing { /C }\n\ncode()");
         });
 
@@ -2616,9 +2624,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             mockConfig(consolidating);
             const input = ["using { /A }", "# why /B is here", "using { /B }", "code()"].join("\n");
 
-            const success = await editor.addImportsToDocument(fakeDocument(input), ["using { /C }"]);
+            const written = await editor.addImportsToDocument(fakeDocument(input), ["using { /C }"]);
 
-            expect(success).toBe(true);
+            expect(written).toBe(1);
             expect(appliedText(input)).toBe("using { /A }\n# why /B is here\nusing { /B }\nusing { /C }\n\ncode()");
         });
 
@@ -2626,9 +2634,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             mockConfig(consolidating);
             const input = ["using { /B }; X := 1", "using { /B }", "code()"].join("\n");
 
-            const success = await editor.addImportsToDocument(fakeDocument(input), ["using { /C }"]);
+            const written = await editor.addImportsToDocument(fakeDocument(input), ["using { /C }"]);
 
-            expect(success).toBe(true);
+            expect(written).toBe(1);
             expect(appliedText(input)).toBe("using { /C }\n\nusing { /B }; X := 1\ncode()");
         });
     });
@@ -2647,7 +2655,7 @@ describe("import order in a file with absolute and relative imports", () => {
     it.each(["/B", "Gadgets.Tools"])("auto-import adds %s below the last import and moves nothing", async (path) => {
         const input = mixed.join("\n");
 
-        expect(await editor.addImportsToDocument(fakeDocument(input), [`using { ${path} }`])).toBe(true);
+        expect(await editor.addImportsToDocument(fakeDocument(input), [`using { ${path} }`])).toBe(1);
         expect(appliedText(input)).toBe([...mixed.slice(0, 6), `using { ${path} }`, ...mixed.slice(6)].join("\n"));
     });
 
@@ -2655,7 +2663,7 @@ describe("import order in a file with absolute and relative imports", () => {
         const input = mixed.join("\n");
         const statement = "using { Economy }";
 
-        expect(await editor.addImportsToDocument(fakeDocument(input), [statement], new Map([[statement, [{ line: 5, character: 8 }]]]))).toBe(true);
+        expect(await editor.addImportsToDocument(fakeDocument(input), [statement], new Map([[statement, [{ line: 5, character: 8 }]]]))).toBe(1);
         expect(appliedText(input)).toBe([...mixed.slice(0, 5), statement, ...mixed.slice(5)].join("\n"));
     });
 
@@ -2667,7 +2675,7 @@ describe("import order in a file with absolute and relative imports", () => {
             { line: 2, character: 8 },
         ];
 
-        expect(await editor.addImportsToDocument(fakeDocument(input), [statement], new Map([[statement, positions]]))).toBe(true);
+        expect(await editor.addImportsToDocument(fakeDocument(input), [statement], new Map([[statement, positions]]))).toBe(1);
         expect(appliedText(input)).toBe([...mixed.slice(0, 2), statement, ...mixed.slice(2)].join("\n"));
     });
 
@@ -2719,16 +2727,16 @@ describe("one conflict rule across both entry points", () => {
             update: jest.fn().mockResolvedValue(undefined),
         });
 
-        const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"], new Map([["using { Features }", [{ line: 0, character: 8 }]]]));
+        const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"], new Map([["using { Features }", [{ line: 0, character: 8 }]]]));
 
-        expect(success).toBe(true);
+        expect(written).toBe(1);
         expect(appliedText(input)).toBe(resolved);
     });
 
     it("a preserving add picks the same line", async () => {
-        const success = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"], new Map([["using { Features }", [{ line: 0, character: 8 }]]]));
+        const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"], new Map([["using { Features }", [{ line: 0, character: 8 }]]]));
 
-        expect(success).toBe(true);
+        expect(written).toBe(1);
         // The same placement; only the blank line after a fresh run differs.
         expect(appliedText(input)).toBe("using { Features }\nusing { Economy.Shop } <#> note\n    the marker body\nusing { Features2 }; X := 1\ncode()");
     });
@@ -2787,9 +2795,9 @@ describe("ImportDocumentEditor rewrite verification", () => {
         const input = "using { /A }\ncode()\nmore()";
         jest.spyOn(editor, "buildPreservedContent").mockReturnValue("using { /A }\nusing { /B }\ncode()");
 
-        const success = await editor.addImportsToDocument(fakeDocument(input), ["using { /B }"]);
+        const written = await editor.addImportsToDocument(fakeDocument(input), ["using { /B }"]);
 
-        expect(success).toBe(false);
+        expect(written).toBeNull();
         expect(applyEditMock()).not.toHaveBeenCalled();
     });
 
@@ -2797,9 +2805,9 @@ describe("ImportDocumentEditor rewrite verification", () => {
         const input = "using { /A }\ncode()";
         jest.spyOn(editor, "buildPreservedContent").mockReturnValue("using { /B }\ncode()");
 
-        const success = await editor.addImportsToDocument(fakeDocument(input), ["using { /B }"]);
+        const written = await editor.addImportsToDocument(fakeDocument(input), ["using { /B }"]);
 
-        expect(success).toBe(false);
+        expect(written).toBeNull();
         expect(applyEditMock()).not.toHaveBeenCalled();
     });
 
@@ -2808,18 +2816,18 @@ describe("ImportDocumentEditor rewrite verification", () => {
     it("refuses to add imports when the rebuilt text could not be composed", async () => {
         jest.spyOn(editor, "buildPreservedContent").mockReturnValue(null);
 
-        const success = await editor.addImportsToDocument(fakeDocument("code()"), ["using { /B }"]);
+        const written = await editor.addImportsToDocument(fakeDocument("code()"), ["using { /B }"]);
 
-        expect(success).toBe(false);
+        expect(written).toBeNull();
         expect(applyEditMock()).not.toHaveBeenCalled();
     });
 
     it("adds imports as usual when the rebuilt text is sound", async () => {
         const input = "using { /A }\ncode()";
 
-        const success = await editor.addImportsToDocument(fakeDocument(input), ["using { /B }"]);
+        const written = await editor.addImportsToDocument(fakeDocument(input), ["using { /B }"]);
 
-        expect(success).toBe(true);
+        expect(written).toBe(1);
         expect(appliedText(input)).toBe("using { /A }\nusing { /B }\ncode()");
     });
 
@@ -2870,9 +2878,9 @@ describe("ImportDocumentEditor rewrite verification", () => {
                 it(`adds an import to ${documentName} with ${settingsName}`, async () => {
                     useSettings(overrides);
 
-                    const success = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Devices }"]);
+                    const written = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Devices }"]);
 
-                    expect(success).toBe(true);
+                    expect(written).toBe(1);
                     expect(applyEditMock()).toHaveBeenCalled();
                 });
 
@@ -3187,7 +3195,7 @@ describe("ImportDocumentEditor.moveImportUp", () => {
         const first = editor.addImportsToDocument(document, ["using { /Fortnite.com/Devices }"]);
         const second = editor.moveImportUp(document, statement, position);
 
-        expect(await first).toBe(true);
+        expect(await first).toBe(1);
         expect(await second).toBe(true);
         const last = applyEditMock().mock.calls.length - 1;
         expect(appliedText(inserted, last)).toBe("using { /Verse.org }\nusing { Random }\nusing { /Fortnite.com/Devices }\n\ncode()\n");
@@ -3272,7 +3280,7 @@ describe("ImportDocumentEditor write serialization", () => {
         expect(trace).toEqual(["read", "apply"]);
 
         await releaseApplies();
-        expect(await first).toBe(true);
+        expect(await first).toBe(1);
         expect(await second).toBe(true);
 
         expect(trace.lastIndexOf("read")).toBeGreaterThan(trace.indexOf("apply"));
@@ -3292,7 +3300,7 @@ describe("ImportDocumentEditor write serialization", () => {
         await settle();
         await releaseApplies();
 
-        expect(await first).toBe(false);
+        expect(await first).toBeNull();
         expect(await second).toBe(true);
         expect(trace.filter((entry) => entry === "apply").length).toBeGreaterThan(1);
     });
@@ -3309,7 +3317,7 @@ describe("ImportDocumentEditor write serialization", () => {
         expect(trace).toEqual(["read", "apply", "read", "apply"]);
 
         await releaseApplies();
-        expect(await first).toBe(true);
-        expect(await second).toBe(true);
+        expect(await first).toBe(1);
+        expect(await second).toBe(1);
     });
 });

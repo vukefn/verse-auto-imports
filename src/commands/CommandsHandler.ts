@@ -123,22 +123,23 @@ export class CommandsHandler {
      *   written order alone.
      */
     async addSingleImport(document: vscode.TextDocument, importStatement: string, diagnosticPosition?: DiagnosticPosition): Promise<void> {
-        // A false here means applyEdit was rejected - a stale document version
-        // or a read-only file - and the document is unchanged. Reporting the
-        // import as added would leave the only trace in the output channel.
-        const applied = await this.deps.importHandler.addImportsToDocument(
+        // A null here means the edit was refused - a stale document version or
+        // a read-only file, for example - and the document is unchanged.
+        // Reporting the import as added would leave the only trace in the
+        // output channel.
+        const written = await this.deps.importHandler.addImportsToDocument(
             document,
             [importStatement],
             diagnosticPosition === undefined ? undefined : new Map([[importStatement, [diagnosticPosition]]]),
         );
 
-        if (!applied) {
+        if (written === null) {
             logger.warn("CommandsHandler", `Failed to add import: ${importStatement}`);
             vscode.window.showWarningMessage(`Could not add import: ${importStatement}. The document may have changed or be read-only.`);
             return;
         }
 
-        vscode.window.setStatusBarMessage(`Added import: ${importStatement}`, CommandsHandler.STATUS_MESSAGE_DURATION_MS);
+        vscode.window.setStatusBarMessage(`${written > 0 ? "Added import" : "Already imported"}: ${importStatement}`, CommandsHandler.STATUS_MESSAGE_DURATION_MS);
     }
 
     /**

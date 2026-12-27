@@ -5,9 +5,9 @@ import { ImportHandler, ImportPathConverter, ImportCodeLensProvider } from "../.
 import { ProjectPathCache } from "../../services";
 import { StatusBarHandler } from "../../ui";
 
-// Regression for #133: addImportsToDocument and organizeImports return false
+// Regression for #133: addImportsToDocument and organizeImports report
 // when applyEdit is rejected - a stale document version, or a read-only file -
-// and both call sites discarded the boolean. The user was shown a success
+// and both call sites discarded the result. The user was shown a success
 // message for a document that never changed, and optimizeImports went on to
 // save it.
 
@@ -28,7 +28,7 @@ function setActiveEditor(editor: vscode.TextEditor | undefined): void {
 
 function makeHandler(importHandlerOverrides: Partial<ImportHandler>): CommandsHandler {
     const importHandler = {
-        addImportsToDocument: jest.fn().mockResolvedValue(true),
+        addImportsToDocument: jest.fn().mockResolvedValue(1),
         organizeImports: jest.fn().mockResolvedValue(true),
         extractImportsFromDiagnostics: jest.fn().mockReturnValue({ paths: [], diagnosticPositionsByPath: new Map() }),
         ...importHandlerOverrides,
@@ -108,7 +108,7 @@ describe("CommandsHandler.registerAll", () => {
 
 describe("CommandsHandler.addSingleImport", () => {
     it("warns and reports no success when the edit is rejected", async () => {
-        const handler = makeHandler({ addImportsToDocument: jest.fn().mockResolvedValue(false) });
+        const handler = makeHandler({ addImportsToDocument: jest.fn().mockResolvedValue(null) });
 
         await handler.addSingleImport(makeDocument(), IMPORT_STATEMENT);
 
@@ -118,12 +118,21 @@ describe("CommandsHandler.addSingleImport", () => {
     });
 
     it("reports success when the edit applies", async () => {
-        const handler = makeHandler({ addImportsToDocument: jest.fn().mockResolvedValue(true) });
+        const handler = makeHandler({ addImportsToDocument: jest.fn().mockResolvedValue(1) });
 
         await handler.addSingleImport(makeDocument(), IMPORT_STATEMENT);
 
         expect(vscode.window.setStatusBarMessage).toHaveBeenCalledTimes(1);
         expect((vscode.window.setStatusBarMessage as jest.Mock).mock.calls[0][0]).toBe(`Added import: ${IMPORT_STATEMENT}`);
+        expect(vscode.window.showWarningMessage).not.toHaveBeenCalled();
+    });
+
+    it("does not report an import as added when the document already has it (#537)", async () => {
+        const handler = makeHandler({ addImportsToDocument: jest.fn().mockResolvedValue(0) });
+
+        await handler.addSingleImport(makeDocument(), IMPORT_STATEMENT);
+
+        expect((vscode.window.setStatusBarMessage as jest.Mock).mock.calls).toEqual([[`Already imported: ${IMPORT_STATEMENT}`, expect.any(Number)]]);
         expect(vscode.window.showWarningMessage).not.toHaveBeenCalled();
     });
 });
