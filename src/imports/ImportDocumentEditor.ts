@@ -489,6 +489,85 @@ export class ImportDocumentEditor {
     }
 
     /**
+     * `text` with each import moved up that a diagnostic on a relative import
+     * above it asks for, comments attached to it included, and the positions
+     * of the diagnostics in the returned text.
+     *
+     * Only a relative import is a reason to move: an absolute one resolves
+     * wherever it is. An import that is pinned to its line stays there.
+     */
+    private moveImportsUp(text: string, diagnosticPositionsByPath: DiagnosticPositionsByPath, eol: LineEnding): { text: string; diagnosticPositionsByPath: DiagnosticPositionsByPath } {
+        const unchanged = { text, diagnosticPositionsByPath };
+        if (diagnosticPositionsByPath.size === 0) {
+            return unchanged;
+        }
+
+        const lines = text.split(LINE_SPLIT);
+        const classifications = classifyLines(lines);
+        const headerEnd = headerLineCount(classifications);
+        const imports = scanModuleImports(lines);
+        const movable = rewritableImports(imports);
+        const relativeImports = imports.filter((imp) => this.formatter.resolvesAgainstScopeAbove(imp.path));
+
+        const moves: { start: number; endExclusive: number; target: number }[] = [];
+        for (const path of this.newPaths([...diagnosticPositionsByPath.keys()], new Set())) {
+            const consumer = this.highestDiagnosed(relativeImports, path, diagnosticPositionsByPath);
+            if (!consumer || imports.some((imp) => imp.path === path && imp.startLine <= consumer.endLine)) {
+                continue;
+            }
+            const provider = movable.find((imp) => imp.path === path);
+            if (provider) {
+                moves.push({
+                    start: attachedCommentStart(provider.startLine, classifications, headerEnd),
+                    endExclusive: provider.endLine + 1,
+                    target: attachedCommentStart(consumer.startLine, classifications, headerEnd),
+                });
+            }
+        }
+        if (moves.length === 0) {
+            return unchanged;
+        }
+
+        const splices = moves.flatMap(({ start, endExclusive, target }) => [
+            { start: target, endExclusive: target, newLines: lines.slice(start, endExclusive) },
+            { start, endExclusive, newLines: [] },
+        ]);
+        const movedText = spliceLines(text, splices, eol);
+        if (movedText === null) {
+            return unchanged;
+        }
+
+        // The original line numbers in their new order, so that a diagnostic
+        // still points at its import after the move.
+        const lineOrder = lines.flatMap((_, line) => {
+            const movedHere = moves.filter(({ target }) => target === line).flatMap(({ start, endExclusive }) => Array.from({ length: endExclusive - start }, (_, offset) => start + offset));
+            const isMovedAway = moves.some(({ start, endExclusive }) => line >= start && line < endExclusive);
+            return isMovedAway ? movedHere : [...movedHere, line];
+        });
+        const newLineOf = new Map(lineOrder.map((oldLine, newLine) => [oldLine, newLine]));
+        const movedPositions = new Map(
+            [...diagnosticPositionsByPath].map(([path, positions]) => [path, positions.map((position) => ({ line: newLineOf.get(position.line) ?? position.line, character: position.character }))]),
+        );
+        return { text: movedText, diagnosticPositionsByPath: movedPositions };
+    }
+
+    /**
+     * The edits that move the import `importStatement` names above the import
+     * that `diagnosticPosition` reports on, or an empty array when that import
+     * is not in the file or a move would not fix the error.
+     */
+    computeMoveImportUpEdits(document: vscode.TextDocument, importStatement: string, diagnosticPosition: DiagnosticPosition): vscode.TextEdit[] {
+        const path = this.formatter.extractPathFromImport(importStatement);
+        if (!path) {
+            return [];
+        }
+        const text = document.getText();
+        const moved = this.moveImportsUp(text, new Map([[path, [diagnosticPosition]]]), resolveEol(document, text));
+        const splice = minimalSplice(text, moved.text);
+        return splice ? [vscode.TextEdit.replace(new vscode.Range(positionAt(text, splice.start), positionAt(text, splice.end)), splice.newText)] : [];
+    }
+
+    /**
      * Whether two imports may change places. Only two absolute ones may: a
      * relative path depends on which imports are above it. An import never
      * constrains a copy of itself.
@@ -736,7 +815,8 @@ export class ImportDocumentEditor {
      * block would carry across a pinned one against that rule keeps its line
      * (see groundedPaths), and an additional path is then written directly
      * below the last import that holds it out of the block. An additional path
-     * goes above the import that a diagnostic asking for it was reported on.
+     * goes above the import that a diagnostic asking for it was reported on,
+     * and so does an existing import below it (see moveImportsUp).
      *
      * A line the rebuild does not touch comes back byte for byte, its own
      * line ending included; the rebuilt block takes the text's dominant
@@ -749,7 +829,8 @@ export class ImportDocumentEditor {
      */
     buildOrganizedContent(text: string, additionalPaths: string[], options: RebuildOptions, diagnosticPositionsByPath: DiagnosticPositionsByPath = NO_DIAGNOSTIC_POSITIONS): string | null {
         const eol = detectEol(text) ?? options.fallbackEol ?? "\n";
-        const lines = text.split(LINE_SPLIT);
+        const moved = this.moveImportsUp(text, diagnosticPositionsByPath, eol);
+        const lines = moved.text.split(LINE_SPLIT);
         const classifications = classifyLines(lines);
         const headerEnd = headerLineCount(classifications);
         // A pinned import - one anchored by a comment marker, or one sharing its
@@ -818,7 +899,7 @@ export class ImportDocumentEditor {
         const fixedImports = [...pinned, ...movableImports.filter((imp) => grounded.has(imp.path))];
         const extrasByLine = new Map<number, string[]>();
         for (const path of extraPaths) {
-            const consumer = this.highestDiagnosed(blockImports, path, diagnosticPositionsByPath);
+            const consumer = this.highestDiagnosed(blockImports, path, moved.diagnosticPositionsByPath);
             if (consumer) {
                 blockPaths.splice(blockPaths.indexOf(consumer.path), 0, path);
                 continue;
@@ -831,7 +912,7 @@ export class ImportDocumentEditor {
             }
             // The diagnostic wins over the holders: below its import, the new
             // one would leave the error that asked for it unfixed.
-            const fixedConsumer = this.highestDiagnosed(fixedImports, path, diagnosticPositionsByPath);
+            const fixedConsumer = this.highestDiagnosed(fixedImports, path, moved.diagnosticPositionsByPath);
             const line = fixedConsumer ? attachedCommentStart(fixedConsumer.startLine, classifications, headerEnd) : lineBelowHolders;
             extrasByLine.set(line, [...(extrasByLine.get(line) ?? []), path]);
         }
@@ -935,7 +1016,7 @@ export class ImportDocumentEditor {
             splices.push({ start: line, endExclusive: line, newLines: this.formatter.groupAndFormatImports(extraPathsAtLine, options.preferDotSyntax, options.sortAlphabetically, "none") });
         }
 
-        return spliceLines(text, splices, eol);
+        return spliceLines(moved.text, splices, eol);
     }
 
     /**

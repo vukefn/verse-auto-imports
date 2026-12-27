@@ -121,7 +121,11 @@ export class ImportCodeActionProvider implements vscode.CodeActionProvider {
     }
 
     private createQuickFixAction(suggestion: ImportSuggestion, diagnostic: vscode.Diagnostic, document: vscode.TextDocument, isPreferred: boolean, showDescriptions: boolean): vscode.CodeAction {
-        let title = `Add import: ${suggestion.importStatement}`;
+        const position = { line: diagnostic.range.start.line, character: diagnostic.range.start.character };
+        const moveEdits = this.importHandler.computeMoveImportUpEdits(document, suggestion.importStatement, position);
+        const isMove = moveEdits.length > 0;
+
+        let title = `${isMove ? "Move import up" : "Add import"}: ${suggestion.importStatement}`;
         if (showDescriptions && suggestion.description) {
             title += ` (${suggestion.description})`;
         }
@@ -137,6 +141,12 @@ export class ImportCodeActionProvider implements vscode.CodeActionProvider {
         action.kind = vscode.CodeActionKind.QuickFix.append("verse.import");
         action.diagnostics = [diagnostic];
 
+        if (isMove) {
+            action.edit = new vscode.WorkspaceEdit();
+            action.edit.set(document.uri, moveEdits);
+            return action;
+        }
+
         // The diagnostic's start position travels with the statement: placement
         // reads it to tell a pinned import that failed to resolve, and so needs
         // this import above it, from one that merely has the form of a
@@ -145,7 +155,7 @@ export class ImportCodeActionProvider implements vscode.CodeActionProvider {
         action.command = {
             title: "Add Import",
             command: "verseAutoImports.addSingleImport",
-            arguments: [document, suggestion.importStatement, { line: diagnostic.range.start.line, character: diagnostic.range.start.character }],
+            arguments: [document, suggestion.importStatement, position],
         };
 
         return action;

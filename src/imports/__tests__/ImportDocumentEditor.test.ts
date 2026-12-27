@@ -698,6 +698,68 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
         expect(editor.buildOrganizedContent(input, [], curlySorted)).toBeNull();
     });
 
+    describe("moving an import above the import that needs it", () => {
+        const organize = (input: string, asked: Record<string, number>, options = curlyNoSort): string | null =>
+            editor.buildOrganizedContent(input, Object.keys(asked), options, new Map(Object.entries(asked).map(([path, line]) => [path, [{ line, character: 8 }]])));
+
+        it("moves the import directly above the one with the error", () => {
+            expect(organize("using { Random }\nusing { /Verse.org }\n\ncode()\n", { "/Verse.org": 0 })).toBe("using { /Verse.org }\nusing { Random }\n\ncode()\n");
+        });
+
+        it.each([curlyNoSort, curlySorted])("keeps the place of every other import (%o)", (options) => {
+            const input = "using { /B }\nusing { first }\nusing { Random }\nusing { /A }\nusing { last }\nusing { /Verse.org }\n\ncode()\n";
+            expect(organize(input, { "/Verse.org": 2 }, options)).toBe("using { /B }\nusing { first }\nusing { /Verse.org }\nusing { Random }\nusing { /A }\nusing { last }\n\ncode()\n");
+        });
+
+        it("moves nothing in a file with no error", () => {
+            const input = "using { Random }\nusing { /Verse.org }\n\ncode()\n";
+            expect(editor.buildOrganizedContent(input, [], curlyNoSort)).toBe(input);
+        });
+
+        it("adds a path that the file does not import", () => {
+            expect(organize("using { Random }\nusing { /A }\n\ncode()\n", { "/Verse.org": 0 })).toBe("using { /Verse.org }\nusing { Random }\nusing { /A }\n\ncode()\n");
+        });
+
+        it("moves nothing when the path is already imported above the error", () => {
+            const input = "using { /Verse.org }\nusing { Random }\nusing { /A }\n\ncode()\n";
+            expect(organize(input, { "/Verse.org": 1 })).toBe(input);
+        });
+
+        it("moves nothing for an error below the imports", () => {
+            const input = "using { Random }\nusing { /Verse.org }\n\ncode()\n";
+            expect(organize(input, { "/Verse.org": 3 })).toBe(input);
+        });
+
+        it("moves two imports that the same line needs", () => {
+            expect(organize("using { Random }\nusing { /B }\nusing { /A }\n\ncode()\n", { "/A": 0, "/B": 0 })).toMatch(/^(using \{ \/[AB] \}\n){2}using \{ Random \}\n\ncode\(\)\n$/);
+        });
+
+        it("moves the comment that is attached to the import", () => {
+            expect(organize("using { /A }\nusing { Random }\n# the root module\nusing { /Verse.org }\n\ncode()\n", { "/Verse.org": 1 })).toBe(
+                "using { /A }\n# the root module\nusing { /Verse.org }\nusing { Random }\n\ncode()\n",
+            );
+        });
+
+        it("moves an import on a last line with no line break", () => {
+            expect(organize("using { Random }\r\nusing { /Verse.org }", { "/Verse.org": 0 })).toMatch(/^using \{ \/Verse\.org \}\r\nusing \{ Random \}(\r\n)?$/);
+        });
+
+        it("moves an import above one that is pinned to its line", () => {
+            const input = "using { Random } <#> why this is here\n    it rolls\nusing { /Verse.org }\n\ncode()\n";
+            expect(organize(input, { "/Verse.org": 0 })).toMatch(/^using \{ \/Verse\.org \}\n+using \{ Random \} <#> why this is here\n    it rolls\n/);
+        });
+
+        it("keeps an import that is pinned to its line", () => {
+            const input = "using { Random }\nusing { /Verse.org } <#> why this is here\n    it is the root\ncode()\n";
+            expect(organize(input, { "/Verse.org": 0 })).toContain("using { /Verse.org } <#> why this is here\n    it is the root\n");
+        });
+
+        it("writes no import into the body of a module", () => {
+            const input = "m := module:\n    using { Random }\n    code()\nusing { /Verse.org }\n";
+            expect(organize(input, { "/Verse.org": 1 })).toBe(editor.buildOrganizedContent(input, ["/Verse.org"], curlyNoSort));
+        });
+    });
+
     // The block is rebuilt above every pinned line, so hoisting an import across
     // one changes their order. Both pin reasons reach it, so both are covered.
     describe("hoisting past an import pinned to its line", () => {

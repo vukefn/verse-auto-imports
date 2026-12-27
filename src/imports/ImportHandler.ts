@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { DiagnosticPositionsByPath, DiagnosticPositionsByStatement, ImportSuggestion, MissingImports, QualifiedNameSuggestion } from "../types";
+import { DiagnosticPosition, DiagnosticPositionsByPath, DiagnosticPositionsByStatement, ImportSuggestion, MissingImports, QualifiedNameSuggestion } from "../types";
 import { AssetsDigestParser } from "../services";
 import { ImportFormatter } from "./ImportFormatter";
 import { ImportSuggestionExtractor } from "./ImportSuggestionExtractor";
@@ -60,6 +60,15 @@ export class ImportHandler {
      */
     async organizeImports(document: vscode.TextDocument, additionalPaths: string[], diagnosticPositionsByPath?: DiagnosticPositionsByPath): Promise<boolean> {
         return this.documentEditor.organizeImports(document, additionalPaths, diagnosticPositionsByPath);
+    }
+
+    /**
+     * The edits that move an import of the file above the import that the
+     * diagnostic reports on, without applying them. Empty when the file does
+     * not import the path, or when a move would not fix the error.
+     */
+    computeMoveImportUpEdits(document: vscode.TextDocument, importStatement: string, diagnosticPosition: DiagnosticPosition): vscode.TextEdit[] {
+        return this.documentEditor.computeMoveImportUpEdits(document, importStatement, diagnosticPosition);
     }
 
     extractImportsFromDiagnostics(diagnostics: vscode.Diagnostic[]): MissingImports {

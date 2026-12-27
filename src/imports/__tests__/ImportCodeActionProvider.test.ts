@@ -11,7 +11,11 @@ import { ImportSuggestion } from "../../types";
  *   identifier - the stubbed handler, not the message, supplies the suggestions.
  */
 const provideFor = async (suggestions: ImportSuggestion[], message = "Unknown identifier `button_device`"): Promise<vscode.CodeAction[]> => {
-    const importHandler = { extractImportSuggestions: jest.fn().mockResolvedValue(suggestions), extractQualifiedNameSuggestions: () => [] } as unknown as ImportHandler;
+    const importHandler = {
+        extractImportSuggestions: jest.fn().mockResolvedValue(suggestions),
+        extractQualifiedNameSuggestions: () => [],
+        computeMoveImportUpEdits: () => [],
+    } as unknown as ImportHandler;
     const provider = new ImportCodeActionProvider({ appendLine: jest.fn() } as unknown as vscode.OutputChannel, importHandler);
 
     const actions = await provider.provideCodeActions(
@@ -74,7 +78,7 @@ describe("ImportCodeActionProvider quick fix titles", () => {
             const provider = new ImportCodeActionProvider({ appendLine: jest.fn() } as unknown as vscode.OutputChannel, importHandler);
 
             const actions = await provider.provideCodeActions(
-                { uri: { toString: () => `${folder}device.verse` } } as unknown as vscode.TextDocument,
+                { uri: { toString: () => `${folder}device.verse` }, getText: () => "" } as unknown as vscode.TextDocument,
                 {} as unknown as vscode.Range,
                 {
                     diagnostics: [{ message: "Unknown identifier `player`. Did you forget to specify using { /Verse.org/Simulation }", range: { start: { line: 7, character: 3 } } }],
@@ -266,5 +270,37 @@ describe("ImportCodeActionProvider for a type that several imported modules decl
         ).map(({ title }) => title);
 
         expect(titles).toEqual(["Add import: using { /Verse.org/Simulation }"]);
+    });
+});
+
+describe("ImportCodeActionProvider for an import that needs an import below it (#545)", () => {
+    const actionsFor = async (text: string): Promise<vscode.CodeAction[]> => {
+        const outputChannel = { appendLine: jest.fn() } as unknown as vscode.OutputChannel;
+        const range = new vscode.Range(new vscode.Position(0, 8), new vscode.Position(0, 14));
+        const message = "Unknown identifier `Random`. Did you forget to specify using { /Verse.org }";
+        const actions = await new ImportCodeActionProvider(outputChannel, new ImportHandler(outputChannel)).provideCodeActions(
+            { uri: vscode.Uri.file("/Project/Content/device.verse"), eol: vscode.EndOfLine.LF, getText: () => text } as unknown as vscode.TextDocument,
+            range,
+            { diagnostics: [{ message, range }] } as unknown as vscode.CodeActionContext,
+            {} as unknown as vscode.CancellationToken,
+        );
+        return actions ?? [];
+    };
+
+    it("moves the import that the file already has", async () => {
+        const [action, ...others] = await actionsFor("using { Random }\nusing { /Verse.org }\n\ncode()\n");
+
+        expect(others).toEqual([]);
+        expect(action.title).toBe("Move import up: using { /Verse.org }");
+        expect(action.command).toBeUndefined();
+        expect((action.edit as unknown as { operations: unknown[] }).operations).toHaveLength(1);
+    });
+
+    it("adds the import when the file does not have it", async () => {
+        const [action] = await actionsFor("using { Random }\n\ncode()\n");
+
+        expect(action.title).toBe("Add import: using { /Verse.org }");
+        expect(action.edit).toBeUndefined();
+        expect(action.command?.command).toBe("verseAutoImports.addSingleImport");
     });
 });
