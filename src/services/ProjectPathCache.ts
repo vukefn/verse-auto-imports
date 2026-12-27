@@ -28,6 +28,8 @@ export class ProjectPathCache {
      * result instead of reverting the cache to it and persisting the regression.
      */
     private generation: number = 0;
+    /** Set at watcher teardown, so a waiting lookup does not scan again after it. */
+    private disposed: boolean = false;
 
     private static readonly CACHE_KEY = "projectPathTree";
     /** Storage key of the pre-2 metadata payload; cleared on save. */
@@ -158,7 +160,7 @@ export class ProjectPathCache {
             // A clear during the scan discards its result, and nothing else
             // would scan again for the lookup that waits here.
             let superseded = true;
-            while (!this.data && superseded) {
+            while (!this.data && superseded && !this.disposed) {
                 const scan = this.rebuildCache();
                 const generation = this.generation;
                 await scan;
@@ -245,6 +247,12 @@ export class ProjectPathCache {
      * one a rebuild has already repopulated.
      */
     async invalidateFiles(filePaths: string[]): Promise<void> {
+        // A running scan may have read these files before they changed, and its
+        // result replaces the cache, so the update must come after it.
+        if (this.rebuildInFlight) {
+            await this.rebuildInFlight;
+        }
+
         const data = this.data;
         if (!data) {
             return;
@@ -342,7 +350,12 @@ export class ProjectPathCache {
 
         // Clear any pending debounced update on teardown so it cannot run
         // against a disposed extension context after deactivation.
-        disposables.push({ dispose: () => this.clear() });
+        disposables.push({
+            dispose: () => {
+                this.disposed = true;
+                this.clear();
+            },
+        });
 
         logger.debug("ProjectPathCache", "File watchers set up");
 
@@ -558,7 +571,14 @@ export class ProjectPathCache {
         }
 
         const relativePath = vscode.workspace.asRelativePath(uri, false);
+        this.removeFile(relativePath);
 
+        // A running scan may have read the file before it was deleted, and its
+        // result replaces the cache.
+        this.rebuildInFlight?.then(() => this.removeFile(relativePath));
+    }
+
+    private removeFile(relativePath: string): void {
         if (!this.data) {
             return;
         }

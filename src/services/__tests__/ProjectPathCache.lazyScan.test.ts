@@ -97,6 +97,20 @@ describe("ProjectPathCache scan timing", () => {
         return () => release();
     };
 
+    /** Parks the next openTextDocument, with the file already read, until `finish` is called. */
+    const parkScan = (): { started: Promise<void>; finish: () => void } => {
+        let finish: () => void = () => {};
+        const started = new Promise<void>((scanStarted) => {
+            openTextDocument.mockImplementationOnce(() => {
+                scanStarted();
+                return new Promise((resolve) => {
+                    finish = () => resolve({ getText: () => "Inventory<public> := module{}\n" });
+                });
+            });
+        });
+        return { started, finish: () => finish() };
+    };
+
     beforeEach(() => {
         jest.clearAllMocks();
         setWorkspaceFolders([{ uri: { fsPath: WORKSPACE_ROOT }, name: "Project", index: 0 }]);
@@ -199,6 +213,58 @@ describe("ProjectPathCache scan timing", () => {
 
         expect(await lookup).toEqual([SCANNED]);
         expect(findFiles).toHaveBeenCalledTimes(2);
+    });
+
+    it("applies a file change that came in during the scan", async () => {
+        const scan = parkScan();
+        const lookup = cache.lookupModuleLocations("Inventory");
+        await scan.started;
+
+        openTextDocument.mockResolvedValue({ getText: () => "Shop<public> := module{}\n" });
+        const update = cache.invalidateFiles([SCANNED.sourceFile]);
+        scan.finish();
+        await lookup;
+        await update;
+
+        expect(await cache.lookupModuleLocations("Inventory")).toEqual([]);
+        expect(await cache.lookupModuleLocations("Shop")).toEqual([SCANNED]);
+    });
+
+    it("applies a file delete that came in during the scan", async () => {
+        const createWatcher = jest.spyOn(vscode.workspace, "createFileSystemWatcher");
+        let fireDelete: (uri: vscode.Uri) => void = () => {};
+        createWatcher.mockReturnValueOnce({
+            onDidChange: jest.fn(),
+            onDidCreate: jest.fn(),
+            onDidDelete: (listener: (uri: vscode.Uri) => void) => {
+                fireDelete = listener;
+            },
+            dispose: jest.fn(),
+        } as unknown as vscode.FileSystemWatcher);
+        cache.setupFileWatchers();
+        const scan = parkScan();
+        const lookup = cache.lookupModuleLocations("Inventory");
+        await scan.started;
+
+        fireDelete(vscode.Uri.file(`${WORKSPACE_ROOT}/${SCANNED.sourceFile}`));
+        scan.finish();
+        await lookup;
+
+        expect(await cache.lookupModuleLocations("Inventory")).toEqual([]);
+        expect(storage.get<SerializedProjectPathCache>(CACHE_KEY)?.nodes).toEqual([]);
+    });
+
+    it("does not scan again when the teardown overtakes the scan", async () => {
+        const watchers = cache.setupFileWatchers();
+        const scan = parkScan();
+        const lookup = cache.lookupModuleLocations("Inventory");
+        await scan.started;
+
+        watchers.dispose();
+        scan.finish();
+
+        expect(await lookup).toEqual([]);
+        expect(findFiles).toHaveBeenCalledTimes(1);
     });
 
     it("drops a stored cache that belongs to another project", async () => {
