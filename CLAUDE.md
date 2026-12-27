@@ -6,15 +6,18 @@ VS Code extension that auto-manages `using` imports in `.verse` files for UEFN, 
 
 - `npm run compile` — build (tsc, no bundler)
 - `npm test` — jest suite; `npx jest path/to.test.ts` for one file
+- `npm run test:compile` — runs auto-import and Optimize Imports on small Verse projects and compiles each result with the language server of the installed Epic Verse extension, or the one that `VERSE_LSP_PATH` names. Local only: CI has no server.
+- `npm run test:integration` — the extension from source in a real VS Code; `npm run test:integration:vsix` does the same with the packaged .vsix
 - `npm run parse-digest` — regenerate the precompiled digest data
 - `vsce package` — build the .vsix
 
-No lint script. No automated end-to-end tests; smoke-test manually with F5 (Extension Development Host).
+No lint script. For what no test covers, smoke-test manually with F5 (Extension Development Host).
 
 ## Architecture gotchas
 
 Read the code for structure. These are the things reading one file won't tell you:
 
+- Run `npm run test:compile` before you change import code (`src/imports/`, `src/diagnostics/`) and again after: unit tests check the text of an edit, and only this command shows that the result compiles. A case marked with an issue number in `src/test-compile/importEdits.compile.ts` is known to fail; when your change makes it pass, the command fails until you remove the mark.
 - Go through the `ImportHandler` facade, never its internals (`ImportSuggestionExtractor`, `ImportFormatter`, `ImportDocumentEditor`).
 - In `ImportSuggestionExtractor`, pattern-match order is load-bearing: multi-option before single-option before digest lookup. A new pattern must not shadow an existing one.
 - `using` has two meanings: module imports (path starts with `/` or contains `.`) vs local-scope using (bare identifiers). `ImportFormatter.isModuleImport()` decides by content, and the indented `using:` style needs the next line to classify. Getting this wrong has caused real bugs.

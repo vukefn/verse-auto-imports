@@ -8,7 +8,10 @@
         // Restrict ambient type packages: @types/jest and @types/mocha (used
         // by the integration harness) both declare describe/it globals and
         // conflict when auto-included together.
-        "types": ["node", "jest"]
+        "types": ["node", "jest"],
+        // Types only: this package names its Node entry in "exports", which the
+        // module resolution that goes with "commonjs" does not read.
+        "paths": { "vscode-jsonrpc/node": ["./node_modules/vscode-jsonrpc/lib/node/main"] }
     },
     "include": ["src/**/*"],
     // src/test-integration compiles via tsconfig.integration.json (mocha,

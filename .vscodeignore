@@ -28,6 +28,7 @@ test-fixtures/**
 **/*.spec.js
 vitest.config.*
 jest.config.js
+out/test-compile/**
 out-integration/**
 .vscode-test/**
 
