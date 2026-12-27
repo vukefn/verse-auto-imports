@@ -48,8 +48,8 @@ experience.
        editor (**Asset names**, **Optimize Imports**, **Path conversion
        CodeLens**), not a headline restating the sentence after it.
 
-CHANGELOG.md is what the Marketplace renders on the extension page, and the
-release workflow copies each section into the GitHub Release body, so an entry
+CHANGELOG.md is what the Marketplace renders on the extension page, and
+release-draft.yml copies each section into the GitHub Release body, so an entry
 is read as a shopfront rather than as an engineering record.
 
 Before, 149 words:
@@ -76,9 +76,9 @@ it cannot parse as <key>.<category>.md. A file with no .md extension is skipped
 instead. That is why this README has no extension - named README.md it would be
 read as a fragment and stop the release. Do not give it one.
 
-Assembly happens in the release workflow, which writes issue links as
+The assembly steps are in docs/releasing.md. They write issue links as
 https://github.com/VukeFN/... to match the definitions already at the bottom of
-CHANGELOG.md. If you assemble by hand with a tool that derives the URL from a
-config value, pass the owner name with that same capitalisation. GitHub treats
+CHANGELOG.md. If you assemble with a tool that derives the URL from a config
+value, pass the owner name with that same capitalisation. GitHub treats
 the owner as case-insensitive, so only the uniformity of that block is at stake.
 
