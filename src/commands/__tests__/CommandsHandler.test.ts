@@ -48,6 +48,7 @@ afterEach(() => {
 /** Every command registerAll registers, with the method it binds, in the order its groups are spread. */
 const REGISTERED_COMMANDS: Array<[string, string]> = [
     ["verseAutoImports.addSingleImport", "addSingleImport"],
+    ["verseAutoImports.moveImportUp", "moveImportUp"],
     ["verseAutoImports.optimizeImports", "optimizeImports"],
     ["verseAutoImports.organizeImportsInDocument", "organizeImportsInDocument"],
     ["verseAutoImports.showStatusMenu", "showStatusMenu"],
@@ -123,6 +124,28 @@ describe("CommandsHandler.addSingleImport", () => {
 
         expect(vscode.window.setStatusBarMessage).toHaveBeenCalledTimes(1);
         expect((vscode.window.setStatusBarMessage as jest.Mock).mock.calls[0][0]).toBe(`Added import: ${IMPORT_STATEMENT}`);
+        expect(vscode.window.showWarningMessage).not.toHaveBeenCalled();
+    });
+});
+
+describe("CommandsHandler.moveImportUp", () => {
+    const position = { line: 0, character: 8 };
+
+    it("warns and reports no success when nothing moved", async () => {
+        const handler = makeHandler({ moveImportUp: jest.fn().mockResolvedValue(false) });
+
+        await handler.moveImportUp(makeDocument(), IMPORT_STATEMENT, position);
+
+        expect((vscode.window.showWarningMessage as jest.Mock).mock.calls[0][0]).toMatch(/Could not move import/);
+        expect(vscode.window.setStatusBarMessage).not.toHaveBeenCalled();
+    });
+
+    it("reports success when the import moved", async () => {
+        const handler = makeHandler({ moveImportUp: jest.fn().mockResolvedValue(true) });
+
+        await handler.moveImportUp(makeDocument(), IMPORT_STATEMENT, position);
+
+        expect((vscode.window.setStatusBarMessage as jest.Mock).mock.calls[0][0]).toBe(`Moved import up: ${IMPORT_STATEMENT}`);
         expect(vscode.window.showWarningMessage).not.toHaveBeenCalled();
     });
 });

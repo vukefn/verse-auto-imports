@@ -70,6 +70,11 @@
         "category": "Verse Auto Imports"
       },
       {
+        "command": "verseAutoImports.moveImportUp",
+        "title": "Move Import Up",
+        "category": "Verse Auto Imports"
+      },
+      {
         "command": "verseAutoImports.toggleAutoImport",
         "title": "Toggle Auto Import",
         "category": "Verse Auto Imports"
@@ -166,6 +171,10 @@
           "when": "false"
         },
         {
+          "command": "verseAutoImports.moveImportUp",
+          "when": "false"
+        },
+        {
           "command": "verseAutoImports.convertToFullPath",
           "when": "false"
         },
@@ -246,7 +255,7 @@
           "scope": "resource",
           "type": "boolean",
           "default": true,
-          "description": "When true, Optimize Imports sorts neighboring absolute imports alphabetically. Relative imports keep their place, and no import moves past one, because Verse resolves them through the imports above. When false, preserves the original order.",
+          "description": "When true, Optimize Imports sorts neighboring absolute imports alphabetically. Relative imports keep their place, and sorting moves no import past one, because Verse resolves them through the imports above. When false, preserves the original order.",
           "order": 12
         },
         "verseAutoImports.behavior.importGrouping": {

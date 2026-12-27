@@ -86,6 +86,7 @@ export class CommandsHandler {
     private importCommands(): CommandEntry[] {
         return [
             ["verseAutoImports.addSingleImport", this.addSingleImport.bind(this)],
+            ["verseAutoImports.moveImportUp", this.moveImportUp.bind(this)],
             ["verseAutoImports.optimizeImports", this.optimizeImports.bind(this)],
             ["verseAutoImports.organizeImportsInDocument", this.organizeImportsInDocument.bind(this)],
         ];
@@ -138,6 +139,22 @@ export class CommandsHandler {
         }
 
         vscode.window.setStatusBarMessage(`Added import: ${importStatement}`, CommandsHandler.STATUS_MESSAGE_DURATION_MS);
+    }
+
+    /**
+     * Moves an import of a document directly above the import that needs it.
+     *
+     * @param diagnosticPosition The start position of the diagnostic on the
+     *   import that needs it.
+     */
+    async moveImportUp(document: vscode.TextDocument, importStatement: string, diagnosticPosition: DiagnosticPosition): Promise<void> {
+        if (!(await this.deps.importHandler.moveImportUp(document, importStatement, diagnosticPosition))) {
+            logger.warn("CommandsHandler", `Failed to move import: ${importStatement}`);
+            vscode.window.showWarningMessage(`Could not move import: ${importStatement}. The document may have changed or be read-only.`);
+            return;
+        }
+
+        vscode.window.setStatusBarMessage(`Moved import up: ${importStatement}`, CommandsHandler.STATUS_MESSAGE_DURATION_MS);
     }
 
     /**

@@ -121,7 +121,10 @@ export class ImportCodeActionProvider implements vscode.CodeActionProvider {
     }
 
     private createQuickFixAction(suggestion: ImportSuggestion, diagnostic: vscode.Diagnostic, document: vscode.TextDocument, isPreferred: boolean, showDescriptions: boolean): vscode.CodeAction {
-        let title = `Add import: ${suggestion.importStatement}`;
+        const position = { line: diagnostic.range.start.line, character: diagnostic.range.start.character };
+        const isMove = this.importHandler.canMoveImportUp(document, suggestion.importStatement, position);
+
+        let title = `${isMove ? "Move import up" : "Add import"}: ${suggestion.importStatement}`;
         if (showDescriptions && suggestion.description) {
             title += ` (${suggestion.description})`;
         }
@@ -142,10 +145,14 @@ export class ImportCodeActionProvider implements vscode.CodeActionProvider {
         // this import above it, from one that merely has the form of a
         // consumer. A plain object rather than the vscode.Position, so nothing
         // downstream depends on a vscode class crossing the command boundary.
+        //
+        // A command rather than action.edit: VS Code applies an action's edit
+        // without a version check, and an auto-import can change the document
+        // while the menu is open.
         action.command = {
-            title: "Add Import",
-            command: "verseAutoImports.addSingleImport",
-            arguments: [document, suggestion.importStatement, { line: diagnostic.range.start.line, character: diagnostic.range.start.character }],
+            title: isMove ? "Move Import Up" : "Add Import",
+            command: isMove ? "verseAutoImports.moveImportUp" : "verseAutoImports.addSingleImport",
+            arguments: [document, suggestion.importStatement, position],
         };
 
         return action;

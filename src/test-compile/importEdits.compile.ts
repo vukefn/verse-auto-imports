@@ -98,6 +98,11 @@ const CASES: ImportEditCase[] = [
         main: lines("using { /Fortnite.com/Devices }", "using { Random }", ...DEVICE),
     },
     {
+        name: "error on a using line, which needs an import below it",
+        main: lines("using { Random }", "using { /Verse.org }", "", "round := class:", "    Roll():float = GetRandomFloat(0.0, 1.0)"),
+        edits: ["Optimize Imports"],
+    },
+    {
         name: "type that two imported modules declare",
         main: lines("using { /Verse.org/SpatialMath }", "using { /UnrealEngine.com/Temporary/SpatialMath }", "", "marker := class:", "    Position:vector3 = vector3{}"),
         edits: ["Replace with"],

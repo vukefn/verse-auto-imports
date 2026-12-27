@@ -698,6 +698,79 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
         expect(editor.buildOrganizedContent(input, [], curlySorted)).toBeNull();
     });
 
+    describe("moving an import above the import that needs it", () => {
+        const organize = (input: string, asked: Record<string, number>, options = curlyNoSort): string | null =>
+            editor.buildOrganizedContent(input, Object.keys(asked), options, new Map(Object.entries(asked).map(([path, line]) => [path, [{ line, character: 8 }]])));
+
+        it("moves the import directly above the one with the error", () => {
+            expect(organize("using { Random }\nusing { /Verse.org }\n\ncode()\n", { "/Verse.org": 0 })).toBe("using { /Verse.org }\nusing { Random }\n\ncode()\n");
+        });
+
+        it.each([curlyNoSort, curlySorted])("keeps the place of every other import (%o)", (options) => {
+            const input = "using { /B }\nusing { first }\nusing { Random }\nusing { /A }\nusing { last }\nusing { /Verse.org }\n\ncode()\n";
+            expect(organize(input, { "/Verse.org": 2 }, options)).toBe("using { /B }\nusing { first }\nusing { /Verse.org }\nusing { Random }\nusing { /A }\nusing { last }\n\ncode()\n");
+        });
+
+        it("moves nothing in a file with no error", () => {
+            const input = "using { Random }\nusing { /Verse.org }\n\ncode()\n";
+            expect(editor.buildOrganizedContent(input, [], curlyNoSort)).toBe(input);
+        });
+
+        it("adds a path that the file does not import", () => {
+            expect(organize("using { Random }\nusing { /A }\n\ncode()\n", { "/Verse.org": 0 })).toBe("using { /Verse.org }\nusing { Random }\nusing { /A }\n\ncode()\n");
+        });
+
+        it("moves nothing when the path is already imported above the error", () => {
+            const input = "using { /Verse.org }\nusing { Random }\nusing { /A }\n\ncode()\n";
+            expect(organize(input, { "/Verse.org": 1 })).toBe(input);
+        });
+
+        it("moves nothing for an error below the imports", () => {
+            const input = "using { Random }\nusing { /Verse.org }\n\ncode()\n";
+            expect(organize(input, { "/Verse.org": 3 })).toBe(input);
+        });
+
+        it("moves two imports that the same line needs", () => {
+            expect(organize("using { Random }\nusing { /B }\nusing { /A }\n\ncode()\n", { "/A": 0, "/B": 0 })).toMatch(/^(using \{ \/[AB] \}\n){2}using \{ Random \}\n\ncode\(\)\n$/);
+        });
+
+        it("moves the comment that is attached to the import", () => {
+            expect(organize("using { /A }\nusing { Random }\n# the root module\nusing { /Verse.org }\n\ncode()\n", { "/Verse.org": 1 })).toBe(
+                "using { /A }\n# the root module\nusing { /Verse.org }\nusing { Random }\n\ncode()\n",
+            );
+        });
+
+        it("keeps each comment on its import when two moved imports are sorted", () => {
+            expect(organize("using { Random }\n# for B\nusing { /B }\n# for A\nusing { /A }\n\ncode()\n", { "/A": 0, "/B": 0 }, curlySorted)).toBe(
+                "# for A\nusing { /A }\n# for B\nusing { /B }\nusing { Random }\n\ncode()\n",
+            );
+        });
+
+        it("moves no relative import, which can need an import that it would pass", () => {
+            const input = "using { Random }\nusing { /Proj }\nusing { Foo }\n\ncode()\n";
+            expect(organize(input, { Foo: 0 })).toBe(input);
+        });
+
+        it("moves an import on a last line with no line break", () => {
+            expect(organize("using { Random }\r\nusing { /Verse.org }", { "/Verse.org": 0 })).toMatch(/^using \{ \/Verse\.org \}\r\nusing \{ Random \}(\r\n)?$/);
+        });
+
+        it("moves an import above one that is pinned to its line", () => {
+            const input = "using { Random } <#> why this is here\n    it rolls\nusing { /Verse.org }\n\ncode()\n";
+            expect(organize(input, { "/Verse.org": 0 })).toMatch(/^using \{ \/Verse\.org \}\n+using \{ Random \} <#> why this is here\n    it rolls\n/);
+        });
+
+        it("keeps an import that is pinned to its line", () => {
+            const input = "using { Random }\nusing { /Verse.org } <#> why this is here\n    it is the root\ncode()\n";
+            expect(organize(input, { "/Verse.org": 0 })).toContain("using { /Verse.org } <#> why this is here\n    it is the root\n");
+        });
+
+        it("writes no import into the body of a module", () => {
+            const input = "m := module:\n    using { Random }\n    code()\nusing { /Verse.org }\n";
+            expect(organize(input, { "/Verse.org": 1 })).toBe(editor.buildOrganizedContent(input, ["/Verse.org"], curlyNoSort));
+        });
+    });
+
     // The block is rebuilt above every pinned line, so hoisting an import across
     // one changes their order. Both pin reasons reach it, so both are covered.
     describe("hoisting past an import pinned to its line", () => {
@@ -3071,6 +3144,53 @@ describe("ImportDocumentEditor.computeEmptyLinesAfterImportsEdits", () => {
         editor.computeEmptyLinesAfterImportsEdits(fakeDocument(["using { /Top }", "code()"].join("\n")));
 
         expect(vscode.workspace.applyEdit).not.toHaveBeenCalled();
+    });
+});
+
+describe("ImportDocumentEditor.moveImportUp", () => {
+    const applyEditMock = () => vscode.workspace.applyEdit as unknown as jest.Mock;
+    const statement = "using { /Verse.org }";
+    const position = { line: 0, character: 8 };
+    let editor: ImportDocumentEditor;
+
+    beforeEach(() => {
+        editor = new ImportDocumentEditor(vscode.window.createOutputChannel("test"), new ImportFormatter());
+        applyEditMock().mockReset();
+        applyEditMock().mockResolvedValue(true);
+    });
+
+    it("moves the import above the one that needs it", async () => {
+        const input = "using { Random }\nusing { /Verse.org }\n\ncode()\n";
+
+        expect(editor.canMoveImportUp(fakeDocument(input), statement, position)).toBe(true);
+        expect(await editor.moveImportUp(fakeDocument(input), statement, position)).toBe(true);
+        expect(appliedText(input)).toBe("using { /Verse.org }\nusing { Random }\n\ncode()\n");
+    });
+
+    it("changes nothing when the document no longer has a move to make", async () => {
+        const input = "using { /Verse.org }\nusing { Random }\n\ncode()\n";
+
+        expect(editor.canMoveImportUp(fakeDocument(input), statement, position)).toBe(false);
+        expect(await editor.moveImportUp(fakeDocument(input), statement, position)).toBe(false);
+        expect(applyEditMock()).not.toHaveBeenCalled();
+    });
+
+    it("computes the move from the text that a write ahead of it left", async () => {
+        let text = "using { Random }\nusing { /Verse.org }\n\ncode()\n";
+        const document = { ...fakeDocument(text), getText: () => text } as unknown as vscode.TextDocument;
+        const inserted = "using { Random }\nusing { /Fortnite.com/Devices }\nusing { /Verse.org }\n\ncode()\n";
+        applyEditMock().mockImplementationOnce(async () => {
+            text = inserted;
+            return true;
+        });
+
+        const first = editor.addImportsToDocument(document, ["using { /Fortnite.com/Devices }"]);
+        const second = editor.moveImportUp(document, statement, position);
+
+        expect(await first).toBe(true);
+        expect(await second).toBe(true);
+        const last = applyEditMock().mock.calls.length - 1;
+        expect(appliedText(inserted, last)).toBe("using { /Verse.org }\nusing { Random }\nusing { /Fortnite.com/Devices }\n\ncode()\n");
     });
 });
 
