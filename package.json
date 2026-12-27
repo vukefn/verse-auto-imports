@@ -386,7 +386,8 @@
     }
   },
   "scripts": {
-    "vscode:prepublish": "npm run parse-digest && npm run compile",
+    "vscode:prepublish": "npm run parse-digest && npm run build",
+    "build": "node -e \"fs.rmSync('out', { recursive: true, force: true })\" && tsc -p tsconfig.build.json",
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
     "parse-digest": "ts-node src/scripts/parseDigestFiles.ts",
@@ -403,6 +404,7 @@
     "@types/node": "^26.6.12",
     "@types/vscode": "1.85.0",
     "@vscode/test-electron": "^3.1.0",
+    "@vscode/vsce": "^4.1.1",
     "jest": "^30.5.2",
     "mocha": "^11.8.0",
     "prettier": "^3.10.3",

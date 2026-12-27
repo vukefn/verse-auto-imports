@@ -17,7 +17,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v6
         with:
-          node-version: "20"
+          node-version: "22"
           cache: "npm"
 
       - name: Install dependencies
@@ -42,7 +42,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v6
         with:
-          node-version: "20"
+          node-version: "22"
           cache: "npm"
 
       - name: Install dependencies
@@ -56,11 +56,15 @@ jobs:
           restore-keys: |
             vscode-test-${{ runner.os }}-
 
-      - name: Run integration tests
+      # Both runs are steps of this job because it is the required check.
+      - name: Run integration tests on the oldest supported VS Code
+        run: npm run test:integration -- minimum
+
+      - name: Run integration tests on the newest VS Code
         run: npm run test:integration
 
       - name: Package VSIX
-        run: npx --yes @vscode/vsce package --out itest.vsix
+        run: npx vsce package --out itest.vsix
 
       - name: Run packaged VSIX activation test
         run: npm run test:integration:vsix -- itest.vsix

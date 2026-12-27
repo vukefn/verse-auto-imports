@@ -11,6 +11,10 @@ import { runTests } from "@vscode/test-electron";
  * The manifest's own `languages` contribution is what gives `.verse` the
  * `verse` language id here, so the activation suite fails if that
  * contribution is ever dropped.
+ *
+ * The optional first CLI argument picks the VS Code version: `minimum` for the
+ * oldest one that `engines.vscode` permits, or a version number. Without it the
+ * suite runs on the newest stable version.
  */
 async function main(): Promise<void> {
     // When the harness itself is started from a VS Code integrated terminal,
@@ -21,6 +25,7 @@ async function main(): Promise<void> {
 
     const repoRoot = path.resolve(__dirname, "..", "..");
     const extensionTestsPath = path.join(__dirname, "suite");
+    const version = process.argv[2] === "minimum" ? minimumVSCodeVersion(repoRoot) : process.argv[2];
 
     // Run against a scratch copy of the fixture workspace: some flows under
     // test (Optimize Imports) save documents, and the checked-in fixtures must
@@ -32,6 +37,7 @@ async function main(): Promise<void> {
 
     try {
         await runTests({
+            version,
             extensionDevelopmentPath: repoRoot,
             extensionTestsPath,
             launchArgs: [workspaceFile, "--disable-extensions", "--disable-workspace-trust", "--disable-gpu"],
@@ -39,6 +45,15 @@ async function main(): Promise<void> {
     } finally {
         fs.rmSync(workspaceRoot, { recursive: true, force: true });
     }
+}
+
+function minimumVSCodeVersion(repoRoot: string): string {
+    const manifest = JSON.parse(fs.readFileSync(path.join(repoRoot, "package.json"), "utf8")) as { engines: { vscode: string } };
+    const minimum = /^\^(\d+\.\d+\.\d+)$/.exec(manifest.engines.vscode)?.[1];
+    if (!minimum) {
+        throw new Error(`Cannot read a minimum version from engines.vscode "${manifest.engines.vscode}"`);
+    }
+    return minimum;
 }
 
 main().catch((error: unknown) => {

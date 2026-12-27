@@ -6,10 +6,10 @@ import { downloadAndUnzipVSCode, resolveCliArgsFromVSCodeExecutablePath, runTest
 
 /**
  * Packaging regression check: installs a built .vsix (path given as the first
- * CLI argument) into the test VS Code and runs only the activation suite
- * against it. Unlike runTests.ts the extension is NOT loaded from the repo,
- * so a packaging mistake (e.g. .vscodeignore excluding out/) fails here even
- * though the normal integration suite passes.
+ * CLI argument) into the test VS Code and runs the vsix suite against it.
+ * Unlike runTests.ts the extension is NOT loaded from the repo, so a packaging
+ * mistake (e.g. .vscodeignore excluding out/) fails here even though the normal
+ * integration suite passes.
  */
 async function main(): Promise<void> {
     delete process.env.ELECTRON_RUN_AS_NODE;
@@ -63,6 +63,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((error: unknown) => {
-    console.error("VSIX activation test run failed:", error);
+    console.error("VSIX test run failed:", error);
     process.exitCode = 1;
 });
