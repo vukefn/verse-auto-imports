@@ -31,13 +31,14 @@ async function main(): Promise<void> {
     // test (Optimize Imports) save documents, and the checked-in fixtures must
     // stay pristine between runs.
     const workspaceSource = path.join(repoRoot, "test-fixtures", "integration-workspace");
-    const scratchRoot = fs.mkdtempSync(path.join(os.tmpdir(), "verse-auto-imports-itest-"));
+    const scratchRoot = fs.mkdtempSync(path.join(os.tmpdir(), "vai-itest-"));
     const workspaceRoot = path.join(scratchRoot, "workspace");
     fs.cpSync(workspaceSource, workspaceRoot, { recursive: true });
     const workspaceFile = path.join(workspaceRoot, "VerseAutoImportsIT.code-workspace");
 
     // test-electron keeps one profile for all versions, and an old VS Code must
-    // not start on a profile that a newer one wrote.
+    // not start on a profile that a newer one wrote. VS Code puts its IPC socket
+    // here, and macOS limits that path to 103 characters, so keep names short.
     const userDataDir = path.join(scratchRoot, "user-data");
 
     try {
