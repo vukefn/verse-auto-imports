@@ -1,0 +1,142 @@
+import { findEpicServer } from "./epicServer";
+import { autoImport, ExtensionEdit, optimizeImports } from "./extensionEdits";
+import { CompileError, compileVerse } from "./verseCompiler";
+import { VerseSources } from "./verseProject";
+
+const EDITED_FILE = "main.verse";
+
+const EDITS = { "auto-import": autoImport, "Optimize Imports": optimizeImports } satisfies Record<string, ExtensionEdit>;
+type EditName = keyof typeof EDITS;
+
+/**
+ * A project that compiles without errors once `main.verse` has the right
+ * imports. Before the edit, its only errors may be missing imports, so every
+ * error after the edit is one that the edit made or did not fix.
+ */
+interface ImportEditCase {
+    name: string;
+    main: string;
+    otherFiles?: VerseSources;
+    /** Both edits unless given: auto-import does nothing in a file that compiles. */
+    edits?: EditName[];
+    /**
+     * The issue that fixes this case, for each edit that fails today. The
+     * command then expects the errors, and fails once they are gone.
+     */
+    knownFailures?: Partial<Record<EditName, number>>;
+}
+
+/** `player_ui` is also a class in `/UnrealEngine.com/Temporary/UI`, so its import must stay above that one. */
+const PLAYER_UI: VerseSources = { "player_ui/health_bar.verse": lines("health_bar<public> := class<concrete>:", "    Health<public>:float = 100.0") };
+
+const DEVICE = ["", "test_device := class(creative_device):", "    Roll():float = GetRandomFloat(0.0, 1.0)"];
+const DEVICE_WITH_BAR = [...DEVICE, "    Bar:health_bar = health_bar{}"];
+
+const CASES: ImportEditCase[] = [
+    {
+        name: "project folder that shares its name with a class of a later import",
+        main: lines("using { player_ui }", "using { /Fortnite.com/Devices }", "using { /UnrealEngine.com/Temporary/UI }", ...DEVICE_WITH_BAR),
+        otherFiles: PLAYER_UI,
+        knownFailures: { "auto-import": 534, "Optimize Imports": 534 },
+    },
+    {
+        name: "the same project folder, with no import missing",
+        main: lines(
+            "using { player_ui }",
+            "using { /Fortnite.com/Devices }",
+            "using { /UnrealEngine.com/Temporary/UI }",
+            "",
+            "test_device := class(creative_device):",
+            "    Bar:health_bar = health_bar{}",
+        ),
+        otherFiles: PLAYER_UI,
+        edits: ["Optimize Imports"],
+        knownFailures: { "Optimize Imports": 534 },
+    },
+    {
+        name: "only absolute imports",
+        main: lines("using { /UnrealEngine.com/Temporary/Diagnostics }", "using { /Fortnite.com/Devices }", ...DEVICE),
+    },
+    {
+        name: "only relative imports",
+        main: lines("using { player_ui }", "using { arena }", "", "round := class:", "    Bar:health_bar = health_bar{}", "    Size:int = ArenaSize", "    Roll():float = GetRandomFloat(0.0, 1.0)"),
+        otherFiles: { ...PLAYER_UI, "arena/arena.verse": lines("ArenaSize<public>:int = 10") },
+    },
+    {
+        name: "absolute and relative imports",
+        main: lines("using { /Fortnite.com/Devices }", "using { player_ui }", "using { /UnrealEngine.com/Temporary/Diagnostics }", ...DEVICE_WITH_BAR),
+        otherFiles: PLAYER_UI,
+    },
+    {
+        name: "the three using styles",
+        main: lines("using { /Fortnite.com/Devices }", "using. /UnrealEngine.com/Temporary/Diagnostics", "using:", "    player_ui", ...DEVICE_WITH_BAR),
+        otherFiles: PLAYER_UI,
+    },
+    {
+        name: "comments between the imports",
+        main: lines(
+            "# Devices",
+            "using { /Fortnite.com/Devices } # creative_device",
+            "",
+            "# Project",
+            "using { player_ui }",
+            "<# Logs,",
+            "   for later #>",
+            "using { /UnrealEngine.com/Temporary/Diagnostics }",
+            ...DEVICE_WITH_BAR,
+        ),
+        otherFiles: PLAYER_UI,
+    },
+    {
+        name: "CRLF line ends",
+        main: lines("using { /Fortnite.com/Devices }", "using { player_ui }", ...DEVICE_WITH_BAR).replace(/\n/g, "\r\n"),
+        otherFiles: PLAYER_UI,
+    },
+    {
+        name: "error on a using line, which needs the new import above it",
+        main: lines("using { /Fortnite.com/Devices }", "using { Random }", ...DEVICE),
+    },
+];
+
+const server = findEpicServer();
+
+const TESTS = CASES.flatMap(({ name, main, otherFiles, edits = Object.keys(EDITS) as EditName[], knownFailures = {} }) => {
+    const compile = (text: string): Promise<CompileError[]> => compileVerse(server, { ...otherFiles, [EDITED_FILE]: text });
+    let before: Promise<CompileError[]> | undefined;
+    const compileBefore = (): Promise<CompileError[]> => (before ??= compile(main));
+    return edits.map((edit) => ({ name, edit, main, compile, compileBefore, issue: knownFailures[edit] }));
+});
+
+// `npm run test:compile` sets the limits: four at a time, because each server
+// keeps a core busy, and time for two compiles of up to a minute each.
+//
+// Concurrent, because nearly all of the time is spent waiting for the server,
+// and in one list, because jest runs `describe` blocks one after another.
+test.concurrent.each(TESTS)("$name: $edit", async ({ edit, main, compile, compileBefore, issue }) => {
+    const before = await compileBefore();
+    const invalid = before.filter(({ message }) => !message.includes("Did you forget to specify"));
+    if (invalid.length > 0) {
+        throw new Error(`The case is wrong: before the edit it has errors other than a missing import\n${report(main, invalid)}`);
+    }
+
+    const edited = await EDITS[edit](main, before);
+    if (edited === main) {
+        throw new Error(`${edit} changed nothing, so there is no result to compile`);
+    }
+
+    const after = await compile(edited);
+    if (issue === undefined && after.length > 0) {
+        throw new Error(`${edit} left the project with errors\n${report(edited, after)}`);
+    }
+    if (issue !== undefined && after.length === 0) {
+        throw new Error(`This case is marked as failing until #${issue}, and it passes now. Remove the mark.`);
+    }
+});
+
+function lines(...text: string[]): string {
+    return text.join("\n") + "\n";
+}
+
+function report(main: string, errors: readonly CompileError[]): string {
+    return [...errors.map(({ file, code, message, range }) => `${file}:${range.start.line + 1} ${code} ${message}`), "", `${EDITED_FILE}:`, main].join("\n");
+}

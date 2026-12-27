@@ -391,6 +391,7 @@
     "watch": "tsc -watch -p ./",
     "parse-digest": "ts-node src/scripts/parseDigestFiles.ts",
     "test": "jest --verbose",
+    "test:compile": "jest --verbose --globalSetup=./src/test-compile/globalSetup.ts --maxConcurrency=4 --testTimeout=130000 --testMatch=**/*.compile.ts",
     "test:integration": "npm run compile && tsc -p tsconfig.integration.json && node out-integration/test-integration/runTests.js",
     "test:integration:vsix": "npm run compile && tsc -p tsconfig.integration.json && node out-integration/test-integration/runVsixTest.js",
     "format": "prettier --write \"**/*.ts\"",
@@ -407,7 +408,8 @@
     "prettier": "^3.10.3",
     "ts-jest": "^29.4.15",
     "ts-node": "^10.9.2",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "vscode-jsonrpc": "^10.0.2"
   },
   "overrides": {
     "serialize-javascript": "^7.0.5"

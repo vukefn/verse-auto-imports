@@ -1,8 +1,7 @@
-# Source files (compiled output in out/ is included)
+# Source files (nothing here matches out/, so the compiled output is included)
 src/**
 !src/data/**
 **/*.ts
-!out/**
 
 # Development files
 .vscode/**
@@ -28,6 +27,7 @@ test-fixtures/**
 **/*.spec.js
 vitest.config.*
 jest.config.js
+out/test-compile/**
 out-integration/**
 .vscode-test/**
 

@@ -1,0 +1,112 @@
+import * as path from "path";
+import * as vscode from "vscode";
+import { CommandsDependencies, CommandsHandler } from "../commands/CommandsHandler";
+import { DiagnosticsHandler } from "../diagnostics/DiagnosticsHandler";
+import { ImportHandler } from "../imports";
+import { CompileError } from "./verseCompiler";
+
+/** Runs one of the extension's edits on a file, given the compiler's errors in it, and returns the new text. */
+export type ExtensionEdit = (text: string, errors: readonly CompileError[]) => Promise<string>;
+
+/** The import the extension adds by itself when the compiler reports a missing one. */
+export const autoImport: ExtensionEdit = (text, errors) =>
+    withOpenDocument(text, errors, async (document) => {
+        const handler = new DiagnosticsHandler(outputChannel(), newImportHandler(), () => false);
+        handler.setDelay(0);
+        try {
+            await handler.handle(document);
+            await handledDiagnostics(handler);
+        } finally {
+            handler.dispose();
+        }
+    });
+
+/** The Optimize Imports command. */
+export const optimizeImports: ExtensionEdit = (text, errors) =>
+    withOpenDocument(text, errors, async (document) => {
+        // The command reads no other collaborator before its edit is applied.
+        const commands = new CommandsHandler({ importHandler: newImportHandler() } as CommandsDependencies);
+        if (!(await commands.organizeImportsInDocument(document))) {
+            throw new Error("Optimize Imports reported that it did not apply its edit");
+        }
+    });
+
+interface OpenDocument {
+    text: string;
+    diagnostics: vscode.Diagnostic[];
+}
+
+/** The open documents by URI, so that edits of several documents can run side by side. */
+const openDocuments = new Map<string, OpenDocument>();
+let documentCount = 0;
+
+async function withOpenDocument(text: string, errors: readonly CompileError[], edit: (document: vscode.TextDocument) => Promise<void>): Promise<string> {
+    jest.mocked(vscode.languages.getDiagnostics as (uri: vscode.Uri) => vscode.Diagnostic[]).mockImplementation((uri) => openDocument(uri).diagnostics);
+    jest.mocked(vscode.workspace.applyEdit).mockImplementation(async (workspaceEdit) => {
+        for (const [uri, edits] of workspaceEdit.entries()) {
+            const document = openDocument(uri);
+            document.text = applyTextEdits(document.text, edits);
+        }
+        return true;
+    });
+
+    const uri = vscode.Uri.file(path.resolve("Content", `document${++documentCount}`, "main.verse"));
+    const state: OpenDocument = {
+        text,
+        diagnostics: errors.map(({ code, message, range }) => ({ code, message, range, severity: vscode.DiagnosticSeverity.Error }) as vscode.Diagnostic),
+    };
+    openDocuments.set(uri.toString(), state);
+    try {
+        await edit({
+            uri,
+            languageId: "verse",
+            eol: text.includes("\r\n") ? vscode.EndOfLine.CRLF : vscode.EndOfLine.LF,
+            getText: () => state.text,
+        } as vscode.TextDocument);
+        return state.text;
+    } finally {
+        openDocuments.delete(uri.toString());
+    }
+}
+
+function openDocument(uri: vscode.Uri): OpenDocument {
+    const document = openDocuments.get(uri.toString());
+    if (!document) {
+        throw new Error(`The extension used a document that is not open: ${uri.toString()}`);
+    }
+    return document;
+}
+
+/** `text` after `edits`, which all name positions in the text as it was, as VS Code applies them. */
+export function applyTextEdits(text: string, edits: readonly vscode.TextEdit[]): string {
+    const lineStarts = [0, ...[...text.matchAll(/\r\n|\n/g)].map((lineEnd) => lineEnd.index + lineEnd[0].length)];
+    const offsetAt = ({ line, character }: vscode.Position): number => (line < lineStarts.length ? lineStarts[line] + character : text.length);
+
+    let result = "";
+    let cursor = 0;
+    const byPosition = edits.map(({ range, newText }) => ({ start: offsetAt(range.start), end: offsetAt(range.end), newText })).sort((a, b) => a.start - b.start);
+    for (const { start, end, newText } of byPosition) {
+        if (start < cursor) {
+            throw new Error("Overlapping ranges are not allowed");
+        }
+        result += text.slice(cursor, start) + newText;
+        cursor = end;
+    }
+    return result + text.slice(cursor);
+}
+
+function newImportHandler(): ImportHandler {
+    return new ImportHandler(outputChannel());
+}
+
+function outputChannel(): vscode.OutputChannel {
+    return vscode.window.createOutputChannel("compile test");
+}
+
+/** Waits until the handler has no timer armed and no document in work. */
+async function handledDiagnostics(handler: DiagnosticsHandler): Promise<void> {
+    const { pendingTimers, processingDocuments } = handler as unknown as { pendingTimers: Map<string, unknown>; processingDocuments: Set<string> };
+    while (pendingTimers.size > 0 || processingDocuments.size > 0) {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+}
