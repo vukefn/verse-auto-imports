@@ -43,7 +43,8 @@ export class ImportHandler {
         return this.suggestionExtractor.extractQualifiedNameSuggestions(errorMessage, resource);
     }
 
-    async addImportsToDocument(document: vscode.TextDocument, importStatements: string[], diagnosticPositionsByStatement?: DiagnosticPositionsByStatement): Promise<boolean> {
+    /** @returns The number of imports written, 0 when none was missing, or null when the edit was refused. */
+    async addImportsToDocument(document: vscode.TextDocument, importStatements: string[], diagnosticPositionsByStatement?: DiagnosticPositionsByStatement): Promise<number | null> {
         return this.documentEditor.addImportsToDocument(document, importStatements, diagnosticPositionsByStatement);
     }
 

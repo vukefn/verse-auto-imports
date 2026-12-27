@@ -126,7 +126,7 @@ describe("reads are scoped to the document they decide about", () => {
         try {
             const importHandler = {
                 extractImportSuggestions: jest.fn().mockResolvedValue([]),
-                addImportsToDocument: jest.fn().mockResolvedValue(true),
+                addImportsToDocument: jest.fn().mockResolvedValue(1),
             } as unknown as ImportHandler;
             const handler = new DiagnosticsHandler(vscode.window.createOutputChannel("test"), importHandler, () => false);
             handler.setDelay(10);

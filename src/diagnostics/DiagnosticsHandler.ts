@@ -4,6 +4,10 @@ import { logger, settingsFor } from "../utils";
 import { DiagnosticPosition, ImportSuggestion } from "../types";
 import { ImportHandler } from "../imports";
 
+function importCount(count: number): string {
+    return count === 1 ? "1 import" : `${count} imports`;
+}
+
 /**
  * Turns the Verse compiler's diagnostics into imports: one debounce timer per
  * document, and on expiry, the suggestions it may act on without asking
@@ -235,13 +239,13 @@ export class DiagnosticsHandler {
                     // The edit is rejected when the document moved on between
                     // the read and the write, or when the file is read-only.
                     // Reporting the imports as applied hides that entirely.
-                    const applied = await this.importHandler.addImportsToDocument(document, Array.from(autoImportSuggestions), diagnosticPositionsByStatement);
+                    const written = await this.importHandler.addImportsToDocument(document, Array.from(autoImportSuggestions), diagnosticPositionsByStatement);
 
-                    if (applied) {
-                        vscode.window.setStatusBarMessage(`Auto-imported ${autoImportSuggestions.size} statements to ${displayName}`, 3000);
-                    } else {
+                    if (written === null) {
                         logger.warn("DiagnosticsHandler", `Failed to auto-import ${autoImportSuggestions.size} statements to ${displayName}`);
-                        vscode.window.showWarningMessage(`Could not auto-import ${autoImportSuggestions.size} statement(s) into ${displayName}. The document may have changed or be read-only.`);
+                        vscode.window.showWarningMessage(`Could not add ${importCount(autoImportSuggestions.size)} to ${displayName}. The document may have changed or be read-only.`);
+                    } else if (written > 0) {
+                        vscode.window.setStatusBarMessage(`Added ${importCount(written)} to ${displayName}`, 3000);
                     }
                 }
 
