@@ -405,12 +405,24 @@ export class ImportSuggestionExtractor {
 
     /**
      * Whether a configured path can resolve an identifier the compiler stated
-     * these candidates for. Absolute candidates are every module that declares
-     * the name, so a path missing from them is stale. A relative one can be the
-     * configured module under another spelling, so it rules nothing out.
+     * these candidates for. The candidates are every module that declares the
+     * name, so a mapping that matches none of them is stale.
      */
     private canResolveTo(configuredPath: string, candidates: ImportCandidate[]): boolean {
-        return candidates.length === 0 || candidates.some(({ path }) => path === configuredPath || !path.startsWith("/"));
+        return candidates.length === 0 || candidates.some(({ path }) => this.canBeSameModule(configuredPath, path));
+    }
+
+    /**
+     * Whether two paths can name one module. A relative path such as
+     * `Systems.Combat` does not say where it starts, so it matches every path
+     * that ends with its segments.
+     */
+    private canBeSameModule(first: string, second: string): boolean {
+        if (first.startsWith("/") && second.startsWith("/")) {
+            return first === second;
+        }
+        const [left, right] = [first, second].map((path) => `/${path.replace(/^\//, "").replace(/\./g, "/")}`);
+        return left.endsWith(right) || right.endsWith(left);
     }
 
     private suggestCandidate(candidate: ImportCandidate, preferDotSyntax: boolean): ImportSuggestion {

@@ -146,6 +146,17 @@ describe("ImportSuggestionExtractor", () => {
                 expect(first).toMatchObject({ importStatement: "using { /mygame@fortnite.com/mygame/Systems }", isConfigured: true });
             });
 
+            it("ignores a mapping that matches neither the relative nor the absolute paths in the message", async () => {
+                configure({ Combat: "/mygame@fortnite.com/mygame/Stale" });
+
+                const suggestions = await extractor.extractImportSuggestions(
+                    "Unknown identifier `Combat`. Did you mean any of:\nSystems.Combat\nFeatures.Combat\nor did you forget to specify one of:\nusing { /mygame@fortnite.com/GameA }\nusing { /mygame@fortnite.com/GameB }",
+                );
+
+                expect(suggestions.length).toBeGreaterThan(1);
+                expect(suggestions.some((s) => s.isConfigured)).toBe(false);
+            });
+
             it.each([[{ vector3: 5 }], [{ vector3: " " }], [null]])("ignores the unusable mapping %j", async (mapping) => {
                 configure(mapping);
 
