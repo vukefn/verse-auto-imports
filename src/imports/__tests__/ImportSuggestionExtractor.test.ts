@@ -128,6 +128,7 @@ describe("ImportSuggestionExtractor", () => {
 
             it.each([
                 ["one of two paths", ONE_OF, "/mygame@fortnite.com/mygame/Stale", [VERSE, TEMPORARY]],
+                ["an exact path", ONE_OF, "SpatialMath", [VERSE, TEMPORARY]],
                 ["a single path", SINGLE, TEMPORARY, [VERSE]],
             ])("ignores a mapping that is not %s in the message", async (_name, message, mapped, paths) => {
                 configure({ vector3: mapped });

@@ -409,20 +409,20 @@ export class ImportSuggestionExtractor {
      * name, so a mapping that matches none of them is stale.
      */
     private canResolveTo(configuredPath: string, candidates: ImportCandidate[]): boolean {
-        return candidates.length === 0 || candidates.some(({ path }) => this.canBeSameModule(configuredPath, path));
+        return candidates.length === 0 || candidates.some(({ path }) => this.canName(path, configuredPath));
     }
 
     /**
-     * Whether two paths can name one module. A relative path such as
-     * `Systems.Combat` does not say where it starts, so it matches every path
-     * that ends with its segments.
+     * Whether a path the compiler stated can name the configured module. A
+     * relative one such as `Systems.Combat` does not say where it starts, so it
+     * names every module whose path ends with its segments.
      */
-    private canBeSameModule(first: string, second: string): boolean {
-        if (first.startsWith("/") && second.startsWith("/")) {
-            return first === second;
+    private canName(statedPath: string, configuredPath: string): boolean {
+        if (statedPath === configuredPath) {
+            return true;
         }
-        const [left, right] = [first, second].map((path) => `/${path.replace(/^\//, "").replace(/\./g, "/")}`);
-        return left.endsWith(right) || right.endsWith(left);
+        const segments = (path: string) => path.replace(/\./g, "/");
+        return !statedPath.startsWith("/") && segments(configuredPath).endsWith(`/${segments(statedPath)}`);
     }
 
     private suggestCandidate(candidate: ImportCandidate, preferDotSyntax: boolean): ImportSuggestion {
