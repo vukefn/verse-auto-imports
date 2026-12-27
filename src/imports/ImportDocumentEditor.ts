@@ -556,19 +556,42 @@ export class ImportDocumentEditor {
     }
 
     /**
-     * The edits that move the import `importStatement` names above the import
-     * that `diagnosticPosition` reports on, or an empty array when that import
-     * is not in the file or a move would not fix the error.
+     * Whether moveImportUp would change the document: the file has the import
+     * that `importStatement` names below the import that `diagnosticPosition`
+     * reports on, and a move can fix the error.
      */
-    computeMoveImportUpEdits(document: vscode.TextDocument, importStatement: string, diagnosticPosition: DiagnosticPosition): vscode.TextEdit[] {
-        const path = this.formatter.extractPathFromImport(importStatement);
-        if (!path) {
-            return [];
-        }
+    canMoveImportUp(document: vscode.TextDocument, importStatement: string, diagnosticPosition: DiagnosticPosition): boolean {
         const text = document.getText();
-        const moved = this.moveImportsUp(text, new Map([[path, [diagnosticPosition]]]), resolveEol(document, text));
-        const splice = minimalSplice(text, moved.text);
-        return splice ? [vscode.TextEdit.replace(new vscode.Range(positionAt(text, splice.start), positionAt(text, splice.end)), splice.newText)] : [];
+        return this.textWithImportMovedUp(document, text, importStatement, diagnosticPosition) !== text;
+    }
+
+    /**
+     * Moves the import that `importStatement` names directly above the import
+     * that `diagnosticPosition` reports on. False when the edit is refused or
+     * rejected, and when the document no longer has a move to make.
+     */
+    async moveImportUp(document: vscode.TextDocument, importStatement: string, diagnosticPosition: DiagnosticPosition): Promise<boolean> {
+        return this.serialize(document, async () => {
+            const text = document.getText();
+            const target = this.textWithImportMovedUp(document, text, importStatement, diagnosticPosition);
+            if (target === text) {
+                logger.debug("ImportDocumentEditor", "No import to move up");
+                return false;
+            }
+
+            return this.applyRebuiltText(document, text, target, [], {
+                unchanged: "No import to move up",
+                refuse: "Refusing to move an import up",
+                applied: "Moved an import up",
+                failed: "Failed to move an import up",
+                errored: "Error moving an import up",
+            });
+        });
+    }
+
+    private textWithImportMovedUp(document: vscode.TextDocument, text: string, importStatement: string, diagnosticPosition: DiagnosticPosition): string {
+        const path = this.formatter.extractPathFromImport(importStatement);
+        return path ? this.moveImportsUp(text, new Map([[path, [diagnosticPosition]]]), resolveEol(document, text)).text : text;
     }
 
     /**

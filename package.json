@@ -70,6 +70,11 @@
         "category": "Verse Auto Imports"
       },
       {
+        "command": "verseAutoImports.moveImportUp",
+        "title": "Move Import Up",
+        "category": "Verse Auto Imports"
+      },
+      {
         "command": "verseAutoImports.toggleAutoImport",
         "title": "Toggle Auto Import",
         "category": "Verse Auto Imports"
@@ -163,6 +168,10 @@
         },
         {
           "command": "verseAutoImports.addSingleImport",
+          "when": "false"
+        },
+        {
+          "command": "verseAutoImports.moveImportUp",
           "when": "false"
         },
         {

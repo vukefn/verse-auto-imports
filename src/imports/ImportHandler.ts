@@ -63,12 +63,19 @@ export class ImportHandler {
     }
 
     /**
-     * The edits that move an import of the file above the import that the
-     * diagnostic reports on, without applying them. Empty when the file does
-     * not import the path, or when a move would not fix the error.
+     * Whether the error at `diagnosticPosition` is fixed by a move of an import
+     * that the file already has. False when the file does not import the path.
      */
-    computeMoveImportUpEdits(document: vscode.TextDocument, importStatement: string, diagnosticPosition: DiagnosticPosition): vscode.TextEdit[] {
-        return this.documentEditor.computeMoveImportUpEdits(document, importStatement, diagnosticPosition);
+    canMoveImportUp(document: vscode.TextDocument, importStatement: string, diagnosticPosition: DiagnosticPosition): boolean {
+        return this.documentEditor.canMoveImportUp(document, importStatement, diagnosticPosition);
+    }
+
+    /**
+     * Moves an import of the file directly above the import that the diagnostic
+     * reports on. False when the document did not change.
+     */
+    async moveImportUp(document: vscode.TextDocument, importStatement: string, diagnosticPosition: DiagnosticPosition): Promise<boolean> {
+        return this.documentEditor.moveImportUp(document, importStatement, diagnosticPosition);
     }
 
     extractImportsFromDiagnostics(diagnostics: vscode.Diagnostic[]): MissingImports {

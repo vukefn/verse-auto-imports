@@ -16,6 +16,7 @@ describe("commands and snooze (playbook T7/T8)", () => {
             "verseAutoImports.showStatusMenu",
             "verseAutoImports.optimizeImports",
             "verseAutoImports.addSingleImport",
+            "verseAutoImports.moveImportUp",
             "verseAutoImports.toggleAutoImport",
             "verseAutoImports.togglePreserveLocations",
             "verseAutoImports.toggleImportSyntax",

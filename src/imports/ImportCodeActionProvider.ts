@@ -122,8 +122,7 @@ export class ImportCodeActionProvider implements vscode.CodeActionProvider {
 
     private createQuickFixAction(suggestion: ImportSuggestion, diagnostic: vscode.Diagnostic, document: vscode.TextDocument, isPreferred: boolean, showDescriptions: boolean): vscode.CodeAction {
         const position = { line: diagnostic.range.start.line, character: diagnostic.range.start.character };
-        const moveEdits = this.importHandler.computeMoveImportUpEdits(document, suggestion.importStatement, position);
-        const isMove = moveEdits.length > 0;
+        const isMove = this.importHandler.canMoveImportUp(document, suggestion.importStatement, position);
 
         let title = `${isMove ? "Move import up" : "Add import"}: ${suggestion.importStatement}`;
         if (showDescriptions && suggestion.description) {
@@ -141,20 +140,18 @@ export class ImportCodeActionProvider implements vscode.CodeActionProvider {
         action.kind = vscode.CodeActionKind.QuickFix.append("verse.import");
         action.diagnostics = [diagnostic];
 
-        if (isMove) {
-            action.edit = new vscode.WorkspaceEdit();
-            action.edit.set(document.uri, moveEdits);
-            return action;
-        }
-
         // The diagnostic's start position travels with the statement: placement
         // reads it to tell a pinned import that failed to resolve, and so needs
         // this import above it, from one that merely has the form of a
         // consumer. A plain object rather than the vscode.Position, so nothing
         // downstream depends on a vscode class crossing the command boundary.
+        //
+        // A command rather than action.edit: VS Code applies an action's edit
+        // without a version check, and an auto-import can change the document
+        // while the menu is open.
         action.command = {
-            title: "Add Import",
-            command: "verseAutoImports.addSingleImport",
+            title: isMove ? "Move Import Up" : "Add Import",
+            command: isMove ? "verseAutoImports.moveImportUp" : "verseAutoImports.addSingleImport",
             arguments: [document, suggestion.importStatement, position],
         };
 

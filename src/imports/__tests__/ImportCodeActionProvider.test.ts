@@ -14,7 +14,7 @@ const provideFor = async (suggestions: ImportSuggestion[], message = "Unknown id
     const importHandler = {
         extractImportSuggestions: jest.fn().mockResolvedValue(suggestions),
         extractQualifiedNameSuggestions: () => [],
-        computeMoveImportUpEdits: () => [],
+        canMoveImportUp: () => false,
     } as unknown as ImportHandler;
     const provider = new ImportCodeActionProvider({ appendLine: jest.fn() } as unknown as vscode.OutputChannel, importHandler);
 
@@ -292,15 +292,15 @@ describe("ImportCodeActionProvider for an import that needs an import below it (
 
         expect(others).toEqual([]);
         expect(action.title).toBe("Move import up: using { /Verse.org }");
-        expect(action.command).toBeUndefined();
-        expect((action.edit as unknown as { operations: unknown[] }).operations).toHaveLength(1);
+        expect(action.edit).toBeUndefined();
+        expect(action.command?.command).toBe("verseAutoImports.moveImportUp");
+        expect(action.command?.arguments?.slice(1)).toEqual(["using { /Verse.org }", { line: 0, character: 8 }]);
     });
 
     it("adds the import when the file does not have it", async () => {
         const [action] = await actionsFor("using { Random }\n\ncode()\n");
 
         expect(action.title).toBe("Add import: using { /Verse.org }");
-        expect(action.edit).toBeUndefined();
         expect(action.command?.command).toBe("verseAutoImports.addSingleImport");
     });
 });

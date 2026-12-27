@@ -2,7 +2,7 @@ import * as fs from "fs";
 import * as path from "path";
 
 // Regression for #136: several commands need caller-supplied arguments - the
-// import quick fix passes them to addSingleImport, the CodeLens passes them to
+// import quick fix passes them to addSingleImport and moveImportUp, the CodeLens passes them to
 // the four conversion commands, the module-visibility quick fix passes the
 // parsed diagnostic to makeModulePublic, and the organize source action passes
 // the document to organizeImportsInDocument. Without a commandPalette entry
@@ -28,6 +28,7 @@ interface Manifest {
 
 const ARGUMENT_REQUIRING_COMMANDS = [
     "verseAutoImports.addSingleImport",
+    "verseAutoImports.moveImportUp",
     "verseAutoImports.convertToFullPath",
     "verseAutoImports.convertAllToFullPath",
     "verseAutoImports.convertToRelativePath",

@@ -3147,6 +3147,53 @@ describe("ImportDocumentEditor.computeEmptyLinesAfterImportsEdits", () => {
     });
 });
 
+describe("ImportDocumentEditor.moveImportUp", () => {
+    const applyEditMock = () => vscode.workspace.applyEdit as unknown as jest.Mock;
+    const statement = "using { /Verse.org }";
+    const position = { line: 0, character: 8 };
+    let editor: ImportDocumentEditor;
+
+    beforeEach(() => {
+        editor = new ImportDocumentEditor(vscode.window.createOutputChannel("test"), new ImportFormatter());
+        applyEditMock().mockReset();
+        applyEditMock().mockResolvedValue(true);
+    });
+
+    it("moves the import above the one that needs it", async () => {
+        const input = "using { Random }\nusing { /Verse.org }\n\ncode()\n";
+
+        expect(editor.canMoveImportUp(fakeDocument(input), statement, position)).toBe(true);
+        expect(await editor.moveImportUp(fakeDocument(input), statement, position)).toBe(true);
+        expect(appliedText(input)).toBe("using { /Verse.org }\nusing { Random }\n\ncode()\n");
+    });
+
+    it("changes nothing when the document no longer has a move to make", async () => {
+        const input = "using { /Verse.org }\nusing { Random }\n\ncode()\n";
+
+        expect(editor.canMoveImportUp(fakeDocument(input), statement, position)).toBe(false);
+        expect(await editor.moveImportUp(fakeDocument(input), statement, position)).toBe(false);
+        expect(applyEditMock()).not.toHaveBeenCalled();
+    });
+
+    it("computes the move from the text that a write ahead of it left", async () => {
+        let text = "using { Random }\nusing { /Verse.org }\n\ncode()\n";
+        const document = { ...fakeDocument(text), getText: () => text } as unknown as vscode.TextDocument;
+        const inserted = "using { Random }\nusing { /Fortnite.com/Devices }\nusing { /Verse.org }\n\ncode()\n";
+        applyEditMock().mockImplementationOnce(async () => {
+            text = inserted;
+            return true;
+        });
+
+        const first = editor.addImportsToDocument(document, ["using { /Fortnite.com/Devices }"]);
+        const second = editor.moveImportUp(document, statement, position);
+
+        expect(await first).toBe(true);
+        expect(await second).toBe(true);
+        const last = applyEditMock().mock.calls.length - 1;
+        expect(appliedText(inserted, last)).toBe("using { /Verse.org }\nusing { Random }\nusing { /Fortnite.com/Devices }\n\ncode()\n");
+    });
+});
+
 /**
  * Two writes on one document, overlapping - a quick fix arriving while a
  * debounced auto-import is in flight. Each writer reads, computes and applies
