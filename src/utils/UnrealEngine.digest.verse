@@ -1,1694 +1,3714 @@
-# Copyright Epic Games, Inc. All Rights Reserved.
+<#
+Copyright Epic Games, Inc. All Rights Reserved.
 #################################################
-# Generated Digest of Verse API
-# DO NOT modify this manually!
-# Generated from build: ++Fortnite+Release-41.30-CL-56430492
+Generated Digest of Verse API
+DO NOT modify this manually!
+Generated from build: ++Fortnite+Release-44.00-CL-61084164
 #################################################
+#>
 
-Conversations<public> := module:
-    using {/Verse.org/Chat}
-    using {/Verse.org/Simulation}
-    using {/Verse.org/SceneGraph}
-    using {/Verse.org/Native}
-    @available {MinUploadedAtFNVersion := 4000}
-    ai_error<native><public> := class:
-        Message<native><public>:message
+Abilities<public> := module {
+  @available { MinUploadedAtFNVersion := 4130 }
+  # Lives in the scene graph and is the high level description of an ability.
+  #  Knows if an ability can run, cooldowns, distance and targeting
+  #  requirements etc...
+  ability<public><native>(
+    context_type: subtype(ability_context),
+    ability_effect_type: subtype(ability_effect)
+  ) := class<abstract>(has_icon) {
+    (/UnrealEngine.com/Abilities/ability:)Abilities_ability_Variance<private>(
+      : context_type,
+      : ability_effect_type,
+      : context_type,
+      : context_type
+    ): tuple(ability_effect_type, context_type, ability_effect_type) = external {}
 
-    @available {MinUploadedAtFNVersion := 4000}
-    ai_timeout_error<native><public> := class(ai_error):
+    BeginUseEvent<public><native>: listenable(entity) = external {}
 
-    @available {MinUploadedAtFNVersion := 4000}
-    ai_throttled_error<native><public> := class(ai_error):
+    CanUse<public>(AbilityEffectParent: entity, AbilityContext: context_type)<decides><reads>: void = external {}
 
-    @available {MinUploadedAtFNVersion := 4000}
-    ai_moderated_error<native><public> := class(ai_error):
+    EndUseEvent<public><native>: listenable(entity) = external {}
 
-    @available {MinUploadedAtFNVersion := 4000}
-    ai_character_limit_error<native><public> := class(ai_error):
+    MakeAbility<public>()<transacts>: ability_effect_type
 
-    @available {MinUploadedAtFNVersion := 4120}
-    # Describes a capability registered on a session. The Name and Description are provided to the AI in the prompt.
-    prompt_binding_definition<native><public> := struct:
-        # Human-readable name the AI prompt sees when deciding which capability to call.
-        Name<native><public>:message
+    MakeContext<public>()<transacts>: context_type
 
-        # Describes when/why the AI prompt should pick this capability.
-        Description<native><public>:message
+    Use<public><final><native_callable>(
+      AbilityEffectParent: entity,
+      AbilityContext: context_type
+    ): ?ability_effect_type = external {}
 
-    @available {MinUploadedAtFNVersion := 4000}
-    # Manages AI session state: conversation history, pinned entries, and registered capabilities (tools, signals, listenables).
-    #  History is automatically compacted by the runtime. Completed goals are summarized into history.
-    ai_session<native><public> := class<unique>:
-        # Removes all the history events from the session.
-        ClearHistory<native><public>()<transacts>:void
+    var (/UnrealEngine.com/Abilities/ability:)Abilities_ability_VarVariance<private>: ?tuple(
+      ability_effect_type
+    ) = external {}
 
-        @available {MinUploadedAtFNVersion := 4100}
-        # Sends instructions to the model with the session's full context (personality, pinned facts, history).
-        #  The response is parsed into response_type, which must be a struct containing only:
-        #  numeric types, messages, booleans, enums, agents, or structs/arrays of those types.
-        #  Field names and type names guide the model on how to fill out the structure.
-        Prompt<native><public>((local:)Prompt:message, response_type:type)<suspends>:result(response_type, ai_error)
+    var Icon<override>: texture = external {}
 
-        @available {MinUploadedAtFNVersion := 4120}
-        # Registers a fire-and-forget side-output the model can emit alongside any response, during prompts and goals.
-        #  When Required is true, the model must emit this every response.
-        #  Returns a cancelable that unregisters the action.
-        RegisterAction<native><public>(Definition:prompt_binding_definition, Required:logic, input_type:type, Callback:type {_(:input_type):void})<transacts>:cancelable
+    var<private> ActiveEffects<public><native>: []ability_effect_type = external {}
+  }
 
-    @available {MinUploadedAtFNVersion := 4000}
-    # Defines the way the persona will handle attempts to prompt it while it is processing.
-    persona_interruption_rule<native><public> := enum<open>:
-        # Cannot be interrupted, will ignore any input until the finished.
-        IgnoreUntilFinished
-        # Will be interrupted immediately when spoken to.
-        InterruptOnPromptStart
-        # Will interrupt when the response for the interrupting prompt is ready.
-        InterruptOnResponseStart
+  using { /Verse.org/Assets }
+  using { /Verse.org/Native }
+  using { /Verse.org/SceneGraph }
+  # Verse path: /UnrealEngine.com/Abilities
+  @available { MinUploadedAtFNVersion := 4130 }
+  # Data passed on activation of an ability. Holds who fired, who helped, and
+  # what got hit.
+  #  Subclass to provide specific context for custom ability effects
+  ability_context<public><native> := class<concrete> {
+    var Instigator<public><native>: ?entity = external {}
 
-    @available {MinUploadedAtFNVersion := 4000}
-    # NPC Persona component
-    persona_component<native><public> := class<final_super>(component):
-        # The personality of the persona
-        var<private> Personality<public>:message = external {}
+    var Participants<public><native>: []entity = external {}
 
-        SetPersonality<native><public>(NewPersonality:message)<transacts><decides>:void
+    var Targets<public><native>: []entity = external {}
+  }
 
-        # The session which will process all this persona's prompts
-        # When the persona is in a voice channel, every session in that channel will automatically
-        # propagate conversation history entries to all sessions found in the channel.
-        # All and only conversation directly to or from a persona will be automatically recorded.
-        GetAISession<native><public>()<transacts>:ai_session
+  @available { MinUploadedAtFNVersion := 4130 }
+  # Prefab to provide a central location for handling desired ability and
+  # gameplay logic.
+  ability_effect<public><native> := class<concrete>(entity) {
+    AbilityComponent<public><native>: ability_effect_component = external {}
+  }
 
-        # The voice assigned to this persona.
-        var<private> Voice<public>:voice_model = external {}
+  @available { MinUploadedAtFNVersion := 4130 }
+  # Guaranteed Ability component on Ability prefab entities. Handles
+  # Ability lifecycle.
+  ability_effect_component<public><native> := class<final_super>(component) {
+    CanCancel<protected><native_callable>(Reason: cancel_reason)<transacts><decides>: void = external {}
 
-        SetVoice<native><public>(NewVoice:voice_model)<transacts><decides>:void
+    Cancel<public><final>(Reason: cancel_reason)<transacts><decides>: void = external {}
 
-        # How the persona will handle overlapping prompts.
-        var PromptInterruptionRule<public>:persona_interruption_rule = external {}
+    EndUse<protected><final><native_callable>(Reason: ?cancel_reason)<transacts>: void = external {}
 
-        # Listenable which is signaled when the player starts prompting the persona.
-        StartHearEvent<native><public>:listenable(agent) = external {}
+    OnBeginUse<protected><native_callable>()<transacts>: void = external {}
 
-        # Listenable which is signaled when the player finishes prompting the persona.
-        StopHearEvent<native><public>:listenable(agent) = external {}
+    OnEndUse<protected><native>(Reason: ?cancel_reason)<transacts>: void
 
-        # Listenable which is signaled when the persona begins speaking (before moderation resolves).
-        #  1/ The agent (if involved) that prompted the response.
-        #  2/ Cancelable to stop the persona from talking.
-        StartSayEvent<native><public>:listenable(tuple(?agent, cancelable)) = external {}
+    var<protected> Ability<public><native>: ?ability(ability_context, ability_effect) = external {}
 
-        # Listenable which is signaled when the spoken message is finalized (after moderation).
-        #  Contains the actual message delivered — either the original or the canned replacement.
-        #  1/ The agent (if involved) that prompted the response.
-        #  2/ The final message that was said.
-        CommitSayEvent<native><public>:listenable(tuple(?agent, message)) = external {}
+    var<protected> Context<public><native>: ?ability_context = external {}
+  }
 
-        # Listenable which is signaled when the target stops talking.
-        #  1/ logic that is true when interrupted
-        StopSayEvent<native><public>:listenable(logic) = external {}
+  @available { MinUploadedAtFNVersion := 4130 }
+  ability_ended<public> := class<castable>(cancel_reason) {}
 
-        # Prompts the session with instructions and speaks the result to the channel parameter.
-        #  Fails if the interrupt rule prevents the prompt being submitted or the persona isn't in a channel.
-        PromptToTalk<native><public>((Instructions:message, Channel:voice_channel(member_info)) where member_info:subtype(has_voice_member_info))<transacts><decides>:void
+  @available { MinUploadedAtFNVersion := 4130 }
+  ability_removed_from_scene<public><native> := class(cancel_reason) {}
 
-        # Prompts the session with instructions and speaks the result to the channel parameter.
-        #  Fails if the interrupt rule prevents the prompt being submitted or the persona isn't in a channel.
-        #  Override the interrupt rules for this prompt only.
-        PromptToTalk<native><public>((Instructions:message, PromptInterrupt:persona_interruption_rule, Channel:voice_channel(member_info)) where member_info:subtype(has_voice_member_info))<transacts><decides>:void
+  @available { MinUploadedAtFNVersion := 4130 }
+  # Lightweight tag explaining why an effect ended.
+  cancel_reason<public><native> := class<abstract><castable> {}
+}
 
-        @available {MinUploadedAtFNVersion := 4000}
-        OnReceive<override>(SceneEvent:scene_event):logic = external {}
-
-        # Listenable which is signaled when the persona was requested to talk, either by a player or prompt and failed.
-        #  Callback receives:
-        #    1) The persona which had the failure
-        #    2) The error
-        PromptFailureEvent<native><public>:listenable(ai_error) = external {}
-
-    @available {MinUploadedAtFNVersion := 4000}
-    # Sets the persona the player will attempt to prompt when they use the relevant hotkey.
-    #  The persona must be in the voice channel with the player in order for the player to be able to successfully prompt.
-    (Player:player where member_info:subtype(has_voice_member_info)).SetConversationTarget<native><public>((local:)Persona:persona_component, Channel:voice_channel(member_info))<transacts>:void
-
-    @available {MinUploadedAtFNVersion := 4000}
-    # Retrieve the persona and channel the player is currently bound to prompt.
-    (Player:player).GetConversationTarget<native><public>()<reads><decides>:tuple(persona_component, voice_channel(has_voice_member_info))
-
-    @available {MinUploadedAtFNVersion := 4000}
-    # Unbind player from prompting personas
-    (Player:player).ClearConversationTarget<native><public>()<transacts>:void
-
-    @available {MinUploadedAtFNVersion := 4000}
-    # The persona voice used when converting text-to-voice
-    voice_model<native><public> := class<abstract><epic_internal>:
-
-    @available {MinUploadedAtFNVersion := 4000}
-    # Comic, High, Warm
-    brite_bomber_voice<final><public> := class<epic_internal>(voice_model):
-
-    @available {MinUploadedAtFNVersion := 4000}
-    # Refined, Med, Warm
-    elmira_voice<final><public> := class(voice_model):
-
-    @available {MinUploadedAtFNVersion := 4000}
-    # Glamorous, Animated, warm
-    helsie_midnight_voice<final><public> := class(voice_model):
-
-    @available {MinUploadedAtFNVersion := 4000}
-    # Tough, Low, Gravelly
-    mancake_voice<final><public> := class<epic_internal>(voice_model):
-
-    @available {MinUploadedAtFNVersion := 4000}
-    # Whimsical, High, Warm
-    munitions_master_voice<final><public> := class(voice_model):
-
-    @available {MinUploadedAtFNVersion := 4000}
-    # Refined, Med, Natural
-    peely_voice<final><public> := class<epic_internal>(voice_model):
-
-    @available {MinUploadedAtFNVersion := 4000}
-    # Narrator, Low, Warm
-    terns_voice<final><public> := class(voice_model):
-
-    @available {MinUploadedAtFNVersion := 4000}
-    # Whimsical, High, Warm
-    lexa_hexbringer_voice<final><public> := class(voice_model):
-
-    @available {MinUploadedAtFNVersion := 4000}
-    # Whimsical, Med, Warm
-    battle_gamer_mae_voice<final><public> := class(voice_model):
-
-    @available {MinUploadedAtFNVersion := 4000}
-    # Tough, Med, Natural
-    halley_voice<final><public> := class(voice_model):
-
-    @available {MinUploadedAtFNVersion := 4000}
-    # Tough, Low, Natural
-    aura_voice<final><public> := class(voice_model):
-
-    @available {MinUploadedAtFNVersion := 4000}
-    # Cinematic, Med, Natural
-    brute_gunner_voice<final><public> := class(voice_model):
-
-    @available {MinUploadedAtFNVersion := 4000}
-    # Comic, Med, Natural
-    field_commander_voice<final><public> := class(voice_model):
-
-    @available {MinUploadedAtFNVersion := 4000}
-    # Cinematic, High, Natural
-    ziggy_voice<final><public> := class<epic_internal>(voice_model):
-
-    @available {MinUploadedAtFNVersion := 4000}
-    # Whimsical, Med, Natural
-    haylee_skye_voice<final><public> := class<epic_internal>(voice_model):
-
-    @available {MinUploadedAtFNVersion := 4000}
-    # Comic, High, Natural
-    orin_voice<final><public> := class(voice_model):
-
-    @available {MinUploadedAtFNVersion := 4000}
-    # Narrator, Med, Warm
-    moxie_voice<final><public> := class(voice_model):
-
-    @available {MinUploadedAtFNVersion := 4000}
-    # Narrator, Low, Warm
-    kor_voice<final><public> := class<epic_internal>(voice_model):
-
-    @available {MinUploadedAtFNVersion := 4000}
-    # Cinematic, Med, Warm
-    clover_swift_voice<final><public> := class(voice_model):
-
-    @available {MinUploadedAtFNVersion := 4000}
-    # Comic, High, Natural
-    chase_voice<final><public> := class(voice_model):
-
-    @available {MinUploadedAtFNVersion := 4000}
-    # Cinematic, Med, Natural
-    fishstick_voice<final><public> := class<epic_internal>(voice_model):
-
-    @available {MinUploadedAtFNVersion := 4000}
-    # Refined, Med, Warm
-    guild_voice<final><public> := class(voice_model):
-
-    @available {MinUploadedAtFNVersion := 4000}
-    # Whimsical, High, Warm
-    sunspot_voice<final><public> := class(voice_model):
-
-    @available {MinUploadedAtFNVersion := 4000}
-    # Tough, High, Warm
-    the_imagined_voice<final><public> := class<epic_internal>(voice_model):
-
-    @available {MinUploadedAtFNVersion := 4000}
-    # Tough, High, Natural
-    red_ruin_joni_voice<final><public> := class<epic_internal>(voice_model):
-
-    @available {MinUploadedAtFNVersion := 4000}
-    # Glamorous, Low, Natural
-    nezumi_voice<final><public> := class(voice_model):
-
-    @available {MinUploadedAtFNVersion := 4000}
-    # Glamorous, Med, Natural
-    magnus_voice<final><public> := class(voice_model):
-
-    @available {MinUploadedAtFNVersion := 4000}
-    revolt_voice<final><public> := class(voice_model):
-
-    @available {MinUploadedAtFNVersion := 4000}
-    tomatohead_voice<final><public> := class<epic_internal>(voice_model):
-
-    @available {MinUploadedAtFNVersion := 4000}
-    raven_voice<final><public> := class<epic_internal>(voice_model):
-
-    @available {MinUploadedAtFNVersion := 4000}
-    cuddle_team_leader_voice<final><public> := class<epic_internal>(voice_model):
-
-    @available {MinUploadedAtFNVersion := 4000}
-    midas_voice<final><public> := class<epic_internal>(voice_model):
-
-    @available {MinUploadedAtFNVersion := 4000}
-    mecha_team_leader_voice<final><public> := class<epic_internal>(voice_model):
-
-    @available {MinUploadedAtFNVersion := 4000}
-    jonesy_voice<final><public> := class<epic_internal>(voice_model):
-
-    @available {MinUploadedAtFNVersion := 4000}
-    hope_voice<final><public> := class<epic_internal>(voice_model):
-
-    @available {MinUploadedAtFNVersion := 4100}
-    @attribscope_data
-    @customattribhandler
-    ai_description_attribute<public> := class<computes><internal>(attribute):
-        Description<public>:string
-
-    @available {MinUploadedAtFNVersion := 4100}
-    ai_description<constructor><public>(Description:string)<computes>:ai_description_attribute = external {}
-
-using {/Verse.org/Native}
-@available {MinUploadedAtFNVersion := 4110}
-# Module import path: /UnrealEngine.com/Progression
-(/UnrealEngine.com:)Progression<public> := module:
-    using {/Verse.org}
-    using {/Fortnite.com/Marketplace}
-    @experimental
-    # Grants an entitlement to each eligible participant.
-    entitlement_quest_reward<native><public> := class(quest_reward):
-        # The entitlement type to grant.
-        var Entitlement<native><public>:concrete_subtype(entitlement)
-
-        # Quantity per participant.
-        var Quantity<native><public>:int = external {}
-
-        # Iterates EligibleParticipants, resolves each participant's agent as a player,
-        # and grants the entitlement via the platform entitlement service.
-        GrantReward<override><native><final>(EligibleParticipants:[](/Verse.org:)Progression.quest_participant)<transacts>:result(void, []grant_quest_reward_error)
-
-    @experimental
-    # Tracks numeric progress toward a required count.
-    # Complete when Progress >= RequiredCount.
-    progress_quest_objective<native><public> := class(quest_objective):
-        # Returns progress in "X / Y" format.
-        GetProgress<override><native><final>()<reads>:message
-
-        # Succeeds if Progress >= RequiredCount.
-        IsComplete<override><native><final>()<reads><decides>:void
-
-        # Sets current progress. Clamped to [0, RequiredCount].
-        SetProgress<native><final><public>(Amount:float)<transacts>:void
-
-        # Sets the target count. Clamped to [1, MaxFloat].
-        SetRequiredCount<native><final><public>(Amount:float)<transacts>:void
-
-        # Current progress toward RequiredCount.
-        var<private> Progress<native><public>:float = external {}
-
-        # Target count for completion.
-        var<private> RequiredCount<native><public>:float
-
-    using {/Verse.org/Presentation}
-    using {/Verse.org/Assets}
-    @experimental
-    # Standard quest that follows the "do x, get y" paradigm.
-    # Auto-completion: when Objective.IsComplete() succeeds, calls Complete() automatically.
-    # Auto-rewarding: on completion, rewards are granted to eligible participants
-    # via GetRecipients() then GrantReward().
-    basic_quest<native><public> := class<abstract>((/Verse.org:)Progression.quest, has_icon, has_description):
-        # Replaces the progression model on a live quest. Auto-completes if the new objective is
-        # already completed.
-        SetObjective<native><final><public>(InObjective:quest_objective)<transacts>:void
-
-        # Progression model for the quest.
-        var<private> Objective<native><public>:quest_objective
-
-        # Rewards granted to eligible participants on completion.
-        var Rewards<native><public>:[]quest_reward = external {}
-
-    @experimental
-    # Abstract base class for all quest objectives.
-    quest_objective<native><public> := class<abstract>(has_icon, has_description):
-        # Returns a progress message (e.g. "3 / 10").
-        GetProgress<native><native_callable><public>()<reads>:message
-
-        # Determines which participants can contribute to this objective.
-        # Override to customize contributor selection.
-        # Default: all participants where Info.Contributes = true.
-        GetContributors<native><native_callable><public>(Memberships:[](/Verse.org:)Progression.quest_membership)<reads>:[](/Verse.org:)Progression.quest_participant
-
-        # Succeeds if this objective is currently complete.
-        IsComplete<native><native_callable><public>()<reads><decides>:void
-
-        # Signals ProgressEvent. Call from a subclass to notify progress subscribers.
-        SignalProgressEvent<native><final><protected>()<transacts>:void
-
-        # Signaled when this objective is considered complete.
-        CompleteEvent<native><final><public>:listenable(quest_objective) = external {}
-
-        # Signaled when this objective's progress changes. Payload: this objective.
-        ProgressEvent<native><final><public>:listenable(quest_objective) = external {}
-
-    @experimental
-    # Returned when a reward cannot be granted.
-    grant_quest_reward_error<native><public> := class:
-
-    @experimental
-    # Abstract base class for all quest rewards.
-    quest_reward<native><public> := class<abstract>(has_icon, has_description):
-        # Determines which participants should receive this reward.
-        # Override to customize recipient selection.
-        # Default: all participants where Info.Receives = true.
-        GetRecipients<native><native_callable><public>(Memberships:[](/Verse.org:)Progression.quest_membership)<reads>:[](/Verse.org:)Progression.quest_participant
-
-        # Grants this reward to the eligible participants.
-        GrantReward<native><native_callable><public>(EligibleParticipants:[](/Verse.org:)Progression.quest_participant)<transacts>:result(void, []grant_quest_reward_error)
-
-        # Signaled after this reward has been granted to recipients.
-        GrantEvent<native><final><public>:listenable(tuple(quest_reward, [](/Verse.org:)Progression.quest_participant)) = external {}
-
-Itemization<public> := module:
-    using {/Verse.org/Simulation}
-    using {/Verse.org/Native}
-    using {/Verse.org/SceneGraph}
-    add_item_result<native><public> := class<epic_internal>:
-        # Items that were newly added to this inventory as a result of the transaction.
-        AddedItems<native><public>:[]entity
-
-        # Items whose stack size changed as a result of the transaction, and the previous stack size value.
-        ModifiedItems<native><public>:[]tuple(entity, int)
-
-    remove_item_result<native><public> := class<epic_internal>:
-        # The inventory which the item was removed from.
-        Inventory<native><public>:inventory_component
-
-        # Total stack count of items removed as a result of this transaction.
-        RemovedAmount<native><public>:int
-
-        # Items that were removed from this inventory as a result of the transaction.
-        RemovedItems<native><public>:[]entity
-
-        # Item whose stack size changed as a result of the transaction.
-        ModifiedItem<native><public>:?tuple(entity, int)
-
-    equip_item_result<native><public> := class<epic_internal>:
-        Item<native><public>:entity
-
-    unequip_item_result<native><public> := class<epic_internal>:
-        Item<native><public>:entity
-
-    # When adding an item, 'find_inventory_event' is used as a first pass to find the best inventory for an item. It is sent downwards.
-    # 'add_item_query_event' can be used to veto inventory choices. It is sent upwards.
-    find_inventory_event<native><public> := class<epic_internal>(scene_event):
-        ItemComponent<native><public>:item_component
-
-        var ChosenInventory<native><public>:?inventory_component = external {}
-
-        var ChosenInventoryPriority<native><public>:float = external {}
-
-    add_item_error<native><public> := class<computes>:
-
-    # When adding an item, 'find_inventory_event' is used as a first pass to find the best inventory for an item. It is sent downwards.
-    # 'add_item_query_event' can be used to veto inventory choices. It is sent upwards.
-    add_item_query_event<native><public> := class<epic_internal>(scene_event):
-        Item<native><public>:item_component
-
-        Inventory<native><public>:inventory_component
-
-        var<private> Errors<native><public>:[]add_item_error = external {}
-
-        AddError<public>(Error:add_item_error):void = external {}
-
-    remove_item_error<native><public> := class<computes>:
-
-    remove_item_query_event<native><public> := class<epic_internal>(scene_event):
-        Item<native><public>:item_component
-
-        Inventory<native><public>:inventory_component
-
-        var<private> Errors<native><public>:[]remove_item_error = external {}
-
-        AddError<public>(Error:remove_item_error):void = external {}
-
-    # Inventory components hold items. An entity with an inventory component can be considered to have an inventory.
-    # The inventory component controls which items can enter or exit.
-    # They also determine whether an item can be equipped.
-    inventory_component<native><public> := class<final_super>(component):
-        @available {MinUploadedAtFNVersion := 4000}
-        OnReceive<override><native>(SceneEvent:scene_event):logic
-
-        @available {MinUploadedAtFNVersion := 3800}
-        # Adds the item to this inventory only, ignoring sub-inventories. Fails if no items could be added.
-        AddItem<native><final><public>(Item:entity, ?AllowMergeItems:logic = external {})<transacts>:result(add_item_result, []add_item_error)
-
-        @available {MinUploadedAtFNVersion := 3800}
-        # Adds the item to this inventory, including sub-inventories. Fails if no items could be added.
-        AddItemDistribute<native><final><public>(Item:entity, ?AllowMergeItems:logic = external {})<transacts>:result(add_item_result, []add_item_error)
-
-        @available {MinUploadedAtFNVersion := 3800}
-        # Removes an item from this inventory or its descendent inventories. Fails if the item could not be removed.
-        RemoveItem<native><final><public>(Item:entity)<transacts>:result(remove_item_result, []remove_item_error)
-
-        # Returns a list of items within this inventory only.
-        GetItems<native><final><public>()<reads>:[]entity
-
-        @available {MinUploadedAtFNVersion := 3200}
-        # Returns a list of items (of a specific type) within this inventory only.
-        GetItems<native><final><public>(Type:castable_subtype(item_component))<reads>:[]entity
-
-        @available {MinUploadedAtFNVersion := 2930}
-        # Returns a list of all items within this inventory and its descendant inventories.
-        FindItems<native><final><public>()<reads>:generator(entity)
-
-        @available {MinUploadedAtFNVersion := 3200}
-        # Returns a list of all items (of a specific type) within this inventory and its descendant inventories.
-        FindItems<native><final><public>(Type:castable_subtype(item_component))<reads>:[]entity
-
-        # Returns a list of sub-inventories of this inventory only.
-        GetInventories<native><final><public>()<reads>:[]inventory_component
-
-        @available {MinUploadedAtFNVersion := 2930}
-        # Returns a list of all sub-inventories within this inventory and its descendant inventories.
-        FindInventories<native><final><public>()<reads>:generator(inventory_component)
-
-        GetEquippedItems<final><native><public>():[]entity
-
-        AddItemEvent<native><final><public>:listenable(add_item_result) = external {}
-
-        RemoveItemEvent<native><final><public>:listenable(remove_item_result) = external {}
-
-        EquipItemEvent<native><final><public>:listenable(equip_item_result) = external {}
-
-        UnequipItemEvent<native><final><public>:listenable(unequip_item_result) = external {}
-
-    @available {MinUploadedAtFNVersion := 3800}
-    # Returns a failure reason (such as being full) if the provided item entity cannot be added. Does not consider sub-inventories.
-    (Inventory:inventory_component).CanAddItem<native><public>(Item:entity, ?AllowMergeItems:logic = external {})<transacts>:result(false, []add_item_error)
-
-    @available {MinUploadedAtFNVersion := 3800}
-    # Returns a failure reason (such as being full) if the provided item entity cannot be added. AddItemDistribute allows the item to enter sub-inventories.
-    (Inventory:inventory_component).CanAddItemDistribute<native><public>(Item:entity, ?AllowMergeItems:logic = external {})<transacts>:result(false, []add_item_error)
-
-    @available {MinUploadedAtFNVersion := 3800}
-    # Returns a failure reason if the provided item is not present or cannot be removed.
-    (Inventory:inventory_component).CanRemoveItem<native><public>(Item:entity)<transacts>:result(false, []remove_item_error)
-
-    # item_category is used to classify items.
-    item_category<native><public> := class<castable><concrete><unique><allocates>:
-
-    change_equipped_result<native><public> := class<epic_internal>:
-        ItemComponent<native><public>:item_component
-
-        IsItemEquipped<native><public>:logic
-
-    change_inventory_result<native><public> := class<epic_internal>:
-        ItemComponent<native><public>:item_component
-
-        PreviousInventory<native><public>:?inventory_component
-
-        CurrentInventory<native><public>:?inventory_component
-
-    equip_item_error<native><public> := class<computes>:
-
-    equip_item_query_event<native><public> := class(scene_event):
-        Item<native><public>:item_component
-
-        var<private> Errors<native><public>:[]equip_item_error = external {}
-
-        AddError<public>(Error:equip_item_error):void = external {}
-
-    unequip_item_error<native><public> := class<computes>:
-
-    unequip_item_query_event<native><public> := class(scene_event):
-        Item<native><public>:item_component
-
-        var<private> Errors<native><public>:[]unequip_item_error = external {}
-
-        AddError<public>(Error:unequip_item_error):void = external {}
-
-    # Anything using this component should be considered an item. Required to interact with inventories.
-    item_component<native><public> := class<final_super>(component):
-        OnBeginSimulation<override>():void = external {}
-
-        OnEndSimulation<override>():void = external {}
-
-        # Returns the inventory_component this item currently resides in. Fails if it cannot find a valid parent inventory.
-        GetParentInventory<native><final><public>()<reads><decides>:inventory_component
-
-        # Succeeds if this item is considered currently within an inventory and equipped.
-        IsEquipped<native><final><public>()<reads><decides>:void
-
-        # Broadcast when this item changes inventory.
-        ChangeInventoryEvent<native><final><public>:listenable(change_inventory_result) = external {}
-
-        # Broadcast when this item is equipped or unequipped.
-        ChangeEquippedEvent<native><final><public>:listenable(change_equipped_result) = external {}
-
-        @available {MinUploadedAtFNVersion := 3800}
-        # Attempts to equip this item within the inventory it is currently in.
-        # Fails if not in an inventory or if equip_item_query_event contains any errors after querying.
-        Equip<final><native><public>()<transacts>:result(false, []equip_item_error)
-
-        @available {MinUploadedAtFNVersion := 3800}
-        # Attempts to unequip this item.
-        # Fails if not in an inventory, not currently equipped or if unequip_item_query_event contains any errors after querying.
-        Unequip<final><native><public>()<transacts>:result(false, []unequip_item_error)
-
-        @editable
-        # Add one or more category instances to help define and organize this item.
-        Categories<native><public>:[]item_category = external {}
-
-        # Removes the item from its inventory and places it in the simulation world. Works on orphaned items i.e. outside the world or any inventory.
-        #  Fails if the item is already a pickup. The transform of the item will not be altered except to unparent it from any inventory.
-        (/UnrealEngine.com/Itemization/item_component:)Drop<native><public>()<transacts><decides>:void
-
-        # Fails if this item is already in an inventory, or the inventory cannot accept the item.
-        PickUp<native><public>(Inventory:inventory_component)<transacts><decides>:void
-
-    @available {MinUploadedAtFNVersion := 3800}
-    (Item:item_component).CanEquip<native><public>()<transacts>:result(false, []equip_item_error)
-
-    @available {MinUploadedAtFNVersion := 3800}
-    (Item:item_component).CanUnequip<native><public>()<transacts>:result(false, []unequip_item_error)
-
-WebAPI<public> := module:
-    # Usage:
-    #     Licensed users create a derived version of `client_id` in their module.
-    #     The Verse class path for your derived `client_id` is then used as the 
-    #     configuration key in your backend service to map to your endpoint.
-    # 
-    #     WARNING: do not make your derived `client_id` class public. This object
-    #     type is your private key to your backend.
-    # 
-    # Example:
-    #     my_client_id<internal> := class<final><computes>(client_id)
-    #     MyClient<internal> := MakeClient(my_client_id)
-    client_id<native><public> := class<abstract><computes>:
-
-    client<native><public> := class<final><computes><internal>:
-        Get<native><public>(Path:string)<suspends>:response
-
-    response<native><public> := class<internal>:
-
-    body_response<native><public> := class<internal>(response):
-        GetBody<native><public>()<computes>:string
-
-    MakeClient<native><public>(ClientId:client_id)<converges>:client
-
-Temporary<public> := module:
-    # Module import path: /UnrealEngine.com/Temporary/UI
-    (/UnrealEngine.com/Temporary:)UI<public> := module:
-        using {/Verse.org/Colors}
-        using {/Verse.org/Assets}
-        using {/UnrealEngine.com/Temporary/SpatialMath}
-        using {/Verse.org/Simulation}
-        # Returns the `player_ui` associated with `Player`.
-        # Fails if there is no `player_ui` associated with `Player`.
-        GetPlayerUI<native><public>(Player:player)<transacts><decides>:player_ui
-
-        # The main interface for adding and removing `widget`s to a player's UI.
-        player_ui<native><public> := class<final><epic_internal>:
-            # Adds `Widget` to this `player_ui` using default `player_ui_slot` configuration options.
-            AddWidget<native><public>(Widget:widget):void
-
-            # Adds `Widget` to this `player_ui` using `Slot` for configuration options.
-            AddWidget<native><public>(Widget:widget, Slot:player_ui_slot):void
-
-            # Removes `Widget` from this `player_ui`.
-            RemoveWidget<native><public>(Widget:widget):void
-
-            # Sets the user's focus on this `Widget`. The target `Widget`must be focusable, otherwise this has no effect.
-            # If `SetFocus` is called before `AddWidget`, the `widget` will be focused after `AddWidget` is called, 
-            # unless a SetFocus is called on a different `widget` by the time `AddWidget` is called.
-            SetFocus<native><public>(Widget:widget):void
-
-        # Base class for all UI elements drawn on the `player`'s screen.
-        widget<native><public> := class<abstract><unique><epic_internal>:
-            # Shows or hides the `widget` without removing itself from the containing `player_ui`.
-            # See `widget_visibility` for details.
-            SetVisibility<native><public>(InVisibility:widget_visibility):void
-
-            # Returns the current `widget_visibility` state.
-            GetVisibility<native><public>():widget_visibility
-
-            # Enables or disables whether the `player` can interact with this `widget`.
-            SetEnabled<native><public>(InIsEnabled:logic):void
-
-            # `true` if this `widget` can be modified interactively by the player.
-            IsEnabled<native><public>():logic
-
-            # Returns the `widget`'s parent `widget`.
-            # Fails if no parent exists, such as if this `widget` is not in the `player_ui` or is itself the root `widget`.
-            GetParentWidget<native><public>()<transacts><decides>:widget
-
-            # Returns the `widget` that added this `widget` to the `player_ui`. The root `widget` will return itself.
-            # Fails if this `widget` is not in the `player_ui`.
-            GetRootWidget<native><public>()<transacts><decides>:widget
-
-        # `widget` creation configuration options.
-        player_ui_slot<native><public> := struct:
-            # Controls `widget` rendering order. Greater values will be draw in front of lesser values.
-            ZOrder<native><public>:type {_X:int where 0 <= _X, _X <= 2147483647} = external {}
-
-            # Controls `widget` input event consumption.
-            InputMode<native><public>:ui_input_mode = external {}
-
-        # `widget` input consumption mode.
-        ui_input_mode<native><public> := enum:
-            # `widget` does not consume any input.
-            None
-            # `widget` consumes all inputs
-            All
-
-        # Parameters for `event`s signalled by a `widget`.
-        widget_message<native><public> := struct:
-            # The `player` that triggered the `event`.
-            Player<native><public>:player
-
-            # The `widget` that triggered the `event`.
-            Source<native><public>:widget
-
-        # Used by `widget.SetVisibility` determine how a `widget` is shown in the user interface.
-        widget_visibility<native><public> := enum:
-            # The `widget` is visible and occupies layout space.
-            Visible
-            # The `widget` is invisible and does not occupy layout space.
-            Collapsed
-            # The `widget` is invisible and occupies layout space.
-            Hidden
-
-        # Used by`widget` orientation modes.
-        orientation<native><public> := enum:
-            # Orient `widget`s from left to right.
-            Horizontal
-            # Orient `widget`s from top to bottom.
-            Vertical
-
-        # `widget` horizontal alignment mode.
-        horizontal_alignment<native><public> := enum:
-            # Center `widget` horizontally within the slot.
-            Center
-            # Align `widget` to the left of the slot.
-            Left
-            # Align `widget` to the right of the slot.
-            Right
-            # `widget` fills the slot horizontally.
-            Fill
-
-        # `widget` vertical alignment mode.
-        vertical_alignment<native><public> := enum:
-            # Center `widget` vertically within the slot.
-            Center
-            # Align `widget` to the top of the slot.
-            Top
-            # Align `widget` to the bottom of the slot.
-            Bottom
-            # `widget` fills the slot vertically.
-            Fill
-
-        # The anchors of a `widget` determine its the position and sizing relative to its parent.
-        # `anchor`s range from `(0.0, 0.0)` (left, top) to `(1.0, 1.0)` (right, bottom).
-        anchors<native><public> := struct:
-            # Holds the minimum anchors, (left, top). The valid range is between `0.0` and `1.0`.
-            Minimum<native><public>:vector2 = external {}
-
-            # Holds the maximum anchors, (right, bottom). The valid range is between `0.0` and `1.0`.
-            Maximum<native><public>:vector2 = external {}
-
-        # Specifies the gap outside each edge separating a `widget` from its neighbors.
-        # Distance is measured in units where `1.0` unit is the width of a pixel at 1080p resolution.
-        margin<native><public> := struct:
-            # The left edge spacing.
-            Left<native><public>:float = external {}
-
-            # The top edge spacing.
-            Top<native><public>:float = external {}
-
-            # The right edge spacing.
-            Right<native><public>:float = external {}
-
-            # The bottom edge spacing.
-            Bottom<native><public>:float = external {}
-
-        # Button is a container of a single child widget slot and fires the OnClick event when the button is clicked.
-        button<native><public> := class<final>(widget):
-            # The child widget of the button. Used only during initialization of the widget and not modified by SetSlot.
-            Slot<native><public>:button_slot
-
-            # Sets the child widget slot.
-            SetWidget<native><public>(InSlot:button_slot):void
-
-            # Subscribable event that fires when the button is clicked.
-            OnClick<public>():listenable(widget_message) = external {}
-
-            HighlightEvent<public>():listenable(widget_message) = external {}
-
-            UnhighlightEvent<public>():listenable(widget_message) = external {}
-
-            # The UI input action that will trigger the Click event of this button.
-            var TriggeringInputAction<public>:?input_action(logic) = external {}
-
-        # Slot for button widget.
-        button_slot<native><public> := struct:
-            # The widget assigned to this slot.
-            Widget<native><public>:widget
-
-            # Horizontal alignment of the widget inside the slot.
-            HorizontalAlignment<native><public>:horizontal_alignment = external {}
-
-            # Vertical alignment of the widget inside the slot.
-            VerticalAlignment<native><public>:vertical_alignment = external {}
-
-            # Empty distance in pixels that surrounds the widget inside the slot. Assumes 1080p resolution.
-            Padding<native><public>:margin = external {}
-
-        # Canvas is a container widget that allows for arbitrary positioning of widgets in the canvas' slots.
-        canvas<native><public> := class<final>(widget):
-            # The child widgets of the canvas. Used only during initialization of the widget and not modified by Add/RemoveWidget.
-            Slots<native><public>:[]canvas_slot = external {}
-
-            # Adds a new child slot to the canvas.
-            AddWidget<native><public>(Slot:canvas_slot):void
-
-            # Removes a slot containing the given widget.
-            RemoveWidget<native><public>(Widget:widget):void
-
-        # Slot for a canvas widget.
-        canvas_slot<native><public> := struct:
-            # The border for the margin and how the widget is resized with its parent.
-            # Values are defined between 0.0 and 1.0.
-            Anchors<native><public>:anchors = external {}
-
-            # The offset that defined the size and position of the widget.
-            # When the anchors are well defined, the Offsets.Left represent the distance in pixels from the Anchors Minimum.X, the Offsets.Bottom represent the distance in pixel from the Anchors Maximum.Y, effectively controlling the desired widget size. When the anchors are not well defined, the Offsets.Left and Offsets.Top represent the widget position and Offsets.Right and Offset.Bottom represent the widget size.
-            Offsets<native><public>:margin = external {}
-
-            # When true we use the widget's desired size. The size calculated by the Offsets is ignored.
-            SizeToContent<native><public>:logic = external {}
-
-            # Alignment is the pivot/origin point of the widget.
-            # Starting in the upper left at (0.0,0.0), ending in the lower right at (1.0,1.0).
-            Alignment<native><public>:vector2 = external {}
-
-            # Z Order of this slot relative to other slots in this canvas panel.
-            # Higher values are rendered last (and so they will appear to be on top)
-            ZOrder<native><public>:type {_X:int where 0 <= _X, _X <= 2147483647} = external {}
-
-            # The widget assigned to this slot.
-            Widget<native><public>:widget
-
-        # Make a canvas slot for fixed position widget.
-        # If Size is set, then the Offsets is calculated and the SizeToContent is set to false.
-        # If Size is not set, then Right and Bottom are set to zero and are not used. The widget size will be automatically calculated. The SizeToContent is set to true.
-        # The widget is not anchored and will not move if the parent is resized.
-        # The Anchors is set to zero.
-        MakeCanvasSlot<native><public>(Widget:widget, Position:vector2, ?Size:vector2 = external {}, ?ZOrder:type {_X:int where 0 <= _X, _X <= 2147483647} = external {}, ?Alignment:vector2 = external {})<computes>:canvas_slot
-
-        # A solid color widget.
-        color_block<native><public> := class<final>(widget):
-            # The color of the widget. Used only during initialization of the widget and not modified by SetColor.
-            DefaultColor<native><public>:color = external {}
-
-            # The opacity of the widget. Used only during initialization of the widget and not modified by SetOpacity.
-            DefaultOpacity<native><public>:type {_X:float where 0.000000 <= _X, _X <= 1.000000} = external {}
-
-            # The size this widget desired to be displayed in. Used only during initialization of the widget and not modified by SetDesiredSize.
-            DefaultDesiredSize<native><public>:vector2 = external {}
-
-            # Sets the widget's color.
-            SetColor<native><public>(InColor:color):void
-
-            # Gets the widget's color.
-            GetColor<native><public>():color
-
-            # Sets the widgets's opacity.
-            SetOpacity<native><public>(InOpacity:type {_X:float where 0.000000 <= _X, _X <= 1.000000}):void
-
-            # Gets the widget's opacity.
-            GetOpacity<native><public>():type {_X:float where 0.000000 <= _X, _X <= 1.000000}
-
-            # Sets the size this widget desired to be displayed in.
-            SetDesiredSize<native><public>(InDesiredSize:vector2):void
-
-            # Gets the size this widget desired to be displayed in.
-            GetDesiredSize<native><public>():vector2
-
-        # Tiling options values
-        image_tiling<native><public> := enum:
-            # Stretch the image to fit the available space.
-            Stretch
-            # Repeat/Wrap the image to fill the available space.
-            Repeat
-
-        # A widget to display a texture.
-        texture_block<native><public> := class(widget):
-            # The image to render. Used only during initialization of the widget and not modified by SetImage.
-            DefaultImage<native><public>:texture
-
-            # Tinting applied to the image. Used only during initialization of the widget and not modified by SetTint.
-            DefaultTint<native><public>:color = external {}
-
-            # The size this widget desired to be displayed in. Used only during initialization of the widget and not modified by SetDesiredSize.
-            DefaultDesiredSize<native><public>:vector2 = external {}
-
-            # The horizontal tiling option. Used only during initialization of the widget and not modified by SetTiling.
-            DefaultHorizontalTiling<native><public>:image_tiling = external {}
-
-            # The vertical tiling option. Used only during initialization of the widget and not modified by SetTiling.
-            DefaultVerticalTiling<native><public>:image_tiling = external {}
-
-            # Sets the image to render.
-            SetImage<native><public>(InImage:texture):void
-
-            # Gets the image to render.
-            GetImage<native><public>():texture
-
-            # Sets the tint applied to the image.
-            SetTint<native><public>(InColor:color):void
-
-            # Gets the tint applied to the image.
-            GetTint<native><public>():color
-
-            # Sets the size this widget desired to be displayed in.
-            SetDesiredSize<native><public>(InDesiredSize:vector2):void
-
-            # Gets the size this widget desired to be displayed in.
-            GetDesiredSize<native><public>():vector2
-
-            # Sets the tiling option when the image is smaller than the allocated size.
-            SetTiling<native><public>(InHorizontalTiling:image_tiling, InVerticalTiling:image_tiling):void
-
-            # Gets the tiling option.
-            GetTiling<native><public>():tuple(image_tiling, image_tiling)
-
-        # A widget to display a material.
-        material_block<native><public> := class(widget):
-            # The image to render. Used only during initialization of the widget and not modified by SetImage.
-            DefaultImage<native><public>:material
-
-            # Tinting applied to the image. Used only during initialization of the widget and not modified by SetTint.
-            DefaultTint<native><public>:color = external {}
-
-            # The size this widget desired to be displayed in. Used only during initialization of the widget and not modified by SetDesiredSize.
-            DefaultDesiredSize<native><public>:vector2 = external {}
-
-            # Sets the image to render.
-            SetImage<native><public>(InImage:material):void
-
-            # Gets the image to render.
-            GetImage<native><public>():material
-
-            # Sets the tint applied to the image.
-            SetTint<native><public>(InColor:color):void
-
-            # Gets the tint applied to the image.
-            GetTint<native><public>():color
-
-            # Sets the size this widget desired to be displayed in.
-            SetDesiredSize<native><public>(InDesiredSize:vector2):void
-
-            # Gets the size this widget desired to be displayed in.
-            GetDesiredSize<native><public>():vector2
-
-        # Overlay is a container consisting of widgets stacked on top of each other.
-        overlay<native><public> := class<final>(widget):
-            # The child widgets of the overlay. Used only during initialization of the widget and not modified by Add/RemoveWidget.
-            Slots<native><public>:[]overlay_slot = external {}
-
-            # Add a new child slot to the overlay. Slots are added at the end.
-            AddWidget<native><public>(Slot:overlay_slot):void
-
-            # Removes a slot containing the given widget
-            RemoveWidget<native><public>(Widget:widget):void
-
-        # Slot for an overlay widget
-        overlay_slot<native><public> := struct:
-            # The widget assigned to this slot.
-            Widget<native><public>:widget
-
-            # Horizontal alignment of the widget inside the slot.
-            # This alignment is only applied after the layout space for the widget slot is created and determines the widget alignment within that space.
-            HorizontalAlignment<native><public>:horizontal_alignment = external {}
-
-            # Vertical alignment of the widget inside the slot.
-            # This alignment is only applied after the layout space for the widget slot is created and determines the widget alignment within that space.
-            VerticalAlignment<native><public>:vertical_alignment = external {}
-
-            # Empty distance in pixels that surrounds the widget inside the slot. Assumes 1080p resolution.
-            Padding<native><public>:margin = external {}
-
-        # Stack box is a container of a list of widgets stacked either vertically or horizontally.
-        stack_box<native><public> := class<final>(widget):
-            # The child widgets of the stack box. Used only during initialization of the widget and not modified by Add/RemoveWidget.
-            Slots<native><public>:[]stack_box_slot = external {}
-
-            # The orientation of the stack box. Either stack widgets horizontal or vertical.
-            Orientation<native><public>:orientation
-
-            # Add a new child slot to the stack box. Slots are added at the end.
-            AddWidget<native><public>(Slot:stack_box_slot):void
-
-            # Removes a slot containing the given widget
-            RemoveWidget<native><public>(Widget:widget):void
-
-        # Slot for a stack_box widget
-        stack_box_slot<native><public> := struct:
-            # The widget assigned to this slot.
-            Widget<native><public>:widget
-
-            # Horizontal alignment of the widget inside the slot.
-            # This alignment is only applied after the layout space for the widget slot is created and determines the widget alignment within that space.
-            HorizontalAlignment<native><public>:horizontal_alignment = external {}
-
-            # Vertical alignment of the widget inside the slot.
-            # This alignment is only applied after the layout space for the widget slot is created and determines the widget alignment within that space.
-            VerticalAlignment<native><public>:vertical_alignment = external {}
-
-            # Empty distance in pixels that surrounds the widget inside the slot. Assumes 1080p resolution.
-            Padding<native><public>:margin = external {}
-
-            # The available space will be distributed proportionally.
-            # If not set, the slot will use the desired size of the widget.
-            Distribution<native><public>:?float = external {}
-
-        # Text justification values:
-        #   Left: Justify the text logically to the left based on current culture.
-        #   Center: Justify the text in the center.
-        #   Right: Justify the text logically to the right based on current culture.
-        # The Left and Right value will flip when the local culture is right-to-left.
-        text_justification<native><public> := enum:
-            Left
-            Center
-            Right
-            InvariantLeft
-            InvariantRight
-
-        # Text overflow policy values:
-        #   Clip: Overflowing text will be clipped.
-        #   Ellipsis: Overflowing text will be replaced with an ellipsis.
-        text_overflow_policy<native><public> := enum:
-            Clip
-            Ellipsis
-
-        # Text wrapping policy values:
-        #   LineBreak: Allows breaking a line only at line-break iterator for wrapping.
-        #   PerCharacter: Allows breaking a line after any character for wrapping.
-        text_wrapping_policy<native><public> := enum:
-            LineBreak
-            PerCharacter
-
-        # Base widget for text widget.
-        text_base<native><public> := class<abstract>(widget):
-            # The text to display to the user. Used only during initialization of the widget and not modified by SetText.
-            DefaultText<native><localizes><public>:message = external {}
-
-            # The color of the displayed text. Used only during initialization of the widget and not modified by SetTextColor.
-            DefaultTextColor<native><public>:color = external {}
-
-            # The size of the displayed text. Used only during initialization of the widget and not modified by SetTextSize.
-            DefaultTextSize<native><public>:float = external {}
-
-            # The opacity of the displayed text. Used only during initialization of the widget and not modified by SetTextOpacity.
-            DefaultTextOpacity<native><public>:type {_X:float where 0.000000 <= _X, _X <= 1.000000} = external {}
-
-            # The justification to display to the user. Used only during initialization of the widget and not modified by SetJustification.
-            DefaultJustification<native><public>:text_justification = external {}
-
-            # The policy that determine what happens when the text is longer than its allowed length.
-            # Used only during initialization of the widget and not modified by SetOverflowPolicy.
-            DefaultOverflowPolicy<native><public>:text_overflow_policy = external {}
-
-            # Whether the text should be automatically wrapped.
-            var AutoWrap<public>:logic = external {}
-
-            # Whether text wraps onto a new line when it's length exceeds this width; if this value is zero or negative, no wrapping occurs.
-            var WrapWidth<public>:float = external {}
-
-            # The wrapping policy to determine where the line can be broken.
-            var WrappingPolicy<public>:text_wrapping_policy = external {}
-
-            # Sets the text displayed in the widget.
-            SetText<native><public>(InText:message):void
-
-            # Gets the text currently in the widget.
-            GetText<native><public>():string
-
-            # Sets the text justification in the widget.
-            SetJustification<native><public>(InJustification:text_justification):void
-
-            # Gets the text justification in the widget.
-            GetJustification<native><public>():text_justification
-
-            # Sets the policy that determine what happens when the text is longer than its allowed length.
-            SetOverflowPolicy<native><public>(InOverflowPolicy:text_overflow_policy):void
-
-            # Gets the policy that determine what happens when the text is longer than its allowed length.
-            GetOverflowPolicy<native><public>():text_overflow_policy
-
-            # Sets the color of the displayed text.
-            SetTextColor<native><public>(InColor:color):void
-
-            # Gets the color of the displayed text.
-            GetTextColor<native><public>():color
-
-            # Sets the size of the displayed text.
-            SetTextSize<native><public>(InSize:float):void
-
-            # Gets the size of the displayed text.
-            GetTextSize<native><public>():float
-
-            # Sets the opacity of the displayed text.
-            SetTextOpacity<native><public>(InOpacity:type {_X:float where 0.000000 <= _X, _X <= 1.000000}):void
-
-            # Gets the opacity of the displayed text.
-            GetTextOpacity<native><public>():type {_X:float where 0.000000 <= _X, _X <= 1.000000}
-
-    # Module import path: /UnrealEngine.com/Temporary/Curves
-    Curves<public> := module:
-        editable_curve<native><public> := class<final><concrete>:
-            # Evaluates this float curve at the specified time and returns the result as a float
-            Evaluate<native><public>(Time:float):float
-
-    # Module import path: /UnrealEngine.com/Temporary/Diagnostics
-    (/UnrealEngine.com/Temporary:)Diagnostics<public> := module:
-        using {/UnrealEngine.com/Temporary/SpatialMath}
-        using {/Verse.org/Colors}
-        using {/Verse.org/SpatialMath}
-        # Enumerated presets for policies describing a desired draw duration.
-        debug_draw_duration_policy<native><public> := enum:
-            SingleFrame
-            FiniteDuration
-            Persistent
-
-        # debug_draw_channel is the base class used to define debug draw channels.
-        debug_draw_channel<native><public> := class<abstract>:
-
-        # debug draw class to draw debug shapes on screen.
-        debug_draw<native><public> := class:
-            # Channel will be used to clear specific debug draw.
-            Channel<native><public>:subtype(debug_draw_channel) = external {}
-
-            # Show Debug Draw for the channel for all users.
-            ShowChannel<native><public>()<transacts>:void
-
-            # Hide Debug Draw for the channel for all users.
-            HideChannel<native><public>()<transacts>:void
-
-            # Clears all debug draw for the channel.
-            ClearChannel<native><public>()<transacts>:void
-
-            # Clears all debug draw from this debug_draw instance.
-            Clear<native><public>()<transacts>:void
-
-            # Draws a sphere at the named location, and using the provided draw parameters.
-            DrawSphere<native><public>(Center:(/Verse.org/SpatialMath:)vector3, ?Radius:float = external {}, ?Color:color = external {}, ?NumSegments:int = external {}, ?Thickness:float = external {}, ?DrawDurationPolicy:debug_draw_duration_policy = external {}, ?Duration:float = external {})<transacts>:void
-
-            # Draws a sphere at the named location, and using the provided draw parameters.
-            DrawSphere<public>(Center:(/UnrealEngine.com/Temporary/SpatialMath:)vector3, ?Radius:float = external {}, ?Color:color = external {}, ?NumSegments:int = external {}, ?Thickness:float = external {}, ?DrawDurationPolicy:debug_draw_duration_policy = external {}, ?Duration:float = external {})<transacts>:void = external {}
-
-            # Draws a box at the named location, and using the provided draw parameters
-            DrawBox<native><public>(Center:(/Verse.org/SpatialMath:)vector3, Rotation:(/Verse.org/SpatialMath:)rotation, ?Extent:(/Verse.org/SpatialMath:)vector3 = external {}, ?Color:color = external {}, ?Thickness:float = external {}, ?DrawDurationPolicy:debug_draw_duration_policy = external {}, ?Duration:float = external {})<transacts>:void
-
-            # Draws a box at the named location, and using the provided draw parameters
-            DrawBox<public>(Center:(/UnrealEngine.com/Temporary/SpatialMath:)vector3, Rotation:(/UnrealEngine.com/Temporary/SpatialMath:)rotation, ?Extent:(/UnrealEngine.com/Temporary/SpatialMath:)vector3 = external {}, ?Color:color = external {}, ?Thickness:float = external {}, ?DrawDurationPolicy:debug_draw_duration_policy = external {}, ?Duration:float = external {})<transacts>:void = external {}
-
-            # Draws a capsule at the named location, and using the provided draw parameters.
-            DrawCapsule<native><public>(Center:(/Verse.org/SpatialMath:)vector3, Rotation:(/Verse.org/SpatialMath:)rotation, ?Height:float = external {}, ?Radius:float = external {}, ?Color:color = external {}, ?Thickness:float = external {}, ?DrawDurationPolicy:debug_draw_duration_policy = external {}, ?Duration:float = external {})<transacts>:void
-
-            # Draws a capsule at the named location, and using the provided draw parameters.
-            DrawCapsule<public>(Center:(/UnrealEngine.com/Temporary/SpatialMath:)vector3, Rotation:(/UnrealEngine.com/Temporary/SpatialMath:)rotation, ?Height:float = external {}, ?Radius:float = external {}, ?Color:color = external {}, ?Thickness:float = external {}, ?DrawDurationPolicy:debug_draw_duration_policy = external {}, ?Duration:float = external {})<transacts>:void = external {}
-
-            # Draws a cone at the named location, and using the provided draw parameters.
-            DrawCone<native><public>(Origin:(/Verse.org/SpatialMath:)vector3, Direction:(/Verse.org/SpatialMath:)vector3, ?Height:float = external {}, ?NumSides:int = external {}, ?AngleWidthRadians:float = external {}, ?AngleHeightRadians:float = external {}, ?Color:color = external {}, ?Thickness:float = external {}, ?DrawDurationPolicy:debug_draw_duration_policy = external {}, ?Duration:float = external {})<transacts>:void
-
-            # Draws a cone at the named location, and using the provided draw parameters.
-            DrawCone<public>(Origin:(/UnrealEngine.com/Temporary/SpatialMath:)vector3, Direction:(/UnrealEngine.com/Temporary/SpatialMath:)vector3, ?Height:float = external {}, ?NumSides:int = external {}, ?AngleWidthRadians:float = external {}, ?AngleHeightRadians:float = external {}, ?Color:color = external {}, ?Thickness:float = external {}, ?DrawDurationPolicy:debug_draw_duration_policy = external {}, ?Duration:float = external {})<transacts>:void = external {}
-
-            # Draws a cylinder at the named location, and using the provided draw parameters.
-            DrawCylinder<native><public>(Start:(/Verse.org/SpatialMath:)vector3, End:(/Verse.org/SpatialMath:)vector3, ?NumSegments:int = external {}, ?Radius:float = external {}, ?Color:color = external {}, ?Thickness:float = external {}, ?DrawDurationPolicy:debug_draw_duration_policy = external {}, ?Duration:float = external {})<transacts>:void
-
-            # Draws a cylinder at the named location, and using the provided draw parameters.
-            DrawCylinder<public>(Start:(/UnrealEngine.com/Temporary/SpatialMath:)vector3, End:(/UnrealEngine.com/Temporary/SpatialMath:)vector3, ?NumSegments:int = external {}, ?Radius:float = external {}, ?Color:color = external {}, ?Thickness:float = external {}, ?DrawDurationPolicy:debug_draw_duration_policy = external {}, ?Duration:float = external {})<transacts>:void = external {}
-
-            # Draws a line from Start to End locations, and using the provided draw parameters.
-            DrawLine<native><public>(Start:(/Verse.org/SpatialMath:)vector3, End:(/Verse.org/SpatialMath:)vector3, ?Color:color = external {}, ?Thickness:float = external {}, ?DrawDurationPolicy:debug_draw_duration_policy = external {}, ?Duration:float = external {})<transacts>:void
-
-            # Draws a line from Start to End locations, and using the provided draw parameters.
-            DrawLine<public>(Start:(/UnrealEngine.com/Temporary/SpatialMath:)vector3, End:(/UnrealEngine.com/Temporary/SpatialMath:)vector3, ?Color:color = external {}, ?Thickness:float = external {}, ?DrawDurationPolicy:debug_draw_duration_policy = external {}, ?Duration:float = external {})<transacts>:void = external {}
-
-            # Draws a point at the named location, and using the provided draw parameters.
-            DrawPoint<native><public>(Position:(/Verse.org/SpatialMath:)vector3, ?Color:color = external {}, ?Thickness:float = external {}, ?DrawDurationPolicy:debug_draw_duration_policy = external {}, ?Duration:float = external {})<transacts>:void
-
-            # Draws a point at the named location, and using the provided draw parameters.
-            DrawPoint<public>(Position:(/UnrealEngine.com/Temporary/SpatialMath:)vector3, ?Color:color = external {}, ?Thickness:float = external {}, ?DrawDurationPolicy:debug_draw_duration_policy = external {}, ?Duration:float = external {})<transacts>:void = external {}
-
-            # Draws an arrow pointing from Start to End locations, and using the provided draw parameters.
-            DrawArrow<native><public>(Start:(/Verse.org/SpatialMath:)vector3, End:(/Verse.org/SpatialMath:)vector3, ?ArrowSize:float = external {}, ?Color:color = external {}, ?Thickness:float = external {}, ?DrawDurationPolicy:debug_draw_duration_policy = external {}, ?Duration:float = external {})<transacts>:void
-
-            # Draws an arrow pointing from Start to End locations, and using the provided draw parameters.
-            DrawArrow<public>(Start:(/UnrealEngine.com/Temporary/SpatialMath:)vector3, End:(/UnrealEngine.com/Temporary/SpatialMath:)vector3, ?ArrowSize:float = external {}, ?Color:color = external {}, ?Thickness:float = external {}, ?DrawDurationPolicy:debug_draw_duration_policy = external {}, ?Duration:float = external {})<transacts>:void = external {}
-
-            # Draws a 3D text using the provided draw parameters.
-            DrawText<native><public>(Text:string, Position:(/Verse.org/SpatialMath:)vector3, ?Color:color = external {}, ?DrawDurationPolicy:debug_draw_duration_policy = external {}, ?Duration:float = external {}, ?FontScale:float = external {}, ?DrawDropShadow:logic = external {})<transacts>:void
-
-            # Draws a 3D text using the provided draw parameters.
-            DrawText<public>(Text:string, Position:(/UnrealEngine.com/Temporary/SpatialMath:)vector3, ?Color:color = external {}, ?DrawDurationPolicy:debug_draw_duration_policy = external {}, ?Duration:float = external {}, ?FontScale:float = external {}, ?DrawDropShadow:logic = external {})<transacts>:void = external {}
-
-        # log levels available for various log commands
-        log_level<native><public> := enum:
-            Debug
-            Verbose
-            Normal
-            Warning
-            Error
-
-        # log_channel is the base class used to define log channels. When printing a message to a log, the log channel class name will be prefixed to the output message.
-        log_channel<native><public> := class<abstract>:
-
-        # log class to send messages to the default log
-        log<native><public> := class:
-            # Channel class name will be added as a prefix used when printing the message e.g. '[log_channel]: #Message
-            Channel<native><public>:subtype(log_channel)
-
-            # Sets the default log level of the displayed message. See log_level enum for more info on log levels. Defaults to log_level.Normal.
-            DefaultLevel<native><public>:log_level = external {}
-
-            # Print `Message` using the given log level.
-            (/UnrealEngine.com/Temporary/Diagnostics/log:)Print<public>(Message:string, ?Level:log_level = external {})<computes>:void = external {}
-
-            # Print `Message` diagnostic using the given log level.
-            (/UnrealEngine.com/Temporary/Diagnostics/log:)Print<public>(Message:diagnostic, ?Level:log_level = external {})<computes>:void = external {}
-
-            # Prints the current script call stack using the given log level.
-            PrintCallStack<native><public>(?Level:log_level = external {})<computes>:void
-
-    # Module import path: /UnrealEngine.com/Temporary/SpatialMath
-    (/UnrealEngine.com/Temporary:)SpatialMath<public> := module:
-        using {/Verse.org/SpatialMath}
-        using {/Verse.org/Native}
-        using {/Verse.org/Simulation}
-        @editable
-        @import_as("/Script/EpicGamesTemporary.FVerseRotation_Deprecated")
-        # An abstract representation of an orientation change in 3d-space.
-        (/UnrealEngine.com/Temporary/SpatialMath:)rotation<native><public> := struct<concrete>:
-
-        @vm_no_effect_token
-        # Makes a `rotation` from `Axis` and `AngleRadians` using a left-handed sign convention (e.g. a positive rotation around +Z takes +X to +Y). If `Axis.IsAlmostZero[]`, make the identity rotation.
-        MakeRotation<native><public>(Axis:(/UnrealEngine.com/Temporary/SpatialMath:)vector3, AngleRadians:float)<reads><converges>:(/UnrealEngine.com/Temporary/SpatialMath:)rotation
-
-        @vm_no_effect_token
-        # Makes a `rotation` by applying `YawRightDegrees`, `PitchUpDegrees`, and `RollClockwiseDegrees`, in that order:
-        #  * first a *yaw* about the Z axis with a positive angle indicating a clockwise rotation when viewed from above,
-        #  * then a *pitch* about the new Y axis with a positive angle indicating 'nose up',
-        #  * followed by a *roll* about the new X axis axis with a positive angle indicating a clockwise rotation when viewed along +X.
-        # Note that these conventions differ from `MakeRotation` but match `ApplyYaw`, `ApplyPitch`, and `ApplyRoll`.
-        (/UnrealEngine.com/Temporary/SpatialMath:)MakeRotationFromYawPitchRollDegrees<native><public>(YawRightDegrees:float, PitchUpDegrees:float, RollClockwiseDegrees:float)<reads><converges>:(/UnrealEngine.com/Temporary/SpatialMath:)rotation
-
-        # Makes the identity `rotation`.
-        (/UnrealEngine.com/Temporary/SpatialMath:)IdentityRotation<native><public>()<converges>:(/UnrealEngine.com/Temporary/SpatialMath:)rotation
-
-        @vm_no_effect_token
-        # Returns the 'distance' between `Rotation1` and `Rotation2`. The result will be between:
-        #  * `0.0`, representing equivalent rotations and
-        #  * `1.0` representing rotations which are 180 degrees apart (i.e., the shortest rotation between them is 180 degrees around some axis).
-        (/UnrealEngine.com/Temporary/SpatialMath:)Distance<native><public>(Rotation1:(/UnrealEngine.com/Temporary/SpatialMath:)rotation, Rotation2:(/UnrealEngine.com/Temporary/SpatialMath:)rotation)<reads>:float
-
-        @vm_no_effect_token
-        # Returns the 'smallest angular distance' between `Rotation1` and `Rotation2` in radians.
-        AngularDistance<native><public>(Rotation1:(/UnrealEngine.com/Temporary/SpatialMath:)rotation, Rotation2:(/UnrealEngine.com/Temporary/SpatialMath:)rotation)<reads>:float
-
-        # Makes a `rotation` by applying `PitchUpRadians` of right-handed rotation around the local +Y axis to `InitialRotation`.
-        (InitialRotation:(/UnrealEngine.com/Temporary/SpatialMath:)rotation).ApplyPitch<native><public>(PitchUpRadians:float)<transacts>:(/UnrealEngine.com/Temporary/SpatialMath:)rotation
-
-        # Makes a `rotation` by applying `RollClockwiseRadians` of right-handed rotation around the local +X axis to `InitialRotation`.
-        (InitialRotation:(/UnrealEngine.com/Temporary/SpatialMath:)rotation).ApplyRoll<native><public>(RollClockwiseRadians:float)<transacts>:(/UnrealEngine.com/Temporary/SpatialMath:)rotation
-
-        # Makes a `rotation` by applying `YawRightRadians` of left-handed rotation around the local +Z axis to `InitialRotation`.
-        (InitialRotation:(/UnrealEngine.com/Temporary/SpatialMath:)rotation).ApplyYaw<native><public>(YawRightRadians:float)<transacts>:(/UnrealEngine.com/Temporary/SpatialMath:)rotation
-
-        # Makes a `rotation` by applying `AngleRadians` of left-handed rotation around the world +X axis to `InitialRotation`.
-        (InitialRotation:(/UnrealEngine.com/Temporary/SpatialMath:)rotation).ApplyWorldRotationX<native><public>(AngleRadians:float)<transacts>:(/UnrealEngine.com/Temporary/SpatialMath:)rotation
-
-        # Makes a `rotation` by applying `AngleRadians` of left-handed rotation around the world +Y axis to `InitialRotation`.
-        (InitialRotation:(/UnrealEngine.com/Temporary/SpatialMath:)rotation).ApplyWorldRotationY<native><public>(AngleRadians:float)<transacts>:(/UnrealEngine.com/Temporary/SpatialMath:)rotation
-
-        # Makes a `rotation` by applying `AngleRadians` of left-handed rotation around the world +Z axis to `InitialRotation`.
-        (InitialRotation:(/UnrealEngine.com/Temporary/SpatialMath:)rotation).ApplyWorldRotationZ<native><public>(AngleRadians:float)<transacts>:(/UnrealEngine.com/Temporary/SpatialMath:)rotation
-
-        # Makes a `rotation` by applying `AngleRadians` of left-handed rotation around the local +Y axis to `InitialRotation`.
-        (InitialRotation:(/UnrealEngine.com/Temporary/SpatialMath:)rotation).ApplyLocalRotationY<public>(AngleRadians:float)<transacts>:(/UnrealEngine.com/Temporary/SpatialMath:)rotation = external {}
-
-        # Makes a `rotation` by applying `AngleRadians` of left-handed rotation around the local +Z axis to `InitialRotation`.
-        (InitialRotation:(/UnrealEngine.com/Temporary/SpatialMath:)rotation).ApplyLocalRotationZ<public>(AngleRadians:float)<transacts>:(/UnrealEngine.com/Temporary/SpatialMath:)rotation = external {}
-
-        # Makes a `rotation` by composing `AdditionalRotation` to `InitialRotation`.
-        (InitialRotation:(/UnrealEngine.com/Temporary/SpatialMath:)rotation).RotateBy<native><public>(AdditionalRotation:(/UnrealEngine.com/Temporary/SpatialMath:)rotation)<transacts>:(/UnrealEngine.com/Temporary/SpatialMath:)rotation
-
-        # Makes a `rotation` by composing the inverse of `RotationToRemove` from `InitialRotation`. such that InitialRotation = RotateBy(UnrotateBy(InitialRotation, RotationToRemove), RotationToRemove). This is equivalent to RotateBy(InitialRotation, InvertRotation(RotationToRemove))
-        (InitialRotation:(/UnrealEngine.com/Temporary/SpatialMath:)rotation).UnrotateBy<native><public>(RotationToRemove:(/UnrealEngine.com/Temporary/SpatialMath:)rotation)<transacts>:(/UnrealEngine.com/Temporary/SpatialMath:)rotation
-
-        @vm_no_effect_token
-        # Makes an `[]float` with three elements:
-        #  * *yaw* degrees of `rotation`
-        #  * *pitch* degrees of `rotation`
-        #  * *roll* degrees of `rotation`
-        # using the conventions of `MakeRotationFromYawPitchRollDegrees`.
-        (Rotation:(/UnrealEngine.com/Temporary/SpatialMath:)rotation).(/UnrealEngine.com/Temporary/SpatialMath:)GetYawPitchRollDegrees<native><public>()<reads>:[]float
-
-        @vm_no_effect_token
-        # Makes a `vector3` from the axis of `rotation`.
-        # If `rotation` is nearly identity, this will return the +X axis. See also `GetAngle`.
-        (Rotation:(/UnrealEngine.com/Temporary/SpatialMath:)rotation).(/UnrealEngine.com/Temporary/SpatialMath:)GetAxis<native><public>()<reads>:(/UnrealEngine.com/Temporary/SpatialMath:)vector3
-
-        @vm_no_effect_token
-        # Returns the radians of `rotation` around the axis of `rotation`. See also `GetAxis`.
-        (Rotation:(/UnrealEngine.com/Temporary/SpatialMath:)rotation).GetAngle<native><public>()<reads>:float
-
-        # Makes the smallest angular `rotation` from `InitialRotation` to `FinalRotation` such that:
-        # `InitialRotation.RotateBy(MakeShortestRotationBetween(InitialRotation, FinalRotation)) = FinalRotation` and
-        # `MakeShortestRotationBetween(InitialRotation, FinalRotation)?.GetAngle()` is as small as possible.
-        (/UnrealEngine.com/Temporary/SpatialMath:)MakeShortestRotationBetween<native><public>(InitialRotation:(/UnrealEngine.com/Temporary/SpatialMath:)rotation, FinalRotation:(/UnrealEngine.com/Temporary/SpatialMath:)rotation)<transacts>:(/UnrealEngine.com/Temporary/SpatialMath:)rotation
-
-        # Makes the smallest angular `rotation` from `InitialVector` to `FinalVector` such that:
-        # `InitialVector.RotateBy(MakeShortestRotationBetween(InitialVector, Vector)) = FinalVector` and
-        # `MakeShortestRotationBetween(InitialVector, FinalVector)?.GetAngle()` is as small as possible.
-        (/UnrealEngine.com/Temporary/SpatialMath:)MakeShortestRotationBetween<native><public>(InitialVector:(/UnrealEngine.com/Temporary/SpatialMath:)vector3, FinalVector:(/UnrealEngine.com/Temporary/SpatialMath:)vector3)<transacts>:(/UnrealEngine.com/Temporary/SpatialMath:)rotation
-
-        # Makes a new `rotation` from the component wise subtraction of the Euler angle components in `RotationA` by 
-        # the Euler angle components in `RotationB` and ensures the returned value is normalized.
-        MakeComponentWiseDeltaRotation<native><public>(RotationA:(/UnrealEngine.com/Temporary/SpatialMath:)rotation, RotationB:(/UnrealEngine.com/Temporary/SpatialMath:)rotation)<transacts>:(/UnrealEngine.com/Temporary/SpatialMath:)rotation
-
-        # Used to perform spherical linear interpolation between `From` (when `Parameter = 0.0`) and `To` (when `Parameter = 1.0`). Expects that `0.0 <= Parameter <= 1.0`.
-        (/UnrealEngine.com/Temporary/SpatialMath:)Slerp<native><public>(InitialRotation:(/UnrealEngine.com/Temporary/SpatialMath:)rotation, FinalRotation:(/UnrealEngine.com/Temporary/SpatialMath:)rotation, Parameter:float)<transacts><decides>:(/UnrealEngine.com/Temporary/SpatialMath:)rotation
-
-        @vm_no_effect_token
-        # Makes a `vector3` by applying `Rotation` to `Vector`.
-        (Rotation:(/UnrealEngine.com/Temporary/SpatialMath:)rotation).RotateVector<native><public>(Vector:(/UnrealEngine.com/Temporary/SpatialMath:)vector3)<reads>:(/UnrealEngine.com/Temporary/SpatialMath:)vector3
-
-        @vm_no_effect_token
-        # Makes a `vector3` by applying the inverse of `Rotation` to `Vector`.
-        (Rotation:(/UnrealEngine.com/Temporary/SpatialMath:)rotation).UnrotateVector<native><public>(Vector:(/UnrealEngine.com/Temporary/SpatialMath:)vector3)<reads>:(/UnrealEngine.com/Temporary/SpatialMath:)vector3
-
-        # Makes a `rotation` by inverting `Rotation` such that `ApplyRotation(Rotation, Rotation.Invert())) = IdentityRotation`.
-        (Rotation:(/UnrealEngine.com/Temporary/SpatialMath:)rotation).(/UnrealEngine.com/Temporary/SpatialMath:)Invert<native><public>()<transacts>:(/UnrealEngine.com/Temporary/SpatialMath:)rotation
-
-        # Returns `Rotation` if it does not contain `NaN`, `Inf` or `-Inf`.
-        (Rotation:(/UnrealEngine.com/Temporary/SpatialMath:)rotation).(/UnrealEngine.com/Temporary/SpatialMath:)IsFinite<native><public>()<decides><converges>:(/UnrealEngine.com/Temporary/SpatialMath:)rotation
-
-        # Makes a unit `vector3` pointing in the local space *forward* direction in world space coordinates.
-        # This is equivalent to: `RotateVector(Rotation, vector3{X:=1.0, Y:=0.0, Z:=0.0})`.
-        (Rotation:(/UnrealEngine.com/Temporary/SpatialMath:)rotation).GetLocalForward<public>()<transacts>:(/UnrealEngine.com/Temporary/SpatialMath:)vector3 = external {}
-
-        # Makes a unit `vector3` pointing in the the local space *right* direction in world space coordinates.
-        # This is equivalent to: `RotateVector(Rotation, vector3{X:=0.0, Y:=1.0, Z:=0.0})`.
-        (Rotation:(/UnrealEngine.com/Temporary/SpatialMath:)rotation).GetLocalRight<public>()<transacts>:(/UnrealEngine.com/Temporary/SpatialMath:)vector3 = external {}
-
-        # Makes a unit `vector3` pointing in the local space *up* direction in world space coordinates.
-        # This is equivalent to: `RotateVector(Rotation, vector3{X:=0.0, Y:=0.0, Z:=1.0})`.
-        (Rotation:(/UnrealEngine.com/Temporary/SpatialMath:)rotation).GetLocalUp<public>()<transacts>:(/UnrealEngine.com/Temporary/SpatialMath:)vector3 = external {}
-
-        # Makes a `string` representation of `rotation` in axis/degrees format with a left-handed sign convention.
-        # `ToString(MakeRotation(vector3{X:=1.0, Y:=0.0, Z:=0.0}, PiFloat/2.0))` produces the string: `"Axis: {x=1.000000,y=0.000000,z=0.000000} Angle: 90.000000"`.
-        (/UnrealEngine.com/Temporary/SpatialMath:)ToString<public>(Rotation:(/UnrealEngine.com/Temporary/SpatialMath:)rotation)<reads>:string = external {}
-
-        # Returns radians from `Degrees`.
-        (/UnrealEngine.com/Temporary/SpatialMath:)DegreesToRadians<public>(Degrees:float)<reads>:float = external {}
-
-        # Returns degrees from `Radians`.
-        (/UnrealEngine.com/Temporary/SpatialMath:)RadiansToDegrees<public>(Radians:float)<reads>:float = external {}
-
-        @available {MinUploadedAtFNVersion := 3400}
-        # Util function for converting a translation/position `vector3` from /UnrealEngine.com/Temporary/SpatialMath to a `vector3` from /Verse.org/SpatialMath.
-        FromVector3<public>(InVector3:(/UnrealEngine.com/Temporary/SpatialMath:)vector3)<reads>:(/Verse.org/SpatialMath:)vector3 = external {}
-
-        @available {MinUploadedAtFNVersion := 3600}
-        # Util function for converting a scalar `vector3` from /UnrealEngine.com/Temporary/SpatialMath to a `vector3` from /Verse.org/SpatialMath.
-        # Use this function when your vector indicates a magnitude on each axis but not a direction, such as when you convert a scale measurement rather than a translation or position.
-        FromScalarVector3<public>(InVector3:(/UnrealEngine.com/Temporary/SpatialMath:)vector3)<reads>:(/Verse.org/SpatialMath:)vector3 = external {}
-
-        @available {MinUploadedAtFNVersion := 3400}
-        # Util function for converting a `rotation` from /UnrealEngine.com/Temporary/SpatialMath to a `rotation` from /Verse.org/SpatialMath.
-        FromRotation<public>(InRotation:(/UnrealEngine.com/Temporary/SpatialMath:)rotation)<reads>:(/Verse.org/SpatialMath:)rotation = external {}
-
-        @available {MinUploadedAtFNVersion := 3400}
-        # Util function for converting a `transform` from /UnrealEngine.com/Temporary/SpatialMath to a `transform` from /Verse.org/SpatialMath.
-        FromTransform<public>(InTransform:(/UnrealEngine.com/Temporary/SpatialMath:)transform)<reads>:(/Verse.org/SpatialMath:)transform = external {}
-
-        @available {MinUploadedAtFNVersion := 3400}
-        # Util function for converting a translation/position `vector3` from /Verse.org/SpatialMath to a `vector3` from /UnrealEngine.com/Temporary/SpatialMath.
-        FromVector3<public>(InVector3:(/Verse.org/SpatialMath:)vector3)<reads>:(/UnrealEngine.com/Temporary/SpatialMath:)vector3 = external {}
-
-        @available {MinUploadedAtFNVersion := 3600}
-        # Util function for converting a scalar `vector3` from /Verse.org/SpatialMath to a `vector3` from /UnrealEngine.com/Temporary/SpatialMath.
-        # Use this function when your vector indicates a magnitude on each axis but not a direction, such as when you convert a scale measurement rather than a translation or position.
-        FromScalarVector3<public>(InVector3:(/Verse.org/SpatialMath:)vector3)<reads>:(/UnrealEngine.com/Temporary/SpatialMath:)vector3 = external {}
-
-        @available {MinUploadedAtFNVersion := 3400}
-        # Util function for converting a `rotation` from /Verse.org/SpatialMath to a `rotation` from /UnrealEngine.com/Temporary/SpatialMath.
-        FromRotation<public>(InRotation:(/Verse.org/SpatialMath:)rotation)<reads>:(/UnrealEngine.com/Temporary/SpatialMath:)rotation = external {}
-
-        @available {MinUploadedAtFNVersion := 3400}
-        # Util function for converting a `transform` from /Verse.org/SpatialMath to a `transform` from /UnrealEngine.com/Temporary/SpatialMath.
-        FromTransform<public>(InTransform:(/Verse.org/SpatialMath:)transform)<reads>:(/UnrealEngine.com/Temporary/SpatialMath:)transform = external {}
-
-        # A combination of scale, rotation, and translation, applied in that order.
-        (/UnrealEngine.com/Temporary/SpatialMath:)transform<native><public> := struct<concrete><computes>:
-            @editable
-            # The scale of this `transform`.
-            Scale<native><public>:(/UnrealEngine.com/Temporary/SpatialMath:)vector3 = external {}
-
-            @editable
-            # The rotation of this `transform`.
-            Rotation<native><public>:(/UnrealEngine.com/Temporary/SpatialMath:)rotation = external {}
-
-            @editable
-            # The location of this `transform`.
-            Translation<native><public>:(/UnrealEngine.com/Temporary/SpatialMath:)vector3 = external {}
-
-        # Makes a `vector3` by applying `InTransform` to `InVector`.
-        TransformVector<public>(InTransform:(/UnrealEngine.com/Temporary/SpatialMath:)transform, InVector:(/UnrealEngine.com/Temporary/SpatialMath:)vector3)<reads>:(/UnrealEngine.com/Temporary/SpatialMath:)vector3 = external {}
-
-        # Makes a `vector3` by applying `InTransform` to `InVector` without applying `InTransform.Scale`.
-        TransformVectorNoScale<public>(InTransform:(/UnrealEngine.com/Temporary/SpatialMath:)transform, InVector:(/UnrealEngine.com/Temporary/SpatialMath:)vector3)<reads>:(/UnrealEngine.com/Temporary/SpatialMath:)vector3 = external {}
-
-        # 2-dimensional vector with `float` components.
-        vector2<native><public> := struct<concrete><computes><persistable>:
-            @editable
-            X<native><public>:float = external {}
-
-            @editable
-            Y<native><public>:float = external {}
-
-        # Makes a `vector2` by inverting the `SurfaceNormal` component of `Direction`.
-        # Fails if `not SurfaceNormal.MakeUnitVector[]`.
-        (/UnrealEngine.com/Temporary/SpatialMath:)ReflectVector<public>(Direction:vector2, SurfaceNormal:vector2)<reads><decides>:vector2 = external {}
-
-        # Returns the dot product of `V1` and `V2`.
-        (/UnrealEngine.com/Temporary/SpatialMath:)DotProduct<public>(V1:vector2, V2:vector2)<reads>:float = external {}
-
-        # Returns the Euclidean distance between `V1` and `V2`.
-        (/UnrealEngine.com/Temporary/SpatialMath:)Distance<public>(V1:vector2, V2:vector2)<reads>:float = external {}
-
-        # Returns the squared Euclidean distance between `V1` and `V2`.
-        (/UnrealEngine.com/Temporary/SpatialMath:)DistanceSquared<public>(V1:vector2, V2:vector2)<reads>:float = external {}
-
-        # Makes a unit length `vector2` pointing in the same direction of `V`.
-        # Fails if `V.IsAlmostZero[] or not V.IsFinite[]`.
-        (V:vector2).(/UnrealEngine.com/Temporary/SpatialMath:)MakeUnitVector<public>()<reads><decides>:vector2 = external {}
-
-        # Returns the length of `V`.
-        (V:vector2).(/UnrealEngine.com/Temporary/SpatialMath:)Length<public>()<reads>:float = external {}
-
-        # Returns the squared length of `V`.
-        (V:vector2).(/UnrealEngine.com/Temporary/SpatialMath:)LengthSquared<public>()<reads>:float = external {}
-
-        # Used to linearly interpolate/extrapolate between `From` (when `Parameter = 0.0`) and `To` (when `Parameter = 1.0`). Expects that all arguments are finite.
-        # Returns `From*(1 - Parameter) + To*Parameter`.
-        (/UnrealEngine.com/Temporary/SpatialMath:)Lerp<public>(From:vector2, To:vector2, Parameter:float)<reads>:vector2 = external {}
-
-        # Makes a `string` representation of `V`.
-        (/UnrealEngine.com/Temporary/SpatialMath:)ToString<public>(V:vector2)<reads>:string = external {}
-
-        # Makes a `vector2` by inverting the signs of `Operand`.
-        (/UnrealEngine.com/Temporary/SpatialMath:)prefix'-'<public>(Operand:vector2)<computes>:vector2 = external {}
-
-        # Makes a `vector2` by component-wise addition of `Left` and `Right`.
-        (/UnrealEngine.com/Temporary/SpatialMath:)operator'+'<public>(Left:vector2, Right:vector2)<computes>:vector2 = external {}
-
-        # Makes a `vector2` by component-wise subtraction of `Right` from `Left`.
-        (/UnrealEngine.com/Temporary/SpatialMath:)operator'-'<public>(Left:vector2, Right:vector2)<computes>:vector2 = external {}
-
-        # Makes a `vector2` by component-wise multiplication of `Left` and `Right`.
-        (/UnrealEngine.com/Temporary/SpatialMath:)operator'*'<public>(Left:vector2, Right:float)<computes>:vector2 = external {}
-
-        # Makes a `vector2` by multiplying the components of `Right` by `Left`.
-        (/UnrealEngine.com/Temporary/SpatialMath:)operator'*'<public>(Left:float, Right:vector2)<computes>:vector2 = external {}
-
-        # Makes a `vector2` by dividing the components of `Left` by `Right`.
-        (/UnrealEngine.com/Temporary/SpatialMath:)operator'/'<public>(Left:vector2, Right:float)<computes>:vector2 = external {}
-
-        # Makes a `vector2` by component-wise division of `Left` by `Right`.
-        (/UnrealEngine.com/Temporary/SpatialMath:)operator'/'<public>(Left:vector2, Right:vector2)<computes>:vector2 = external {}
-
-        # Makes a `vector2` by converting the components of `V` to `float`s.
-        ToVector2<public>(V:vector2i)<transacts>:vector2 = external {}
-
-        # Returns `V` if all components are finite.
-        # Fails if any of the components are not finite.
-        (V:vector2).(/UnrealEngine.com/Temporary/SpatialMath:)IsFinite<public>()<computes><decides>:vector2 = external {}
-
-        # Succeeds when each component of `V` is within `AbsoluteTolerance` of `0.0`.
-        (V:vector2).(/UnrealEngine.com/Temporary/SpatialMath:)IsAlmostZero<public>(AbsoluteTolerance:float)<computes><decides>:void = external {}
-
-        # Succeeds when each component of `V1` and `V2` are within `AbsoluteTolerance` of each other.
-        (/UnrealEngine.com/Temporary/SpatialMath:)IsAlmostEqual<public>(V1:vector2, V2:vector2, AbsoluteTolerance:float)<computes><decides>:void = external {}
-
-        # 2-dimensional vector with `int` components.
-        vector2i<native><public> := struct<concrete><computes><persistable>:
-            @editable
-            X<native><public>:int = external {}
-
-            @editable
-            Y<native><public>:int = external {}
-
-        # Returns the dot product of `V1` and `V2`.
-        (/UnrealEngine.com/Temporary/SpatialMath:)DotProduct<public>(V1:vector2i, V2:vector2i)<computes>:int = external {}
-
-        # Makes a `vector2i` that is component-wise equal to `V1` and `V2`.
-        # Fails if any component of `V1` does not equal the corresponding component of `V2`.
-        Equals<public>(V1:vector2i, V2:vector2i)<computes><decides>:vector2i = external {}
-
-        # Makes a `string` representation of `V`.
-        (/UnrealEngine.com/Temporary/SpatialMath:)ToString<public>(V:vector2i)<computes>:string = external {}
-
-        # Makes a `vector2i` by component-wise truncation of `V` to `ints`s.
-        ToVector2i<public>(V:vector2)<reads><decides>:vector2i = external {}
-
-        # Makes a `vector2i` by inverting the signs of `Operand`.
-        (/UnrealEngine.com/Temporary/SpatialMath:)prefix'-'<public>(Operand:vector2i)<computes>:vector2i = external {}
-
-        # Makes a `vector2i` by component-wise addition of `Left` and `Right`.
-        (/UnrealEngine.com/Temporary/SpatialMath:)operator'+'<public>(Left:vector2i, Right:vector2i)<computes>:vector2i = external {}
-
-        # Makes a `vector2i` by component-wise subtraction of `Right` from `Left`.
-        (/UnrealEngine.com/Temporary/SpatialMath:)operator'-'<public>(Left:vector2i, Right:vector2i)<computes>:vector2i = external {}
-
-        # Makes a `vector2i` by multiplying the components of `Left` by `Right`.
-        (/UnrealEngine.com/Temporary/SpatialMath:)operator'*'<public>(Left:vector2i, Right:int)<computes>:vector2i = external {}
-
-        # Makes a `vector2i` by multiplying the components of `Right` by `Left`.
-        (/UnrealEngine.com/Temporary/SpatialMath:)operator'*'<public>(Left:int, Right:vector2i)<computes>:vector2i = external {}
-
-        # 3-dimensional vector with `float` components.
-        (/UnrealEngine.com/Temporary/SpatialMath:)vector3<native><public> := struct<concrete><computes><persistable>:
-            @editable
-            X<native><public>:float = external {}
-
-            @editable
-            Y<native><public>:float = external {}
-
-            @editable
-            Z<native><public>:float = external {}
-
-        # Makes a `vector3` by inverting the `SurfaceNormal` component of `Direction`.
-        # Fails if `not SurfaceNormal.MakeUnitVector[]`.
-        (/UnrealEngine.com/Temporary/SpatialMath:)ReflectVector<public>(Direction:(/UnrealEngine.com/Temporary/SpatialMath:)vector3, SurfaceNormal:(/UnrealEngine.com/Temporary/SpatialMath:)vector3)<reads><decides>:(/UnrealEngine.com/Temporary/SpatialMath:)vector3 = external {}
-
-        # Returns the dot product of `V1` and `V2`.
-        (/UnrealEngine.com/Temporary/SpatialMath:)DotProduct<public>(V1:(/UnrealEngine.com/Temporary/SpatialMath:)vector3, V2:(/UnrealEngine.com/Temporary/SpatialMath:)vector3)<reads>:float = external {}
-
-        # Returns the cross product of `V1` and `V2`.
-        (/UnrealEngine.com/Temporary/SpatialMath:)CrossProduct<public>(V1:(/UnrealEngine.com/Temporary/SpatialMath:)vector3, V2:(/UnrealEngine.com/Temporary/SpatialMath:)vector3)<reads>:(/UnrealEngine.com/Temporary/SpatialMath:)vector3 = external {}
-
-        # Returns the Euclidean distance between `V1` and `V2`.
-        (/UnrealEngine.com/Temporary/SpatialMath:)Distance<public>(V1:(/UnrealEngine.com/Temporary/SpatialMath:)vector3, V2:(/UnrealEngine.com/Temporary/SpatialMath:)vector3)<reads>:float = external {}
-
-        # Returns the squared Euclidean distance between `V1` and `V2`.
-        (/UnrealEngine.com/Temporary/SpatialMath:)DistanceSquared<public>(V1:(/UnrealEngine.com/Temporary/SpatialMath:)vector3, V2:(/UnrealEngine.com/Temporary/SpatialMath:)vector3)<reads>:float = external {}
-
-        # Returns the 2-D Euclidean distance between `V1` and `V2` by ignoring the difference in `Z`.
-        DistanceXY<public>(V1:(/UnrealEngine.com/Temporary/SpatialMath:)vector3, V2:(/UnrealEngine.com/Temporary/SpatialMath:)vector3)<reads>:float = external {}
-
-        # Returns the squared 2-D Euclidean distance between `V1` and `V2` by ignoring their difference in `Z`.
-        DistanceSquaredXY<public>(V1:(/UnrealEngine.com/Temporary/SpatialMath:)vector3, V2:(/UnrealEngine.com/Temporary/SpatialMath:)vector3)<reads>:float = external {}
-
-        # Makes a unit length `vector3` pointing in the same direction of `V`.
-        # Fails if `V.IsAlmostZero[] or not V.IsFinite[]`.
-        (V:(/UnrealEngine.com/Temporary/SpatialMath:)vector3).(/UnrealEngine.com/Temporary/SpatialMath:)MakeUnitVector<public>()<reads><decides>:(/UnrealEngine.com/Temporary/SpatialMath:)vector3 = external {}
-
-        # Makes a `string` representation of `V`.
-        (/UnrealEngine.com/Temporary/SpatialMath:)ToString<public>(V:(/UnrealEngine.com/Temporary/SpatialMath:)vector3)<reads>:string = external {}
-
-        # Returns the length of `V`.
-        (V:(/UnrealEngine.com/Temporary/SpatialMath:)vector3).(/UnrealEngine.com/Temporary/SpatialMath:)Length<public>()<reads>:float = external {}
-
-        # Returns the squared length of `V`.
-        (V:(/UnrealEngine.com/Temporary/SpatialMath:)vector3).(/UnrealEngine.com/Temporary/SpatialMath:)LengthSquared<public>()<computes>:float = external {}
-
-        # Returns the length of `V` as if `V.Z = 0.0`.
-        (V:(/UnrealEngine.com/Temporary/SpatialMath:)vector3).LengthXY<public>()<reads>:float = external {}
-
-        # Returns the squared length of `V` as if `V.Z = 0.0`.
-        (V:(/UnrealEngine.com/Temporary/SpatialMath:)vector3).LengthSquaredXY<public>()<reads>:float = external {}
-
-        # Used to linearly interpolate/extrapolate between `From` (when `Parameter = 0.0`) and `To` (when `Parameter = 1.0`). Expects that all arguments are finite.
-        # Returns `From*(1 - Parameter) + To*Parameter`.
-        (/UnrealEngine.com/Temporary/SpatialMath:)Lerp<public>(From:(/UnrealEngine.com/Temporary/SpatialMath:)vector3, To:(/UnrealEngine.com/Temporary/SpatialMath:)vector3, Parameter:float)<reads>:(/UnrealEngine.com/Temporary/SpatialMath:)vector3 = external {}
-
-        # Makes a `vector3` by inverting the signs of `Operand`.
-        (/UnrealEngine.com/Temporary/SpatialMath:)prefix'-'<public>(Operand:(/UnrealEngine.com/Temporary/SpatialMath:)vector3)<computes>:(/UnrealEngine.com/Temporary/SpatialMath:)vector3 = external {}
-
-        # Makes a `vector3` by component-wise addition of `L` and `R`.
-        (/UnrealEngine.com/Temporary/SpatialMath:)operator'+'<public>(L:(/UnrealEngine.com/Temporary/SpatialMath:)vector3, R:(/UnrealEngine.com/Temporary/SpatialMath:)vector3)<computes>:(/UnrealEngine.com/Temporary/SpatialMath:)vector3 = external {}
-
-        # Makes a `vector3` by component-wise subtraction of `R` from `L`.
-        (/UnrealEngine.com/Temporary/SpatialMath:)operator'-'<public>(L:(/UnrealEngine.com/Temporary/SpatialMath:)vector3, R:(/UnrealEngine.com/Temporary/SpatialMath:)vector3)<computes>:(/UnrealEngine.com/Temporary/SpatialMath:)vector3 = external {}
-
-        # Makes a `vector3` by component-wise multiplication of `L` and `R`.
-        (/UnrealEngine.com/Temporary/SpatialMath:)operator'*'<public>(L:(/UnrealEngine.com/Temporary/SpatialMath:)vector3, R:(/UnrealEngine.com/Temporary/SpatialMath:)vector3)<computes>:(/UnrealEngine.com/Temporary/SpatialMath:)vector3 = external {}
-
-        # Makes a `vector3` by multiplying the components of `L` by `R`.
-        (/UnrealEngine.com/Temporary/SpatialMath:)operator'*'<public>(L:(/UnrealEngine.com/Temporary/SpatialMath:)vector3, R:float)<computes>:(/UnrealEngine.com/Temporary/SpatialMath:)vector3 = external {}
-
-        # Makes a `vector3` by multiplying the components of `R` by `L`.
-        (/UnrealEngine.com/Temporary/SpatialMath:)operator'*'<public>(L:float, R:(/UnrealEngine.com/Temporary/SpatialMath:)vector3)<computes>:(/UnrealEngine.com/Temporary/SpatialMath:)vector3 = external {}
-
-        # Makes a `vector3` by dividing the components of `L` by `R`.
-        (/UnrealEngine.com/Temporary/SpatialMath:)operator'/'<public>(L:(/UnrealEngine.com/Temporary/SpatialMath:)vector3, R:float)<computes>:(/UnrealEngine.com/Temporary/SpatialMath:)vector3 = external {}
-
-        # Makes a `vector3` by component-wise division of `L` by `R`.
-        (/UnrealEngine.com/Temporary/SpatialMath:)operator'/'<public>(L:(/UnrealEngine.com/Temporary/SpatialMath:)vector3, R:(/UnrealEngine.com/Temporary/SpatialMath:)vector3)<computes>:(/UnrealEngine.com/Temporary/SpatialMath:)vector3 = external {}
-
-        # Returns `V` if all components are finite.
-        # Fails if any of the components are not finite.
-        (V:(/UnrealEngine.com/Temporary/SpatialMath:)vector3).(/UnrealEngine.com/Temporary/SpatialMath:)IsFinite<public>()<computes><decides>:(/UnrealEngine.com/Temporary/SpatialMath:)vector3 = external {}
-
-        # Succeeds when each component of `V` is within `AbsoluteTolerance` of `0.0`.
-        (V:(/UnrealEngine.com/Temporary/SpatialMath:)vector3).(/UnrealEngine.com/Temporary/SpatialMath:)IsAlmostZero<public>(AbsoluteTolerance:float)<computes><decides>:void = external {}
-
-        # Succeeds when each component of `V1` and `V2` are within `AbsoluteTolerance` of each other.
-        (/UnrealEngine.com/Temporary/SpatialMath:)IsAlmostEqual<public>(V1:(/UnrealEngine.com/Temporary/SpatialMath:)vector3, V2:(/UnrealEngine.com/Temporary/SpatialMath:)vector3, AbsoluteTolerance:float)<computes><decides>:void = external {}
-
-    # Stably sort `Array` using `Less` where `Less` succeeding indicates `Left` should precede `Right`
-    SortBy<native><public>((Array:[]t, Less:type {_(:t, :t)<computes><decides>:void}) where t:type)<computes>:[]t
-
-JSON<public> := module:
-    value<native><public> := class:
-        # Retrieve an object value or fail if value is not a json object
-        AsObject<native><public>()<transacts><decides>:[string]value
-
-        # Retrieve an array value or fail if value is not a json array
-        AsArray<native><public>()<transacts><decides>:[]value
-
-        # Retrieve an integer value or fail if value is not a json number
-        AsInt<native><public>()<transacts><decides>:int
-
-        # Retrieve a float value or fail if value is not a json number
-        AsFloat<native><public>()<transacts><decides>:float
-
-        # Retrieve an object value or fail if value is not a string
-        AsString<native><public>()<transacts><decides>:string
-
-        # Retrieve an object value or fail if value is not null
-        AsNull<native><public>()<transacts><decides>:void
-
-    # Parse a JSON string returning a value with its contents
-    Parse<native><public>(JSONString:string)<transacts><decides>:value
-
-# Module import path: /UnrealEngine.com/ControlInput
-ControlInput<public> := module:
-    using {/Verse.org/Assets}
-    using {/Verse.org/Native}
-    using {/Verse.org/Simulation}
-    @available {MinUploadedAtFNVersion := 3630}
-    # Input_events is a container for user input events which can be subscribed to.
-    #   * Use the 'GetPlayerInput' and 'GetInputEvents' functions to retrieve an input_events object for a given player.
-    #   * Low-level notifications of current user input: DetectionBeginEvent, DetectionOngoingEvent, and DetectionEndEvent.
-    #   * High-level notifications of triggered events: ActivationTriggeredEvent and ActivationCanceledEvent.
-    # 
-    #                         /—----------<-------\ 
-    #  DetectionBeginEvent -> DetectionOngoingEvent -> ActivationTriggeredEvent -> DetectionEndEvent 
-    #            /\                         /\                                            / 
-    #              \---------------------> ActivationCanceledEvent ----------------------/
-    (/UnrealEngine.com/ControlInput:)input_events<native><public>(t:type) := class:
-        # This input has met all required conditions and has successfully fired. Most of the time, you should bind to this event.
-        #  Tuple payload: 0: the player generating this event
-        #                 1: the value generated by the physical input
-        ActivationTriggeredEvent<native><public>:listenable(tuple(player, t)) = external {}
-
-        # This input has been canceled before activation. For example, if the key is released before a “Press and Hold” time threshold.
-        #  Tuple payload: 0: the player generating this event
-        #                 1: the value generated by the physical input
-        #                 2: elapsed seconds since detection began
-        ActivationCanceledEvent<native><public>:listenable(tuple(player, t, float)) = external {}
-
-        # Detection has started for this input e.g. a required key is now held down. Note: ActivationTriggeredEvent may also occur this frame,
-        #  but this event will always be fired first. DetectionBegin and DetectionEnd will always fire, regardless of whether the input is
-        #  successful or canceled.
-        #  Tuple payload: 0: the player generating this event
-        #                 1: the value generated by the physical input
-        DetectionBeginEvent<native><public>:listenable(tuple(player, t)) = external {}
-
-        # Detection for this input is still being processed. For example, a time threshold may not be met.
-        #  Tuple payload: 0: the player generating this event
-        #                 1: the value generated by the physical input
-        #                 2: elapsed seconds since detection began
-        DetectionOngoingEvent<native><public>:listenable(tuple(player, t, float)) = external {}
-
-        # Detection has finished e.g. no required keys are now down. Will always fire as a pair with DetectionBegin.
-        #  Tuple payload: 0: the player generating this event
-        #                 1: elapsed seconds since detection began
-        DetectionEndEvent<native><public>:listenable(tuple(player, float)) = external {}
-
-    @available {MinUploadedAtFNVersion := 3630}
-    # Access input-related data and settings for a player.
-    (/UnrealEngine.com/ControlInput:)GetPlayerInput<native><public>(Player:player)<transacts><decides>:(/UnrealEngine.com/ControlInput:)player_input
-
-    @available {MinUploadedAtFNVersion := 3630}
-    # This is the main manager class for input-related settings and functions for a player.
-    (/UnrealEngine.com/ControlInput:)player_input<native><public> := class:
-        AddInputMapping<native><public>(InputMapping:input_mapping):void
-
-        RemoveInputMapping<native><public>(InputMapping:input_mapping):void
-
-        GetInputEvents<native><public>(ActionToBind:input_action(t) where t:type):(/UnrealEngine.com/ControlInput:)input_events(t)
-
-
-# Module import path: /UnrealEngine.com/BasicShapes
-BasicShapes<public> := module:
-    using {/Verse.org/SceneGraph}
-    cube<public> := class<final><public>(mesh_component):
-
-    sphere<public> := class<final><public>(mesh_component):
-
-    plane<public> := class<final><public>(mesh_component):
-
-    cone<public> := class<final><public>(mesh_component):
-
-    cylinder<public> := class<final><public>(mesh_component):
-
+# Verse path: /UnrealEngine.com
 # Module import path: /UnrealEngine.com/Assets
-(/UnrealEngine.com:)Assets<public> := module:
-    using {/Verse.org/SpatialMath}
-    using {/UnrealEngine.com/Temporary/SpatialMath}
-    using {/Verse.org/Assets}
-    SpawnParticleSystem<native><public>(Asset:particle_system, Position:(/UnrealEngine.com/Temporary/SpatialMath:)vector3, ?Rotation:(/UnrealEngine.com/Temporary/SpatialMath:)rotation = external {}, ?StartDelay:float = external {})<transacts>:cancelable
+(/UnrealEngine.com:)Assets<public> := module {
+  using { /UnrealEngine.com/Temporary/SpatialMath }
+  using { /Verse.org/Assets }
+  using { /Verse.org/SpatialMath }
+  SpawnParticleSystem<public><native>(
+    Asset: particle_system,
+    Position: (/UnrealEngine.com/Temporary/SpatialMath:)vector3,
+    ?Rotation: (/UnrealEngine.com/Temporary/SpatialMath:)rotation = external {},
+    ?StartDelay: float = external {}
+  )<transacts>: cancelable
 
-    SpawnParticleSystem<native><public>(Asset:particle_system, Position:(/Verse.org/SpatialMath:)vector3, ?Rotation:(/Verse.org/SpatialMath:)rotation = external {}, ?StartDelay:float = external {})<transacts>:cancelable
+  SpawnParticleSystem<public><native>(
+    Asset: particle_system,
+    Position: (/Verse.org/SpatialMath:)vector3,
+    ?Rotation: (/Verse.org/SpatialMath:)rotation = external {},
+    ?StartDelay: float = external {}
+  )<transacts>: cancelable
+}
+
+# Verse path: /UnrealEngine.com
+# Module import path: /UnrealEngine.com/BasicShapes
+BasicShapes<public> := module {
+  cone<public> := class<public><final>(mesh_component) {}
+
+  using { /Verse.org/SceneGraph }
+  cube<public> := class<public><final>(mesh_component) {}
+
+  cylinder<public> := class<public><final>(mesh_component) {}
+
+  plane<public> := class<public><final>(mesh_component) {}
+
+  sphere<public> := class<public><final>(mesh_component) {}
+}
+
+@available { MinUploadedAtFNVersion := 4400 }
+# Module import path: /UnrealEngine.com/Characters
+Characters<public> := module {
+  # Module import path: /UnrealEngine.com/Characters/Cosmetics
+  Cosmetics<public> := module {
+    @available { MinUploadedAtFNVersion := 4400 }
+    # The style every cosmetic provides. Its prefab is the cosmetic's display
+    # data, and the fallback for styles the cosmetic does not provide.
+    DefaultCosmeticStyle<public>: cosmetic_style = external {}
+
+    # Module import path: /UnrealEngine.com/Characters/Cosmetics/Outfits
+    Outfits<public> := module {
+      using { /Verse.org/Native }
+      @available { MinUploadedAtFNVersion := 4300 }
+      OutfitCosmeticCategory<public>: cosmetic_category = external {}
+    }
+
+    cosmetic<public><native> := class<abstract><unique><castable> {
+      # Full description, read from the default style's prefab.
+      GetDescription<public><native>()<reads>: message
+
+      # Icon, if the default style's prefab has one.
+      GetIcon<public><native>()<reads>: ?texture
+
+      # Display name, read from the default style's prefab.
+      GetName<public><native>()<reads>: message
+
+      # Short description, read from the default style's prefab.
+      GetShortDescription<public><native>()<reads>: message
+
+      @available { MinUploadedAtFNVersion := 4400 }
+      @editable
+      # The prefab that presents this cosmetic in each style. The
+      # DefaultCosmeticStyle prefab's description_component and icon_component
+      # are the cosmetic's display data.
+      Styles<public><native>: [cosmetic_style]castable_concrete_subtype(cosmetic_prefab) = external {}
+    }
+
+    using { /Verse.org/Assets }
+    using { /Verse.org/Native }
+    using { /Verse.org/Presentation }
+    using { /Verse.org/SceneGraph }
+    using { /Verse.org/Simulation }
+    @available { MinUploadedAtFNVersion := 4300 }
+    # A slot in a cosmetic loadout. Categories are unique, named, module-level
+    # instances compared by identity.
+    cosmetic_category<public><native> := class<final><unique><allocates> {
+      # The full description of this category.
+      Description<public>: message
+
+      # The display name of this category.
+      Name<public>: message
+    }
+
+    @available { MinUploadedAtFNVersion := 4400 }
+    # Marks an entity as a cosmetic. A cosmetic_prefab pairs it with the
+    # icon_component and description_component that present the cosmetic.
+    cosmetic_component<public><native> := class<final_super>(component) {}
+
+    @available { MinUploadedAtFNVersion := 4300 }
+    # Lives on the base character entity
+    cosmetic_loadout_component<public><native> := class<epic_internal><final_super>(component) {
+      # Applies the authored loadout through the same path a runtime
+      # change takes.
+      OnAddedToScene<override>(): void = external {}
+
+      # Put NewCosmetic in Category, replacing whatever occupied it.
+      SetCosmetic<public><final><native>(
+        Category: cosmetic_category,
+        NewCosmetic: castable_concrete_subtype(cosmetic)
+      ): void
+
+      @editable
+      var<private> CosmeticLoadout<public><native>: [cosmetic_category]castable_concrete_subtype(cosmetic) = external {}
+    }
+
+    @available { MinUploadedAtFNVersion := 4400 }
+    # The entity prefab for a cosmetic. Its icon_component and
+    # description_component provide the cosmetic's icon, name and descriptions.
+    cosmetic_prefab<public><native> := class<concrete>(entity) {
+      # Marks the entity as a cosmetic.
+      CosmeticComponent<public><native>: cosmetic_component = external {}
+
+      # Provides the name and descriptions of this cosmetic.
+      DescriptionComponent<public><native>: description_component = external {}
+
+      # Provides the icon representing this cosmetic.
+      IconComponent<public><native>: icon_component = external {}
+    }
+
+    @available { MinUploadedAtFNVersion := 4400 }
+    # A style a cosmetic can be presented in, such as Fortnite or LEGO. Styles
+    # are unique, named, module-level instances compared by identity.
+    cosmetic_style<public><native> := class<epic_internal><final><unique><allocates> {
+      # The full description of this style.
+      Description<public>: message
+
+      # The display name of this style.
+      Name<public>: message
+    }
+  }
+}
+
+# Verse path: /UnrealEngine.com
+# Module import path: /UnrealEngine.com/ControlInput
+ControlInput<public> := module {
+  @available { MinUploadedAtFNVersion := 3630 }
+  @deprecated
+  # Deprecated: use 'GetPlayerInput' from the '/Verse.org/Input' module instead.
+  # Access input-related data and settings for a player.
+  (/UnrealEngine.com/ControlInput:)GetPlayerInput<public><native>(
+    Player: player
+  )<transacts><decides>: (/UnrealEngine.com/ControlInput:)player_input
+
+  using { /Verse.org/Assets }
+  using { /Verse.org/Native }
+  using { /Verse.org/Simulation }
+  @available { MinUploadedAtFNVersion := 3630 }
+  @deprecated
+  # Deprecated: use 'input_events' from the '/Verse.org/Input' module instead.
+  # Input_events is a container for user input events which can be
+  # subscribed to.
+  #   * Use the 'GetPlayerInput' and 'GetInputEvents' functions to retrieve an
+  #     input_events object for a given player.
+  #   * Low-level notifications of current user input: DetectionBeginEvent,
+  #     DetectionOngoingEvent, and DetectionEndEvent.
+  #   * High-level notifications of triggered events: ActivationTriggeredEvent
+  #     and ActivationCanceledEvent.
+  #
+  #                         /—----------<-------\
+  #  DetectionBeginEvent -> DetectionOngoingEvent -> ActivationTriggeredEvent -> DetectionEndEvent
+  #            /\                         /\                                            /
+  #              \---------------------> ActivationCanceledEvent ----------------------/
+  (/UnrealEngine.com/ControlInput:)input_events<public><native>(t: type) := class {
+    # This input has been canceled before activation. For example, if the key is
+    # released before a “Press and Hold” time threshold.
+    #  Tuple payload: 0: the player generating this event
+    #                 1: the value generated by the physical input
+    #                 2: elapsed seconds since detection began
+    ActivationCanceledEvent<public><native>: listenable(tuple(player, t, float)) = external {}
+
+    # This input has met all required conditions and has successfully fired.
+    # Most of the time, you should bind to this event.
+    #  Tuple payload: 0: the player generating this event
+    #                 1: the value generated by the physical input
+    ActivationTriggeredEvent<public><native>: listenable(tuple(player, t)) = external {}
+
+    (/UnrealEngine.com/ControlInput/input_events:)ControlInput_input_events_Variance<private>(): tuple(
+      t,
+      t,
+      t,
+      t
+    ) = external {}
+
+    # Detection has started for this input e.g. a required key is now held down.
+    # Note: ActivationTriggeredEvent may also occur this frame,
+    #  but this event will always be fired first. DetectionBegin and
+    #  DetectionEnd will always fire, regardless of whether the input is
+    #  successful or canceled.
+    #  Tuple payload: 0: the player generating this event
+    #                 1: the value generated by the physical input
+    DetectionBeginEvent<public><native>: listenable(tuple(player, t)) = external {}
+
+    # Detection has finished e.g. no required keys are now down. Will always
+    # fire as a pair with DetectionBegin.
+    #  Tuple payload: 0: the player generating this event
+    #                 1: elapsed seconds since detection began
+    DetectionEndEvent<public><native>: listenable(tuple(player, float)) = external {}
+
+    # Detection for this input is still being processed. For example, a time
+    # threshold may not be met.
+    #  Tuple payload: 0: the player generating this event
+    #                 1: the value generated by the physical input
+    #                 2: elapsed seconds since detection began
+    DetectionOngoingEvent<public><native>: listenable(tuple(player, t, float)) = external {}
+  }
+
+  @available { MinUploadedAtFNVersion := 3630 }
+  @deprecated
+  # Deprecated: use 'player_input' from the '/Verse.org/Input' module instead.
+  # This is the main manager class for input-related settings and functions for
+  # a player.
+  (/UnrealEngine.com/ControlInput:)player_input<public><native> := class {
+    AddInputMapping<public><native>(InputMapping: input_mapping): void
+
+    GetInputEvents<public><native>(
+      ActionToBind: input_action(t) where t: type
+    ): (/UnrealEngine.com/ControlInput:)input_events(t)
+
+    RemoveInputMapping<public><native>(InputMapping: input_mapping): void
+  }
+}
+
+Conversations<public> := module {
+  @available { MinUploadedAtFNVersion := 4000 }
+  # Sets the persona the player will attempt to prompt when they use the
+  # relevant hotkey.
+  #  The persona must be in the voice channel with the player in order for the
+  #  player to be able to successfully prompt.
+  (Player: player where member_info: subtype(has_voice_member_info)).SetConversationTarget<public><native>(
+    (local:)Persona: persona_component,
+    Channel: voice_channel(member_info)
+  )<transacts>: void
+
+  @available { MinUploadedAtFNVersion := 4000 }
+  # Unbind player from prompting personas
+  (Player: player).ClearConversationTarget<public><native>()<transacts>: void
+
+  @available { MinUploadedAtFNVersion := 4000 }
+  # Retrieve the persona and channel the player is currently bound to prompt.
+  (Player: player).GetConversationTarget<public><native>()<decides><reads>: tuple(
+    persona_component,
+    voice_channel(has_voice_member_info)
+  )
+
+  @available { MinUploadedAtFNVersion := 4000 }
+  ai_character_limit_error<public><native> := class(ai_error) {}
+
+  @available { MinUploadedAtFNVersion := 4100 }
+  ai_description<public><constructor>(Description: string)<computes>: ai_description_attribute = external {}
+
+  @available { MinUploadedAtFNVersion := 4100 }
+  @attribscope_data
+  @customattribhandler
+  ai_description_attribute<public> := class<internal><computes>(attribute) {
+    Description<public>: string
+  }
+
+  using { /Verse.org/Chat }
+  using { /Verse.org/Diagnostics }
+  using { /Verse.org/Native }
+  using { /Verse.org/SceneGraph }
+  using { /Verse.org/Simulation }
+  # Verse path: /UnrealEngine.com/Conversations
+  @available { MinUploadedAtFNVersion := 4000 }
+  ai_error<public><native> := class<castable> {
+    Message<public><native>: message
+  }
+
+  @available { MinUploadedAtFNVersion := 4000 }
+  ai_moderated_error<public><native> := class(ai_error) {}
+
+  @available { MinUploadedAtFNVersion := 4000 }
+  @export_metadata { Category := "PublishingMutators"; Key := "Conversations"; Value := "" }
+  # Manages AI session state: conversation history, pinned entries, and
+  # registered capabilities (tools, signals, listenables).
+  #  History is automatically compacted by the runtime. Completed goals are
+  #  summarized into history.
+  ai_session<public><native> := class<unique> {
+    # Removes all the history events from the session.
+    ClearHistory<public><native>()<transacts>: void
+
+    @available { MinUploadedAtFNVersion := 4100 }
+    # Sends instructions to the model with the session's full context
+    # (personality, pinned facts, history).
+    #  The response is parsed into response_type, which must be a struct
+    #  containing only:
+    #  numeric types, messages, booleans, enums, agents, or structs/arrays of
+    #  those types.
+    #  Field names and type names guide the model on how to fill out
+    #  the structure.
+    Prompt<public><native>((local:)Prompt: message, response_type: type)<suspends>: result(response_type, ai_error)
+
+    @available { MinUploadedAtFNVersion := 4120 }
+    # Registers a fire-and-forget side-output the model can emit alongside any
+    # response, during prompts and goals.
+    #  When Required is true, the model must emit this every response.
+    #  Returns a cancelable that unregisters the action.
+    RegisterAction<public><native>(
+      Definition: prompt_binding_definition,
+      Required: logic,
+      output_type: type,
+      Callback: type { _(: output_type): void }
+    )<transacts>: cancelable
+  }
+
+  @available { MinUploadedAtFNVersion := 4000 }
+  ai_throttled_error<public><native> := class(ai_error) {}
+
+  @available { MinUploadedAtFNVersion := 4000 }
+  ai_timeout_error<public><native> := class(ai_error) {}
+
+  @available { MinUploadedAtFNVersion := 4000 }
+  # Tough, Low, Natural
+  aura_voice<public> := class<final>(voice_model) {}
+
+  @available { MinUploadedAtFNVersion := 4000 }
+  # Whimsical, Med, Warm
+  battle_gamer_mae_voice<public> := class<final>(voice_model) {}
+
+  @available { MinUploadedAtFNVersion := 4000 }
+  # Comic, High, Warm
+  brite_bomber_voice<public> := class<epic_internal><final>(voice_model) {}
+
+  @available { MinUploadedAtFNVersion := 4000 }
+  # Cinematic, Med, Natural
+  brute_gunner_voice<public> := class<final>(voice_model) {}
+
+  @available { MinUploadedAtFNVersion := 4000 }
+  # Comic, High, Natural
+  chase_voice<public> := class<final>(voice_model) {}
+
+  @available { MinUploadedAtFNVersion := 4000 }
+  # Cinematic, Med, Warm
+  clover_swift_voice<public> := class<final>(voice_model) {}
+
+  @available { MinUploadedAtFNVersion := 4000 }
+  cuddle_team_leader_voice<public> := class<epic_internal><final>(voice_model) {}
+
+  @available { MinUploadedAtFNVersion := 4000 }
+  # Refined, Med, Warm
+  elmira_voice<public> := class<final>(voice_model) {}
+
+  @available { MinUploadedAtFNVersion := 4000 }
+  # Comic, Med, Natural
+  field_commander_voice<public> := class<final>(voice_model) {}
+
+  @available { MinUploadedAtFNVersion := 4000 }
+  # Cinematic, Med, Natural
+  fishstick_voice<public> := class<epic_internal><final>(voice_model) {}
+
+  @available { MinUploadedAtFNVersion := 4000 }
+  # Refined, Med, Warm
+  guild_voice<public> := class<final>(voice_model) {}
+
+  @available { MinUploadedAtFNVersion := 4000 }
+  # Tough, Med, Natural
+  halley_voice<public> := class<final>(voice_model) {}
+
+  @available { MinUploadedAtFNVersion := 4000 }
+  # Whimsical, Med, Natural
+  haylee_skye_voice<public> := class<epic_internal><final>(voice_model) {}
+
+  @available { MinUploadedAtFNVersion := 4000 }
+  # Glamorous, Animated, warm
+  helsie_midnight_voice<public> := class<final>(voice_model) {}
+
+  @available { MinUploadedAtFNVersion := 4000 }
+  hope_voice<public> := class<epic_internal><final>(voice_model) {}
+
+  @available { MinUploadedAtFNVersion := 4000 }
+  jonesy_voice<public> := class<epic_internal><final>(voice_model) {}
+
+  @available { MinUploadedAtFNVersion := 4000 }
+  # Narrator, Low, Warm
+  kor_voice<public> := class<epic_internal><final>(voice_model) {}
+
+  @available { MinUploadedAtFNVersion := 4000 }
+  # Whimsical, High, Warm
+  lexa_hexbringer_voice<public> := class<final>(voice_model) {}
+
+  @available { MinUploadedAtFNVersion := 4000 }
+  # Glamorous, Med, Natural
+  magnus_voice<public> := class<final>(voice_model) {}
+
+  @available { MinUploadedAtFNVersion := 4000 }
+  # Tough, Low, Gravelly
+  mancake_voice<public> := class<epic_internal><final>(voice_model) {}
+
+  @available { MinUploadedAtFNVersion := 4000 }
+  mecha_team_leader_voice<public> := class<epic_internal><final>(voice_model) {}
+
+  @available { MinUploadedAtFNVersion := 4000 }
+  midas_voice<public> := class<epic_internal><final>(voice_model) {}
+
+  @available { MinUploadedAtFNVersion := 4000 }
+  # Narrator, Med, Warm
+  moxie_voice<public> := class<final>(voice_model) {}
+
+  @available { MinUploadedAtFNVersion := 4000 }
+  # Whimsical, High, Warm
+  munitions_master_voice<public> := class<final>(voice_model) {}
+
+  @available { MinUploadedAtFNVersion := 4000 }
+  # Glamorous, Low, Natural
+  nezumi_voice<public> := class<final>(voice_model) {}
+
+  @available { MinUploadedAtFNVersion := 4000 }
+  # Comic, High, Natural
+  orin_voice<public> := class<final>(voice_model) {}
+
+  @available { MinUploadedAtFNVersion := 4000 }
+  # Refined, Med, Natural
+  peely_voice<public> := class<epic_internal><final>(voice_model) {}
+
+  @available { MinUploadedAtFNVersion := 4000 }
+  @export_metadata { Category := "PublishingMutators"; Key := "Conversations"; Value := "" }
+  # NPC Persona component
+  persona_component<public><native> := class<final_super>(component) {
+    # Listenable which is signaled when the spoken message is finalized
+    # (after moderation).
+    #  Contains the actual message delivered — either the original or the
+    #  canned replacement.
+    #  1/ The agent (if involved) that prompted the response.
+    #  2/ The final message that was said.
+    CommitSayEvent<public><native>: listenable(tuple(?agent, message)) = external {}
+
+    # The session which will process all this persona's prompts
+    # When the persona is in a voice channel, every session in that channel will
+    # automatically propagate conversation history entries to all sessions found
+    # in the channel.
+    # All and only conversation directly to or from a persona will be
+    # automatically recorded.
+    GetAISession<public><native>()<transacts>: ai_session
+
+    @available { MinUploadedAtFNVersion := 4000 }
+    OnReceive<override>(SceneEvent: scene_event): logic = external {}
+
+    # Listenable which is signaled when the persona was requested to talk,
+    # either by a player or prompt and failed.
+    #  Callback receives:
+    #    1) The persona which had the failure
+    #    2) The error
+    PromptFailureEvent<public><native>: listenable(ai_error) = external {}
+
+    # Prompts the session with instructions and speaks the result to the
+    # channel parameter.
+    #  Fails if the interrupt rule prevents the prompt being submitted or the
+    #  persona isn't in a channel.
+    PromptToTalk<public><native>((
+      Instructions: message,
+      Channel: voice_channel(member_info)
+    ) where member_info: subtype(has_voice_member_info))<transacts><decides>: void
+
+    # Prompts the session with instructions and speaks the result to the
+    # channel parameter.
+    #  Fails if the interrupt rule prevents the prompt being submitted or the
+    #  persona isn't in a channel.
+    #  Override the interrupt rules for this prompt only.
+    PromptToTalk<public><native>((
+      Instructions: message,
+      PromptInterrupt: persona_interruption_rule,
+      Channel: voice_channel(member_info)
+    ) where member_info: subtype(has_voice_member_info))<transacts><decides>: void
+
+    SetPersonality<public><native>(NewPersonality: message)<transacts><decides>: void
+
+    SetVoice<public><native>(NewVoice: voice_model)<transacts><decides>: void
+
+    # Listenable which is signaled when the player starts prompting the persona.
+    StartHearEvent<public><native>: listenable(agent) = external {}
+
+    # Listenable which is signaled when the persona begins speaking (before
+    # moderation resolves).
+    #  1/ The agent (if involved) that prompted the response.
+    #  2/ Cancelable to stop the persona from talking.
+    StartSayEvent<public><native>: listenable(tuple(?agent, cancelable)) = external {}
+
+    # Listenable which is signaled when the player finishes prompting
+    # the persona.
+    StopHearEvent<public><native>: listenable(agent) = external {}
+
+    # Listenable which is signaled when the target stops talking.
+    #  1/ logic that is true when interrupted
+    StopSayEvent<public><native>: listenable(logic) = external {}
+
+    # How the persona will handle overlapping prompts.
+    var PromptInterruptionRule<public>: persona_interruption_rule = external {}
+
+    # The personality of the persona
+    var<private> Personality<public>: message = external {}
+
+    # The voice assigned to this persona.
+    var<private> Voice<public>: voice_model = external {}
+  }
+
+  @available { MinUploadedAtFNVersion := 4000 }
+  # Defines the way the persona will handle attempts to prompt it while it
+  # is processing.
+  persona_interruption_rule<public><native> := enum<open> {
+    # Cannot be interrupted, will ignore any input until the finished.
+    IgnoreUntilFinished
+
+    # Will be interrupted immediately when spoken to.
+    InterruptOnPromptStart
+
+    # Will interrupt when the response for the interrupting prompt is ready.
+    InterruptOnResponseStart
+  }
+
+  @available { MinUploadedAtFNVersion := 4120 }
+  # Describes a capability registered on a session. The Name and Description are
+  # provided to the AI in the prompt.
+  prompt_binding_definition<public><native> := struct {
+    # Describes when/why the AI prompt should pick this capability.
+    Description<public><native>: message
+
+    # Human-readable name the AI prompt sees when deciding which capability
+    # to call.
+    Name<public><native>: message
+  }
+
+  @available { MinUploadedAtFNVersion := 4000 }
+  raven_voice<public> := class<epic_internal><final>(voice_model) {}
+
+  @available { MinUploadedAtFNVersion := 4000 }
+  # Tough, High, Natural
+  red_ruin_joni_voice<public> := class<epic_internal><final>(voice_model) {}
+
+  @available { MinUploadedAtFNVersion := 4000 }
+  revolt_voice<public> := class<final>(voice_model) {}
+
+  @available { MinUploadedAtFNVersion := 4000 }
+  # Whimsical, High, Warm
+  sunspot_voice<public> := class<final>(voice_model) {}
+
+  @available { MinUploadedAtFNVersion := 4000 }
+  # Narrator, Low, Warm
+  terns_voice<public> := class<final>(voice_model) {}
+
+  @available { MinUploadedAtFNVersion := 4000 }
+  # Tough, High, Warm
+  the_imagined_voice<public> := class<epic_internal><final>(voice_model) {}
+
+  @available { MinUploadedAtFNVersion := 4000 }
+  tomatohead_voice<public> := class<epic_internal><final>(voice_model) {}
+
+  @available { MinUploadedAtFNVersion := 4000 }
+  # The persona voice used when converting text-to-voice
+  voice_model<public><native> := class<epic_internal><abstract> {}
+
+  @available { MinUploadedAtFNVersion := 4000 }
+  # Cinematic, High, Natural
+  ziggy_voice<public> := class<epic_internal><final>(voice_model) {}
+}
+
+HealthPipeline<public> := module {
+  @available { MinUploadedAtFNVersion := 4300 }
+  # A health adjustment delivered as damage; cast to distinguish in OnReceive.
+  damage_event<public><native> := class(health_adjustment_event) {}
+
+  @available { MinUploadedAtFNVersion := 4300 }
+  # Categorizes an adjustment or result entry as damage.
+  damage_tag<public><native> := class(health_adjustment_tag) {}
+
+  @available { MinUploadedAtFNVersion := 4300 }
+  # A health adjustment delivered as healing; cast to distinguish in OnReceive.
+  healing_event<public><native> := class(health_adjustment_event) {}
+
+  @available { MinUploadedAtFNVersion := 4300 }
+  # Categorizes an adjustment or result entry as healing.
+  healing_tag<public><native> := class(health_adjustment_tag) {}
+
+  @available { MinUploadedAtFNVersion := 4300 }
+  # A context object passed through the adjustment pipeline in the scene_event
+  #  to provide the instigator and participating entities.
+  health_adjustment_context<public><native> := class<concrete> {
+    var Instigator<public><native>: ?entity = external {}
+
+    var Participants<public><native>: []entity = external {}
+  }
+
+  @available { MinUploadedAtFNVersion := 4300 }
+  # The health delta to apply plus categories describing the adjustment.
+  health_adjustment_entry<public><native> := class<final><concrete><reads> {
+    Categories<public><native>: []tag = external {}
+
+    HealthDelta<public><native>: float = external {}
+  }
+
+  @available { MinUploadedAtFNVersion := 4300 }
+  # Adjustments are scene events: senders build them and deliver
+  # with entity.SendUp;
+  #  receivers (health_component) process them in OnReceive.
+  #  Modifiers is the event LAYER stack, supplied by the sender (gather from
+  #  participants however your game sees fit) before the event is sent.
+  health_adjustment_event<public><native> := class<epic_internal><abstract>(scene_event) {
+    Context<public><native>: health_adjustment_context = external {}
+
+    Entries<public><native>: []health_adjustment_entry = external {}
+
+    var Modifiers<public>: health_adjustment_modifier_stack = external {}
+
+    var Result<public><native>: ?health_adjustment_result = external {}
+  }
+
+  @available { MinUploadedAtFNVersion := 4300 }
+  # Modifiers evaluate individual adjustment entries: real entry in, modified
+  # entry out
+  #  (health_adjustment_entry is <reads>-constructible, so a <reads> body can
+  #  build the modified entry).
+  #  Evaluation state (Context/Target/Pool) is delivered through vars at the
+  #  time of adjustment evaluation.
+  health_adjustment_modifier<public> := class(modifier(health_adjustment_entry)) {
+    Evaluate<override>(InValue: health_adjustment_entry)<reads>: health_adjustment_entry = external {}
+
+    PostEvaluate<public>()<transacts>: void = external {}
+
+    PreEvaluate<public>(
+      InContext: ?health_adjustment_context,
+      InTarget: ?entity,
+      InPool: ?health_pool_entry
+    )<transacts>: void = external {}
+
+    var Context<protected>: ?health_adjustment_context = external {}
+
+    var Pool<protected>: ?health_pool_entry = external {}
+
+    var Target<protected>: ?entity = external {}
+  }
+
+  @available { MinUploadedAtFNVersion := 4300 }
+  # An ordered stack of health adjustment modifiers.
+  #  Itself a modifier, so stacks nest; the Pre/PostEvaluate broadcasts forward
+  #  evaluation state down the chain.
+  health_adjustment_modifier_stack<public> := class(modifier_stack(health_adjustment_entry)) {
+    AddModifier<override>(Modifier: modifier(health_adjustment_entry))<transacts>: cancelable = external {}
+
+    PostEvaluate<public>()<transacts>: void = external {}
+
+    PreEvaluate<public>(
+      InContext: ?health_adjustment_context,
+      InTarget: ?entity,
+      InPool: ?health_pool_entry
+    )<transacts>: void = external {}
+  }
+
+  @available { MinUploadedAtFNVersion := 4300 }
+  # The outcome of a processed health adjustment event.
+  health_adjustment_result<public><native> := class<final><concrete> {
+    var Excess<public><native>: []health_adjustment_entry = external {}
+
+    var Results<public><native>: []health_adjustment_result_entry = external {}
+  }
+
+  @available { MinUploadedAtFNVersion := 4300 }
+  # A slice of an adjustment as applied to one pool.
+  #  Categories carries the entry's direction - damage_tag when the pool was
+  #  damaged, healing_tag when it was healed - alongside the adjustment's tags.
+  health_adjustment_result_entry<public><native> := class<final><concrete> {
+    var Categories<public><native>: []tag = external {}
+
+    var HealthDelta<public><native>: float = external {}
+
+    var PoolTag<public><native>: ?health_pool_tag = external {}
+  }
+
+  using { /Verse.org/Native }
+  using { /Verse.org/SceneGraph }
+  using { /Verse.org/Simulation }
+  using { /Verse.org/Simulation/Tags }
+  # Verse path: /UnrealEngine.com/HealthPipeline
+  @available { MinUploadedAtFNVersion := 4300 }
+  # Base tag type categorizing health adjustments.
+  health_adjustment_tag<public><native> := class<epic_internal>(tag) {}
+
+  @available { MinUploadedAtFNVersion := 4300 }
+  # The default health component: processes damage and healing scene events
+  # against an ordered array of health pools.
+  #
+  # ==============================================================================
+  # Scene Events
+  #
+  #   Senders BUILD the adjustment event themselves and deliver it with SendUp:
+  #
+  #     Event := damage_event:
+  #         Context := health_adjustment_context{Instigator := option{Agent}}
+  #         Entries := array{health_adjustment_entry{HealthDelta := 70.0}}
+  #     Target.SendUp(Event)
+  #     DealtResult := Event.Result
+  #
+  #   The event's Modifiers stack is supplied by the sender - gather modifiers
+  #   from participants however your game sees fit before sending.
+  #
+  #   OnReceive consumes the first damage_event/healing_event that reaches this
+  #   component: pools are adjusted, the event's Result is set, OnDamaged or
+  #   OnHealed is signaled with that result, and OnDied is signaled when the
+  #   adjustments took IsAlive from succeeding to failing.
+  #
+  # ==============================================================================
+  # The Math - Layer-Factor Multiplication
+  #
+  #   Pools are processed in order; within each pool, entries are processed in
+  #   order. Per (pool, entry), three modifier stack LAYERS are consulted:
+  #
+  #     1. the event's stack     (Event.Modifiers, supplied by the sender)
+  #     2. the pool's stack      (Pool.DamageModifiers / Pool.HealingModifiers)
+  #     3. the component's stack (DamageModifiers / HealingModifiers)
+  #
+  #   Each layer independently evaluates the REAL entry with natural semantics -
+  #   a stack's modifiers chain internally, and the whole stack's output folds
+  #   to ONE factor:
+  #
+  #     Factor = Stack.Evaluate(Entry).HealthDelta / Entry.HealthDelta
+  #
+  #   The layer factors MULTIPLY: Multiplier = FEvent * FPool * FComponent. A
+  #   factor of 1.0 is naturally inert; a 0 from ANY layer zeroes the multiplier
+  #   and NULLIFIES the entry (a 0-delta result entry is recorded and nothing
+  #   remains to continue on); a negative factor flips the direction.
+  #
+  # ==============================================================================
+  # Application, Unwind, and Excess
+  #
+  #     Scaled = Remaining * Multiplier
+  #
+  #   The pool is first gated by its CanProcessAdjustment. The SIGN of Scaled
+  #   then decides direction: in a damage_event a positive Scaled damages the
+  #   pool toward 0 while a negative Scaled heals it toward MaxValue (a
+  #   healing_event mirrors this). Scaled is negative when the entry's
+  #   HealthDelta or the folded multiplier is negative - a negative HealthDelta
+  #   entry is valid input and starts in the reversed direction. A pool with no
+  #   capacity in that direction is skipped and the entry continues on
+  #   unchanged.
+  #
+  #   What the pool absorbs is recorded as a result entry carrying the pool's
+  #   Tag, the entry's Categories, and the direction actually applied
+  #   (damage_tag or healing_tag). Overflow UNWINDS by dividing the multiplier
+  #   back out - Remaining = (Scaled - Absorbed) / Multiplier - and continues to
+  #   the next pool, where the layers are consulted again. Whatever survives
+  #   every pool lands in Result.Excess at its unwound value.
+  #
+  #   A zero HealthDelta entry adjusts nothing but still records one 0.0 result
+  #   entry on the pool it would land on (first with capacity in the event's
+  #   direction, else the last eligible pool), with no Excess.
+  #
+  #   Example: a 70 damage entry against shields at 50 carrying a 2x pool trait,
+  #   with a 3x record on the event: multiplier 2 * 3 = 6, so 420 to apply;
+  #   shields absorb 50; the remaining 370 unwinds to ~61.7 and continues to
+  #   the next pool at THAT pool's multipliers.
+  health_component<public><native> := class<final_super>(component) {
+    # Appends a pool (applied after the existing pools).
+    AddHealthPool<public><native_callable>(Pool: health_pool_entry)<transacts>: void = external {}
+
+    # The first pool whose identity Tag is an instance of PoolTag; fails
+    #  when none match.
+    GetHealthPool<public>(PoolTag: castable_subtype(health_pool_tag))<decides><reads>: health_pool_entry = external {}
+
+    # The health pools, in adjustment-application order.
+    GetHealthPools<public>()<reads>: []health_pool_entry = external {}
+
+    # Succeeds while the component is alive; override to change the gate.
+    IsAlive<public>()<decides><reads>: void = external {}
+
+    # Signaled after a damage event is processed, with the result that
+    # was applied.
+    OnDamaged<public><final><native>: listenable(health_adjustment_result) = external {}
+
+    # Signaled when an adjustment takes IsAlive from succeeding to failing.
+    OnDied<public><final><native>: listenable(tuple()) = external {}
+
+    # Signaled after a healing event is processed, with the result that
+    # was applied.
+    OnHealed<public><final><native>: listenable(health_adjustment_result) = external {}
+
+    # Adjustments arrive as scene events (senders build them and SendUp to
+    #  the target). A processed event is consumed to stop it climbing past the
+    #  first health component; unhandled events keep traversing.
+    OnReceive<override>(SceneEvent: scene_event): logic = external {}
+
+    # Removes the given pool instance (health_pool_entry is unique).
+    RemoveHealthPool<public><native_callable>(Pool: health_pool_entry)<transacts>: void = external {}
+
+    # Signals OnDamaged and broadcasts the native delegate mirror;
+    #  native because the underlying event signal is no_rollback.
+    SignalDamaged<protected><native>(Result: health_adjustment_result)<transacts>: void
+
+    # Signals OnDied and broadcasts the native delegate mirror;
+    #  native because the underlying event signal is no_rollback.
+    SignalDied<protected><native>()<transacts>: void
+
+    # Signals OnHealed and broadcasts the native delegate mirror;
+    #  native because the underlying event signal is no_rollback.
+    SignalHealed<protected><native>(Result: health_adjustment_result)<transacts>: void
+
+    # Component-layer damage modifier stack.
+    var DamageModifiers<public>: health_adjustment_modifier_stack = external {}
+
+    # Component-layer healing modifier stack.
+    var HealingModifiers<public>: health_adjustment_modifier_stack = external {}
+  }
+
+  @available { MinUploadedAtFNVersion := 4300 }
+  # A pool of health that can be damaged and/or healed.
+  #  Pool identifier is the Tag: define one health_pool_tag subclass per
+  #  pool type
+  #  (e.g. shields_pool_tag := class(health_pool_tag)) - conditional matching
+  #  and result entries reference pools by that tag. Pools carry their own
+  #  modifier stacks, evaluated as the pool LAYER.
+  health_pool_entry<public><native> := class<concrete><unique> {
+    # Gates whether this pool processes an adjustment entry; the default
+    #  processes everything - override for pool-specific rules (e.g. shields
+    #  refuse Penetrating entries).
+    CanProcessAdjustment<public>(Adjustment: health_adjustment_entry)<decides><reads>: void = external {}
+
+    @editable
+    # The pool's identity tag; fixed at setup (non-var) so identity cannot
+    #  change while the pool is live.
+    Tag<public><native>: health_pool_tag = external {}
+
+    @editable
+    var CurrentValue<public><native>: float = external {}
+
+    # Pool-layer damage modifier stack.
+    var DamageModifiers<public>: health_adjustment_modifier_stack = external {}
+
+    # Pool-layer healing modifier stack.
+    var HealingModifiers<public>: health_adjustment_modifier_stack = external {}
+
+    @editable
+    var MaxValue<public><native>: float = external {}
+  }
+
+  @available { MinUploadedAtFNVersion := 4300 }
+  # Pool identity: define one subclass per pool type and set an instance as the
+  # pool's Tag.
+  #  Conditional matching and result entries reference pools by it.
+  health_pool_tag<public><native> := class(tag) {}
+}
+
+Itemization<public> := module {
+  @available { MinUploadedAtFNVersion := 3800 }
+  # Returns a failure reason (such as being full) if the provided item entity
+  # cannot be added. Does not consider sub-inventories.
+  (Inventory: inventory_component).CanAddItem<public><native>(
+    Item: entity,
+    ?AllowMergeItems: logic = external {}
+  )<transacts>: result(false, []add_item_error)
+
+  @available { MinUploadedAtFNVersion := 3800 }
+  # Returns a failure reason (such as being full) if the provided item entity
+  # cannot be added. AddItemDistribute allows the item to enter sub-inventories.
+  (Inventory: inventory_component).CanAddItemDistribute<public><native>(
+    Item: entity,
+    ?AllowMergeItems: logic = external {}
+  )<transacts>: result(false, []add_item_error)
+
+  @available { MinUploadedAtFNVersion := 3800 }
+  # Returns a failure reason if the provided item is not present or cannot
+  # be removed.
+  (Inventory: inventory_component).CanRemoveItem<public><native>(
+    Item: entity
+  )<transacts>: result(false, []remove_item_error)
+
+  @available { MinUploadedAtFNVersion := 3800 }
+  (Item: item_component).CanEquip<public><native>()<transacts>: result(false, []equip_item_error)
+
+  @available { MinUploadedAtFNVersion := 3800 }
+  (Item: item_component).CanUnequip<public><native>()<transacts>: result(false, []unequip_item_error)
+
+  add_item_error<public><native> := class<computes> {}
+
+  # When adding an item, 'find_inventory_event' is used as a first pass to find
+  # the best inventory for an item. It is sent downwards.
+  # 'add_item_query_event' can be used to veto inventory choices, sent upwards
+  # from the inventory (to its ancestors) and downwards from the item entity (to
+  # its children).
+  add_item_query_event<public><native> := class<epic_internal>(scene_event) {
+    AddError<public>(Error: add_item_error): void = external {}
+
+    Inventory<public><native>: inventory_component
+
+    Item<public><native>: item_component
+
+    var<private> Errors<public><native>: []add_item_error = external {}
+  }
+
+  using { /Verse.org/Native }
+  using { /Verse.org/SceneGraph }
+  using { /Verse.org/Simulation }
+  using { /Verse.org/SpatialMath }
+  # Verse path: /UnrealEngine.com/Itemization
+  add_item_result<public><native> := class<epic_internal> {
+    # Items that were newly added to this inventory as a result of
+    # the transaction.
+    AddedItems<public><native>: []entity
+
+    # Items whose stack size changed as a result of the transaction, and the
+    # previous stack size value.
+    ModifiedItems<public><native>: []tuple(entity, int)
+  }
+
+  change_equipped_result<public><native> := class<epic_internal> {
+    IsItemEquipped<public><native>: logic
+
+    ItemComponent<public><native>: item_component
+  }
+
+  change_inventory_result<public><native> := class<epic_internal> {
+    CurrentInventory<public><native>: ?inventory_component
+
+    ItemComponent<public><native>: item_component
+
+    PreviousInventory<public><native>: ?inventory_component
+  }
+
+  equip_item_error<public><native> := class<computes> {}
+
+  # When equipping an item, 'equip_item_query_event' can be used to veto the
+  # equip. It is sent upwards from the inventory (to its ancestors) and
+  # downwards from the item entity (to its children).
+  equip_item_query_event<public><native> := class(scene_event) {
+    AddError<public>(Error: equip_item_error): void = external {}
+
+    Item<public><native>: item_component
+
+    var<private> Errors<public><native>: []equip_item_error = external {}
+  }
+
+  equip_item_result<public><native> := class<epic_internal> {
+    Item<public><native>: entity
+  }
+
+  # When adding an item, 'find_inventory_event' is used as a first pass to find
+  # the best inventory for an item. It is sent downwards.
+  # 'add_item_query_event' can be used to veto inventory choices. It is
+  # sent upwards.
+  find_inventory_event<public><native> := class<epic_internal>(scene_event) {
+    ItemComponent<public><native>: item_component
+
+    var ChosenInventory<public><native>: ?inventory_component = external {}
+
+    var ChosenInventoryPriority<public><native>: float = external {}
+  }
+
+  # Inventory components hold items. An entity with an inventory component can
+  # be considered to have an inventory.
+  # The inventory component controls which items can enter or exit.
+  # They also determine whether an item can be equipped.
+  inventory_component<public><native> := class<final_super>(component) {
+    @available { MinUploadedAtFNVersion := 3800 }
+    # Adds the item to this inventory only, ignoring sub-inventories. Fails if
+    # no items could be added.
+    AddItem<public><final><native>(
+      Item: entity,
+      ?AllowMergeItems: logic = external {}
+    )<transacts>: result(add_item_result, []add_item_error)
+
+    @available { MinUploadedAtFNVersion := 3800 }
+    # Adds the item to this inventory, including sub-inventories. Fails if no
+    # items could be added.
+    AddItemDistribute<public><final><native>(
+      Item: entity,
+      ?AllowMergeItems: logic = external {}
+    )<transacts>: result(add_item_result, []add_item_error)
+
+    # Triggered when an item is added. Fires on this inventory, then propagates
+    # up to all ancestor inventories.
+    AddItemEvent<public><final><native>: listenable(add_item_result) = external {}
+
+    # Triggered when an item is equipped. Fires on this inventory, then
+    # propagates up to all ancestor inventories.
+    EquipItemEvent<public><final><native>: listenable(equip_item_result) = external {}
+
+    @available { MinUploadedAtFNVersion := 2930 }
+    # Returns a list of all sub-inventories within this inventory and its
+    # descendant inventories.
+    FindInventories<public><final><native>()<reads>: generator(inventory_component)
+
+    @available { MinUploadedAtFNVersion := 2930 }
+    # Returns a list of all items within this inventory and its
+    # descendant inventories.
+    FindItems<public><final><native>()<reads>: generator(entity)
+
+    # Returns a list of all items (of a specific type) within this inventory and
+    # its descendant inventories.
+    FindItems<public><final><native>(Type: castable_subtype(item_component))<reads>: []entity
+
+    GetEquippedItems<public><final><native>(): []entity
+
+    # Returns a list of sub-inventories of this inventory only.
+    GetInventories<public><final><native>()<reads>: []inventory_component
+
+    # Returns a list of items within this inventory only.
+    GetItems<public><final><native>()<reads>: []entity
+
+    # Returns a list of items (of a specific type) within this inventory only.
+    GetItems<public><final><native>(Type: castable_subtype(item_component))<reads>: []entity
+
+    @available { MinUploadedAtFNVersion := 4000 }
+    OnReceive<override><native>(SceneEvent: scene_event): logic
+
+    @available { MinUploadedAtFNVersion := 3800 }
+    # Removes an item from this inventory or its descendent inventories. Fails
+    # if the item could not be removed.
+    RemoveItem<public><final><native>(Item: entity)<transacts>: result(remove_item_result, []remove_item_error)
+
+    # Triggered when an item is removed. Fires on this inventory, then
+    # propagates up to all ancestor inventories.
+    RemoveItemEvent<public><final><native>: listenable(remove_item_result) = external {}
+
+    # Triggered when an item is unequipped. Fires on this inventory, then
+    # propagates up to all ancestor inventories.
+    UnequipItemEvent<public><final><native>: listenable(unequip_item_result) = external {}
+  }
+
+  # item_category is used to classify items.
+  item_category<public><native> := class<castable><concrete><unique><allocates> {}
+
+  # Anything using this component should be considered an item. Required to
+  # interact with inventories.
+  item_component<public><native> := class<final_super>(component) {
+    @editable
+    # Add one or more category instances to help define and organize this item.
+    Categories<public><native>: []item_category = external {}
+
+    # Broadcast when this item is equipped or unequipped.
+    ChangeEquippedEvent<public><final><native>: listenable(change_equipped_result) = external {}
+
+    # Broadcast when this item changes inventory.
+    ChangeInventoryEvent<public><final><native>: listenable(change_inventory_result) = external {}
+
+    # Removes the item from its inventory and places it in the simulation world.
+    # Works on orphaned items i.e. outside the world or any inventory.
+    #  Fails if the item is already a pickup. The transform of the item will not
+    #  be altered except to unparent it from any inventory.
+    (/UnrealEngine.com/Itemization/item_component:)Drop<public><native>()<transacts><decides>: void
+
+    # Removes the item from its inventory and places it in the simulation world.
+    # Works on orphaned items i.e. outside the world or any inventory.
+    #  Fails if the item is already in the world. The transform of the dropped
+    #  item will be set to WorldTransform.
+    (/UnrealEngine.com/Itemization/item_component:)Drop<public><native>(
+      WorldTransform: (/Verse.org/SpatialMath:)transform
+    )<transacts><decides>: void
+
+    @available { MinUploadedAtFNVersion := 3800 }
+    # Attempts to equip this item within the inventory it is currently in.
+    # Fails if not in an inventory or if equip_item_query_event contains any
+    # errors after querying.
+    Equip<public><final><native>()<transacts>: result(false, []equip_item_error)
+
+    # Returns the inventory_component this item currently resides in. Fails if
+    # it cannot find a valid parent inventory.
+    GetParentInventory<public><final><native>()<decides><reads>: inventory_component
+
+    # Succeeds if this item is considered currently within an inventory
+    # and equipped.
+    IsEquipped<public><final><native>()<decides><reads>: void
+
+    OnBeginSimulation<override>(): void = external {}
+
+    OnEndSimulation<override>(): void = external {}
+
+    # Fails if this item is already in an inventory, or the inventory cannot
+    # accept the item.
+    PickUp<public><native>(Inventory: inventory_component)<transacts><decides>: void
+
+    @available { MinUploadedAtFNVersion := 3800 }
+    # Attempts to unequip this item.
+    # Fails if not in an inventory, not currently equipped or if
+    # unequip_item_query_event contains any errors after querying.
+    Unequip<public><final><native>()<transacts>: result(false, []unequip_item_error)
+  }
+
+  # Item component setting owner pose data for this item.
+  item_owner_pose_modifier_component<public><native> := class<epic_internal><final_super>(component) {}
+
+  remove_item_error<public><native> := class<computes> {}
+
+  # Can be used to veto item removal. Sent upwards from the inventory (to its
+  # ancestors) and downwards from the item entity (to its children).
+  remove_item_query_event<public><native> := class<epic_internal>(scene_event) {
+    AddError<public>(Error: remove_item_error): void = external {}
+
+    Inventory<public><native>: inventory_component
+
+    Item<public><native>: item_component
+
+    var<private> Errors<public><native>: []remove_item_error = external {}
+  }
+
+  remove_item_result<public><native> := class<epic_internal> {
+    # The inventory which the item was removed from.
+    Inventory<public><native>: inventory_component
+
+    # Item whose stack size changed as a result of the transaction.
+    ModifiedItem<public><native>: ?tuple(entity, int)
+
+    # Total stack count of items removed as a result of this transaction.
+    RemovedAmount<public><native>: int
+
+    # Items that were removed from this inventory as a result of
+    # the transaction.
+    RemovedItems<public><native>: []entity
+  }
+
+  unequip_item_error<public><native> := class<computes> {}
+
+  # When unequipping an item, 'unequip_item_query_event' can be used to veto the
+  # unequip. It is sent upwards from the inventory (to its ancestors) and
+  # downwards from the item entity (to its children).
+  unequip_item_query_event<public><native> := class(scene_event) {
+    AddError<public>(Error: unequip_item_error): void = external {}
+
+    Item<public><native>: item_component
+
+    var<private> Errors<public><native>: []unequip_item_error = external {}
+  }
+
+  unequip_item_result<public><native> := class<epic_internal> {
+    Item<public><native>: entity
+  }
+}
+
+JSON<public> := module {
+  # Parse a JSON string returning a value with its contents
+  Parse<public><native>(JSONString: string)<transacts><decides>: value
+
+  # Verse path: /UnrealEngine.com/JSON
+  value<public><native> := class {
+    # Retrieve an array value or fail if value is not a json array
+    AsArray<public><native>()<transacts><decides>: []value
+
+    # Retrieve a float value or fail if value is not a json number
+    AsFloat<public><native>()<transacts><decides>: float
+
+    # Retrieve an integer value or fail if value is not a json number
+    AsInt<public><native>()<transacts><decides>: int
+
+    # Retrieve an object value or fail if value is not null
+    AsNull<public><native>()<transacts><decides>: void
+
+    # Retrieve an object value or fail if value is not a json object
+    AsObject<public><native>()<transacts><decides>: [string]value
+
+    # Retrieve an object value or fail if value is not a string
+    AsString<public><native>()<transacts><decides>: string
+  }
+}
+
+LootPools<public> := module {
+  @available { MinUploadedAtFNVersion := 4310 }
+  @experimental
+  # A `lootable_component` that contains loot pools and a selection mechanism
+  # that calls into each of them once.
+  basic_lootable_component<public> := class(lootable_component) {
+    @available { MinUploadedAtFNVersion := 4400 }
+    # Adds `Pool` after this component's existing loot pools.
+    # A pool that is added more than once is queried once for each time it
+    # was added.
+    AddLootPool<public>(Pool: loot_pool)<transacts>: void = external {}
+
+    @available { MinUploadedAtFNVersion := 4400 }
+    # Returns this component's loot pools, in the order `SelectLoot`
+    # queries them.
+    GetLootPools<public>()<reads>: []loot_pool = external {}
+
+    @available { MinUploadedAtFNVersion := 4400 }
+    # Removes the first occurrence of `Pool` from this component's loot pools.
+    # Fails if `Pool` is not one of this component's loot pools.
+    RemoveLootPool<public>(Pool: loot_pool)<transacts><decides>: void = external {}
+
+    # Calls `SelectLoot` on each pool returned by `GetLootPools` and returns an
+    # array combining all of the results.
+    SelectLoot<override>(Instigator: ?entity)<transacts><decides>: []entity = external {}
+  }
+
+  using { /Verse.org/Native }
+  using { /Verse.org/SceneGraph }
+  using { /Verse.org/Simulation }
+  # Verse path: /UnrealEngine.com/LootPools
+  @available { MinUploadedAtFNVersion := 4310 }
+  @experimental
+  # Data passed to a `loot_pool` when loot is requested.
+  loot_context<public> := class {
+    # The entity that loot is being selected for.
+    Instigator<public>: ?entity = external {}
+
+    # The `lootable_component` that initiated this call to `SelectLoot`.
+    Owner<public>: ?lootable_component = external {}
+  }
+
+  @available { MinUploadedAtFNVersion := 4310 }
+  @experimental
+  # Base class of all loot-generating classes.
+  loot_pool<public><native> := class<abstract><unique> {
+    # Returns the entities to be granted as loot, as determined by `Context`.
+    # Fails if a loot selection cannot be made.
+    SelectLoot<public>(Context: loot_context)<transacts><decides>: []entity
+  }
+
+  @available { MinUploadedAtFNVersion := 4310 }
+  @experimental
+  # Calculates how many selections a `weighted_loot_pool` makes in a single call
+  # to `SelectLoot`.
+  # Override `GetRollCount` in a subclass to vary the number of selections based
+  # on the `loot_context`.
+  loot_roll_calculator<public> := class<abstract> {
+    # Returns the number of selections to make for `Context`.
+    # A value of `0` or less results in no selections.
+    GetRollCount<public>(Context: loot_context)<transacts>: int
+  }
+
+  @available { MinUploadedAtFNVersion := 4310 }
+  @experimental
+  # A `loot_roll_calculator` that returns the same number of selections for
+  # every `loot_context`.
+  loot_roll_calculator_fixed<public> := class<final>(loot_roll_calculator) {
+    # Returns `Rolls`, ignoring `Context`.
+    GetRollCount<final><override>(Context: loot_context)<transacts>: int = external {}
+
+    @editable_number(int) { MinValue := option { 0 } }
+    # The number of selections returned by `GetRollCount`.
+    Rolls<public>: type { _X: int where 0 <= _X } = external {}
+  }
+
+  @available { MinUploadedAtFNVersion := 4310 }
+  @experimental
+  # Calculates the selection weight of a `weighted_loot_entry`.
+  # Override `GetWeight` in a subclass to vary an entry's weight based on
+  # the `loot_context`.
+  loot_weight_calculator<public> := class<abstract> {
+    # Returns the selection weight of the owning entry for `Context`, evaluated
+    # once per call to SelectLoot.
+    # Entries with a weight of `0.0` or less are never selected.
+    # An eligible entry with a weight of `Inf` is always selected. If several
+    # entries have a weight of `Inf`, the first one returned by `GetOptions`
+    # is selected.
+    GetWeight<public>(Context: loot_context)<transacts>: float
+  }
+
+  @available { MinUploadedAtFNVersion := 4310 }
+  @experimental
+  # A `loot_weight_calculator` that returns the same weight for
+  # every `loot_context`.
+  loot_weight_calculator_fixed<public> := class<final>(loot_weight_calculator) {
+    # Returns `Weight`, ignoring `Context`.
+    GetWeight<final><override>(Context: loot_context)<transacts>: float = external {}
+
+    @editable_number(float) { MinValue := option { 0.000000 } }
+    # The weight returned by `GetWeight`.
+    Weight<public>: type { _X: float where 0.000000 <= _X, _X <= Inf } = external {}
+  }
+
+  @available { MinUploadedAtFNVersion := 4310 }
+  @experimental
+  # A component for entities that can return loot on request.
+  lootable_component<public> := class<final_super><abstract>(component) {
+    # Returns loot entities, as determined by `Instigator`.
+    # Fails if a loot selection cannot be made.
+    SelectLoot<public>(Instigator: ?entity)<transacts><decides>: []entity
+  }
+
+  @available { MinUploadedAtFNVersion := 4310 }
+  @experimental
+  # A single option in a `weighted_loot_pool`.
+  # Holds a selection weight and an optional limit on how many times the entry
+  # can be selected in a single call to `SelectLoot`.
+  # Concrete subclasses define the loot that is returned when the entry
+  # is selected.
+  weighted_loot_entry<public> := class<abstract><unique> {
+    # Instantiates and returns a set of entities when this entry is selected.
+    # Override per new entry type.
+    # Fails if no loot can be produced.
+    GetEntryValue<protected>(Context: loot_context)<transacts><decides>: []entity
+
+    @editable_number(int) { MinValue := option { 0 } }
+    # The maximum number of times this entry can be selected in a single call to
+    # the owning pool's `SelectLoot`.
+    # A value of `false` is unlimited. A value of `0` means this entry is
+    # never selected.
+    MaxSelectionCount<public>: ?type { _X: int where 0 <= _X } = external {}
+
+    # Selects this entry and returns its loot, counting the selection
+    # against `MaxSelectionCount`.
+    # Fails if this entry has no selections remaining. `GetEntryValue` failing
+    # returns an empty array.
+    SelectAndDecrementCount<public><final>(Context: loot_context)<transacts><decides>: []entity = external {}
+
+    @editable
+    # Calculates how likely this entry is to be selected, relative to the other
+    # entries in the pool.
+    # A higher weight makes this entry more likely to be selected. Defaults to a
+    # fixed weight of `1.0`.
+    WeightCalculator<public>: loot_weight_calculator = external {}
+  }
+
+  @available { MinUploadedAtFNVersion := 4310 }
+  @experimental
+  # A `weighted_loot_entry` that returns a new instance of `EntityType`
+  # when selected.
+  weighted_loot_entry_item<public> := class<concrete>(weighted_loot_entry) {
+    @editable
+    # The type of `entity` to instantiate when this entry is selected.
+    EntityType<public>: castable_concrete_subtype(entity) = external {}
+
+    # Returns an array containing one new instance of `EntityType`, constructed
+    # with default values.
+    GetEntryValue<override>(Context: loot_context)<transacts><decides>: []entity = external {}
+  }
+
+  @available { MinUploadedAtFNVersion := 4310 }
+  @experimental
+  # A `weighted_loot_entry` that returns the loot selected from a
+  # nested `loot_pool`.
+  weighted_loot_entry_pool<public> := class<concrete>(weighted_loot_entry) {
+    # Returns the result of `Pool.SelectLoot`.
+    # Fails if `Pool.SelectLoot` fails.
+    GetEntryValue<override>(Context: loot_context)<transacts><decides>: []entity = external {}
+
+    @editable
+    # The nested `loot_pool` to select from when this entry is selected.
+    # Defaults to an empty `weighted_loot_pool`.
+    Pool<public>: loot_pool = external {}
+  }
+
+  @available { MinUploadedAtFNVersion := 4310 }
+  @experimental
+  # A `loot_pool` that makes weighted random selections from its entries.
+  # Entries with higher weights are selected more often. `RollCalculator`
+  # determines how many independent selections are made in a single call
+  # to `SelectLoot`.
+  weighted_loot_pool<public> := class<concrete>(loot_pool) {
+    @available { MinUploadedAtFNVersion := 4400 }
+    # Adds `Option` after this pool's existing entries.
+    AddOption<public>(Option: weighted_loot_entry)<transacts>: void = external {}
+
+    @available { MinUploadedAtFNVersion := 4400 }
+    # Returns this pool's entries, in the order `SelectLoot` considers them.
+    GetOptions<public>()<reads>: []weighted_loot_entry = external {}
+
+    @available { MinUploadedAtFNVersion := 4400 }
+    # Removes the first instance of `Option` from this pool's entries.
+    # Fails if `Option` is not one of this pool's entries.
+    RemoveOption<public>(Option: weighted_loot_entry)<transacts><decides>: void = external {}
+
+    @editable
+    # Determines how many independent selections are made from the entries in a
+    # single call to `SelectLoot`. Defaults to a fixed count of `1`.
+    RollCalculator<public>: loot_roll_calculator = external {}
+
+    # Makes weighted random samples from the entries returned by `GetOptions`
+    # and returns the combined loot.
+    # Stops early if no entry has both a positive weight and selections
+    # remaining. A selected entry whose `GetEntryValue` fails adds no loot but
+    # still uses up a selection.
+    # To change how entries are weighted, use a custom `loot_weight_calculator`.
+    # Fails if `GetOptions` returns no entries.
+    SelectLoot<final><override>(Context: loot_context)<transacts><decides>: []entity = external {}
+  }
+}
+
+Marketplace<public> := module {
+  # Displays the Epic purchase UI to the player to purchase the `Offer`.
+  # Returns true if an offer was purchased.
+  BuyOffer<public><native>(Player: player, Offer: offer)<suspends>: logic
+
+  @available { MinUploadedAtFNVersion := 3800 }
+  # Consumes a consumable `entitlement`.
+  # Fails if:
+  #  * The `entitlement` is not consumable.
+  #  * The `Player` does not own requested `Count` of `entitlement`.
+  ConsumeEntitlement<public><native>(
+    Player: player,
+    entitlement_type: concrete_subtype(entitlement),
+    ?Count: int = external {}
+  )<suspends>: logic
+
+  # Used to listen for entitlement change events during a game session.
+  # Runtime error if `entitlement` is used directly.
+  GetEntitlementsChangedEvent<public><native>(
+    Player: player,
+    entitlement_type: subtype(entitlement)
+  ): listenable(tuple(player, []entitlement_change(entitlement_type)))
+
+  GetPriceVBucks<public><native>(P: price_vbucks): float
+
+  # Get all available
+  # `entitlement`s for `Player`, along with the number of those `entitlement`s.
+  # This includes finding `entitlement`s of derived types.
+  # Calling GetPurchasedEntitlements(Player, entitlement) will suspend forever.
+  GetPurchasedEntitlements<public><native>(
+    Player: player,
+    entitlement_type: subtype(entitlement)
+  )<suspends>: []tuple(entitlement_type, int)
+
+  @available { MinUploadedAtFNVersion := 3800 }
+  # Grant an entitlement directly to `Player`.
+  # This function does not gate granting entitlements based
+  # on EntitlementDisclosures.
+  # Entitlements are always granted assuming they match the
+  # MaxCount requirement.
+  GrantEntitlement<public><native>(
+    Player: player,
+    entitlement_type: concrete_subtype(entitlement),
+    ?Count: int = external {}
+  )<suspends>: logic
+
+  MakePriceVBucks<public><native>(Amount: float)<converges>: price_vbucks
+
+  # Informs if usage of direct prompts to purchase is restricted for `Player`.
+  RestrictDirectPromptsToPurchase<public><native>(Player: player)<decides><reads>: void
+
+  # Informs if usage of paid random items is restricted for `Player`
+  # due to platform, territory, age, or user configuration restrictions.
+  RestrictPaidRandomItems<public><native>(Player: player)<decides><reads>: void
+
+  # Shows the Epic provided store front contain the specified `Offers`.
+  ShowOffersDialog<public><native>(Player: player, Offers: []offer, ?Title: message = external {})<suspends>: void
+
+  # A `bundle_offer` allows you to bundle multiple
+  # other `offer`s into a single purchasable `offer`.
+  bundle_offer<public><native> := class<castable>(offer) {
+    Offers<public><native>: []tuple(offer, int) = external {}
+  }
+
+  # An entitlement that is tracked by the commerce system.
+  #
+  #  * A player may only have one `entitlement` if the entitlement is
+  #    not consumable.
+  #  * A player may have `MaxCount` of a consumable entitlement.
+  #  * Your derived type must be <concrete> to be used by the purchase system.
+  #  * If the entitlement you are selling gives players a meaningful advantage
+  #    in your island, you must set ConsequentialToGameplay to true.
+  entitlement<public><native> := class<castable>(has_icon, has_description) {
+    ConsequentialToGameplay<public><native>: logic = external {}
+
+    Consumable<public><native>: logic = external {}
+
+    MaxCount<public><native>: int = external {}
+
+    PaidArea<public><native>: logic = external {}
+
+    PaidRandomItem<public><native>: logic = external {}
+  }
+
+  # Entitlements that have changed in quantity.
+  # This will also include entitlement changes triggered by moderation, refunds
+  # and other commerce operations.
+  entitlement_change<public><native>(t: type) := class<internal> {
+    # Change to the original quantity of entitlement.
+    Change<public><native>: int
+
+    # Entitlement that has changed in quantity.
+    Entitlement<public><native>: t
+
+    (/UnrealEngine.com/Marketplace/entitlement_change:)Marketplace_entitlement_change_Variance<private>(): tuple(
+      t
+    ) = external {}
+
+    # Total quantity of the entitlement now owned.
+    Quantity<public><native>: int
+  }
+
+  # An `entitlement_offer` allows an individual `entitlement` to be purchased.
+  entitlement_offer<public><native> := class<castable>(offer) {
+    @available { MinUploadedAtFNVersion := 3800 }
+    @editable
+    EntitlementType<public><native>: concrete_subtype(entitlement)
+  }
+
+  # Offers are used to sell entitlements to players. See `entitlement_offer` and
+  # `bundle_offer` classes for more information.
+  offer<public><native> := class<internal><abstract><castable>(has_icon, has_description) {
+    # Override this method to restrict availability of an offer in certain
+    # regions and minimum ages.
+    #
+    # Parameters:
+    #     CountryCode: ISO-3166-1 A-2 code for the country, dependent
+    #                  territories, or special area of geographical interest
+    #     SubdivisionCode: ISO-3166-2 code (excluding Country Code portion) for
+    #                  the subdivision within a country, dependent territory, or
+    #                  special area of geographical interest.
+    #                  If subdivision information is unavailable for players in
+    #                  a region SubdivisionCode will be an empty string.
+    #     PlatformFamily: Android, iOS, macOS, Nintendo, PlayStation, Windows,
+    #                     Xbox, Luna, GeForceNow
+    #
+    # Returns:
+    #     Fails if sale of this offer should not be allowed in this
+    #     (CountryCode, SubdivisionCode)
+    #     Minimum age of purchase in this (CountryCode, SubdivisionCode).
+    #     If minimum age is higher than the highest available age by region the
+    #     offer will not be made
+    GetMinPurchaseAge<public><native_callable>(
+      CountryCode: string,
+      SubdivisionCode: string,
+      PlatformFamily: string
+    )<computes><decides>: int = external {}
+
+    @editable
+    Price<public><native>: price_dimension
+  }
+
+  using { /Verse.org/SceneGraph }
+  offer_interactable_component<public><native> := class(interactable_component) {
+    CanInteract<native><native_callable><override>(Agent: agent)<decides><reads>: void
+
+    InteractMessage<override>(Agent: agent)<decides><reads>: message = external {}
+
+    OnBeginSimulation<override>(): void = external {}
+
+    OnSucceed<protected>(Agent: agent): void = external {}
+
+    @editable
+    var Offer<public>: offer
+
+    var SucceededEventHandle<public>: ?cancelable = external {}
+  }
+
+  using { /Verse.org/Assets }
+  using { /Verse.org/Native }
+  using { /Verse.org/Presentation }
+  using { /Verse.org/Simulation }
+  # Verse path: /UnrealEngine.com/Marketplace
+  @ignore_constructor_access_specifier
+  price_dimension<public><native> := class<epic_internal><computes><abstract> {}
+
+  # Verse path: /UnrealEngine.com/Marketplace
+  price_vbucks<public><native> := class<internal><final><computes>(price_dimension) {}
+}
+
+using { /Verse.org/Native }
+# Verse path: /UnrealEngine.com
+@available { MinUploadedAtFNVersion := 4300 }
+# Module import path: /UnrealEngine.com/Progression
+(/UnrealEngine.com:)Progression<public> := module {
+  # A quest that auto-completes when its `Objective` is or becomes `Complete`,
+  # and grants its `Rewards` once over the quest's live memberships on a
+  # succeeding completion.
+  # Represents the "Do X, Get Y" paradigm for goal setting: for example, pick up
+  # 5 apples, where each apple picked up adds progress, and on completion a
+  # reward is distributed to the participants set to receive.
+  basic_quest<public><native> := class<abstract>(
+    (/Verse.org:)Progression.quest,
+    (/Verse.org:)Progression.has_objective,
+    has_quest_rewards
+  ) {
+    # Succeeds if this quest may be activated: this quest's own errors
+    # concatenated with the inner `Objective`'s `CanActivate` errors.
+    CanActivate<override><native><native_callable>()<reads>: result(void, [](/Verse.org:)Progression.objective_error)
+
+    # Succeeds if this quest may be completed: this quest's own errors
+    # concatenated with the inner `Objective`'s `CanComplete` errors.
+    CanComplete<override><native><native_callable>(
+      Reason: (/Verse.org:)Progression.complete_objective_reason
+    )<reads>: result(void, [](/Verse.org:)Progression.objective_error)
+
+    # Succeeds if this quest may be deactivated: this quest's own errors
+    # concatenated with the inner `Objective`'s `CanDeactivate` errors.
+    CanDeactivate<override><native><native_callable>()<reads>: result(void, [](/Verse.org:)Progression.objective_error)
+
+    # Called when a participant abandons this quest; withdraws an
+    # `agent_quest_participant` membership's `Objective` contribution,
+    # mirroring `OnJoin`.
+    OnAbandon<override><native><native_callable>(
+      Participant: (/Verse.org:)Progression.quest_participant,
+      Info: (/Verse.org:)Progression.quest_participant_info
+    )<transacts>: void
+
+    # Called when this quest activates; propagates the activation to
+    # the `Objective`.
+    OnActivate<override><native><native_callable>()<transacts>: void
+
+    # Called when this quest completes; grants `Rewards` only for
+    # a `succeed_objective_reason`.
+    OnComplete<override><native><native_callable>(
+      Reason: (/Verse.org:)Progression.complete_objective_reason
+    )<transacts>: void
+
+    # Called when this quest deactivates; propagates to the `Objective`.
+    OnDeactivate<override><native><native_callable>()<transacts>: void
+
+    # Called when a participant joins this quest; enrolls
+    # `agent_quest_participant` memberships as `Objective` contributors when
+    # `Info` has `Contribute` and that `Objective` tracks them.
+    OnJoin<override><native><native_callable>(
+      Participant: (/Verse.org:)Progression.quest_participant,
+      Info: (/Verse.org:)Progression.quest_participant_info
+    )<transacts>: void
+
+    # Writes `Objective`, moves the contributing agents across and activates it
+    # if this quest is still running; completes this quest if the new objective
+    # is already complete.
+    SetObjective<final><override><native>(InObjective: (/Verse.org:)Progression.objective)<transacts>: void
+
+    # Writes `Rewards` and refreshes what this quest shows in the quest UI.
+    SetRewards<final><override><native>(InRewards: []quest_reward)<transacts>: void
+  }
+
+  using { /UnrealEngine.com/Marketplace }
+  using { /Verse.org }
+  # Grants an entitlement to each eligible participant.
+  entitlement_quest_reward<public><native> := class(quest_reward) {
+    # The entitlement type to grant.
+    Entitlement<public><native>: concrete_subtype(entitlement)
+
+    # Skips memberships whose participant is not a player agent.
+    OnGrant<final><override><native>(Memberships: [](/Verse.org:)Progression.quest_membership)<transacts>: void
+
+    # Quantity per participant; `1` by default, not clamped or validated.
+    Quantity<public><native>: int = external {}
+  }
+
+  # Implement on a quest to control presentation settings.
+  has_quest_presentation<public><native> := interface(has_icon, has_description) {
+    # Sets `AllowFavorite` and refreshes this quest in the quest UI; an
+    # unchanged write does nothing.
+    SetAllowFavorite<public><final><native_callable>(InAllowFavorite: logic)<transacts>: void = external {}
+
+    # Sets `Categories` and refreshes this quest in the quest UI; an unchanged
+    # write does nothing.
+    SetCategories<public><final><native_callable>(InCategories: []quest_category)<transacts>: void = external {}
+
+    # Sets `ShowNotification` and refreshes this quest in the quest UI; an
+    # unchanged write does nothing.
+    SetShowNotification<public><final><native_callable>(InShowNotification: logic)<transacts>: void = external {}
+
+    # Whether players may favorite this quest.
+    # Write it with `SetAllowFavorite`.
+    var<private> AllowFavorite<public><native>: logic
+
+    # The categories this quest is grouped under; an empty array leaves
+    # it uncategorized.
+    # Write it with `SetCategories`.
+    var<private> Categories<public><native>: []quest_category
+
+    # Whether notifications play for this quest.
+    # Write it with `SetShowNotification`.
+    var<private> ShowNotification<public><native>: logic
+  }
+
+  # Implemented by quests that carry a reward list.
+  has_quest_rewards<public><native> := interface {
+    # Succeeds if `Membership` may receive `Reward` from this quest; the default
+    # accepts everyone.
+    # A refusal drops that membership from that reward's list and is not
+    # an error.
+    CanReceive<public>(
+      Membership: (/Verse.org:)Progression.quest_membership,
+      Reward: quest_reward
+    )<reads>: result(void, []quest_reward_error) = external {}
+
+    # Grants every reward in `Rewards`, in array order, to the memberships whose
+    # `Info` has `Receive` and that `CanReceive` accepts for it, and returns the
+    # recipients of each reward whose `Grant` succeeded.
+    # An error means not everything was granted: rewards whose `Grant` succeeded
+    # stay granted, and the errors are every failing `Grant`'s, concatenated.
+    GrantRewards<public><final><native_callable>(
+      Memberships: [](/Verse.org:)Progression.quest_membership
+    )<transacts>: result([quest_reward][](/Verse.org:)Progression.quest_membership, []quest_reward_error) = external {}
+
+    # Returns what `GrantRewards` would grant right now.
+    # A reward whose `CanGrant` refuses is omitted, and an empty list is a
+    # reward that pays nobody.
+    PreviewRewards<public><final>(
+      Memberships: [](/Verse.org:)Progression.quest_membership
+    )<reads>: [quest_reward][](/Verse.org:)Progression.quest_membership = external {}
+
+    # Replaces the reward list; nothing is granted and no event fires.
+    SetRewards<public><native_callable>(InRewards: []quest_reward)<transacts>: void = external {}
+
+    # The rewards `GrantRewards` pays to eligible memberships.
+    # Write it with `SetRewards`.
+    var<protected> Rewards<public><native>: []quest_reward = external {}
+  }
+
+  # Tracks numeric progress toward a required threshold; complete
+  # when `Progress >= RequiredProgress`.
+  # A commanded `Complete()` succeeds at any progress and does not advance it.
+  progress_objective<public><native> := class((/Verse.org:)Progression.objective) {
+    # Returns progress in `"X / Y"` format.
+    GetProgress<final><override><native>()<reads>: message
+
+    # Sets current progress, clamped to `[0, RequiredProgress]`.
+    SetProgress<public><final><native>(InProgress: float)<transacts>: void
+
+    # Sets the target progress; a negative or NaN value becomes `0`.
+    # Lowering it below `Progress` re-clamps `Progress` to the new target and
+    # fires `ProgressEvent`.
+    SetRequiredProgress<public><final><native>(InRequiredProgress: float)<transacts>: void
+
+    # Current progress toward `RequiredProgress`; an authored value is clamped
+    # to `[0, RequiredProgress]` at activation.
+    # Write it with `SetProgress`.
+    var<private> Progress<public><native>: float = external {}
+
+    # Target progress for completion; an authored value is not clamped, and `0`
+    # reads complete from activation.
+    # Write it with `SetRequiredProgress`.
+    var<private> RequiredProgress<public><native>: float
+  }
+
+  using { /Verse.org/Assets }
+  using { /Verse.org/Presentation }
+  # A category to represent a set of quests, usually for UI purposes.
+  quest_category<public><native> := class<abstract><unique><castable>(has_icon, has_description) {
+    # The category this one is nested under; `false` is a top-level category.
+    Parent<public><native>: ?quest_category = external {}
+
+    # Relative ordering among categories; lower values sort first.
+    SortOrder<public><native>: rational
+  }
+
+  # A unit of payout a quest hands to its memberships. Subclass it to grant
+  # anything: an item, currency, experience or an unlock.
+  #   * Grant 100 gold to every participant set to receive when the
+  #     quest completes.
+  #   * Unlock the next area for the whole server.
+  #   * Grant a bonus reward to participants whose membership `Info` matches
+  #     a condition.
+  quest_reward<public><native> := class<abstract><unique><castable>(has_icon, has_description) {
+    # Succeeds if this reward may be granted at all; the default succeeds, and a
+    # veto is an error return.
+    CanGrant<public><native><native_callable>()<reads>: result(void, []quest_reward_error)
+
+    # Succeeds if `Membership` may receive this reward; the default succeeds,
+    # and a refusal drops that membership from the grant and is not an error
+    # on `Grant`.
+    CanReceive<public><native><native_callable>(
+      Membership: (/Verse.org:)Progression.quest_membership
+    )<reads>: result(void, []quest_reward_error)
+
+    # Grants this reward over `Memberships` and returns the ones it handed to
+    # `OnGrant`: asks `CanGrant`, keeps the memberships `CanReceive` accepts,
+    # collapses duplicates and hands that set to `OnGrant`.
+    # A `CanGrant` refusal is the only error: nothing is delivered and the
+    # guard's own errors come back.
+    Grant<public><final><native>(
+      Memberships: [](/Verse.org:)Progression.quest_membership
+    )<transacts>: result([](/Verse.org:)Progression.quest_membership, []quest_reward_error)
+
+    # Signaled after `Grant` handed its recipients to `OnGrant`.
+    GrantEvent<public><final><native>: listenable(quest_reward_grant_event_data) = external {}
+
+    # Delivers this reward over `Memberships`, the ones `CanReceive` accepted.
+    OnGrant<protected><native_callable>(Memberships: [](/Verse.org:)Progression.quest_membership)<transacts>: void
+
+    # Returns the memberships `Grant` would pay right now; runs no payout and
+    # fires nothing.
+    Preview<public><final><native>(
+      Memberships: [](/Verse.org:)Progression.quest_membership
+    )<reads>: [](/Verse.org:)Progression.quest_membership
+  }
+
+  # Returned when a reward cannot be granted.
+  quest_reward_error<public><native> := class<abstract><computes><castable> {}
+
+  # Delivered by `quest_reward.GrantEvent`.
+  quest_reward_grant_event_data<public><native> := struct<epic_internal> {
+    # The memberships the reward was issued to, which may be empty.
+    Recipients<public><native>: [](/Verse.org:)Progression.quest_membership
+
+    # The reward that was granted.
+    Reward<public><native>: quest_reward
+  }
+}
+
+Social<public> := module {
+  @available { MinUploadedAtFNVersion := 4210 }
+  # Returns the party context for `InPlayer`.
+  # Filters by the simulation_entity owning this player.
+  # A player is always in a party of at least 1 (themselves).
+  (InPlayer: player).GetLocalParty<public><native>()<reads>: agent_group_interface(party_member_info)
+
+  using { /Verse.org/AgentGroup }
+  using { /Verse.org/Native }
+  using { /Verse.org/Simulation }
+  # Verse path: /UnrealEngine.com/Social
+  @available { MinUploadedAtFNVersion := 4210 }
+  # Per-member info for party members. Can be extended with additional fields in
+  # future versions.
+  party_member_info<public><native> := class<epic_internal>(member_info_interface) {}
+}
+
+Temporary<public> := module {
+  # Verse path: /UnrealEngine.com/Temporary
+  # Module import path: /UnrealEngine.com/Temporary/Curves
+  Curves<public> := module {
+    editable_curve<public><native> := class<final><concrete> {
+      # Evaluates this float curve at the specified time and returns the result
+      # as a float
+      Evaluate<public><native>(Time: float): float
+    }
+  }
+
+  # Module import path: /UnrealEngine.com/Temporary/Diagnostics
+  (/UnrealEngine.com/Temporary:)Diagnostics<public> := module {
+    # debug draw class to draw debug shapes on screen.
+    debug_draw<public><native> := class {
+      # Channel will be used to clear specific debug draw.
+      Channel<public><native>: subtype(debug_draw_channel) = external {}
+
+      # Clears all debug draw from this debug_draw instance.
+      Clear<public><native>()<transacts>: void
+
+      # Clears all debug draw for the channel.
+      ClearChannel<public><native>()<transacts>: void
+
+      # Draws an arrow pointing from Start to End locations, and using the
+      # provided draw parameters.
+      DrawArrow<public><native>(
+        Start: (/Verse.org/SpatialMath:)vector3,
+        End: (/Verse.org/SpatialMath:)vector3,
+        ?ArrowSize: float = external {},
+        ?Color: color = external {},
+        ?Thickness: float = external {},
+        ?DrawDurationPolicy: debug_draw_duration_policy = external {},
+        ?Duration: float = external {}
+      )<transacts>: void
+
+      # Draws an arrow pointing from Start to End locations, and using the
+      # provided draw parameters.
+      DrawArrow<public>(
+        Start: (/UnrealEngine.com/Temporary/SpatialMath:)vector3,
+        End: (/UnrealEngine.com/Temporary/SpatialMath:)vector3,
+        ?ArrowSize: float = external {},
+        ?Color: color = external {},
+        ?Thickness: float = external {},
+        ?DrawDurationPolicy: debug_draw_duration_policy = external {},
+        ?Duration: float = external {}
+      )<transacts>: void = external {}
+
+      # Draws a box at the named location, and using the provided
+      # draw parameters
+      DrawBox<public><native>(
+        Center: (/Verse.org/SpatialMath:)vector3,
+        Rotation: (/Verse.org/SpatialMath:)rotation,
+        ?Extent: (/Verse.org/SpatialMath:)vector3 = external {},
+        ?Color: color = external {},
+        ?Thickness: float = external {},
+        ?DrawDurationPolicy: debug_draw_duration_policy = external {},
+        ?Duration: float = external {}
+      )<transacts>: void
+
+      # Draws a box at the named location, and using the provided
+      # draw parameters
+      DrawBox<public>(
+        Center: (/UnrealEngine.com/Temporary/SpatialMath:)vector3,
+        Rotation: (/UnrealEngine.com/Temporary/SpatialMath:)rotation,
+        ?Extent: (/UnrealEngine.com/Temporary/SpatialMath:)vector3 = external {},
+        ?Color: color = external {},
+        ?Thickness: float = external {},
+        ?DrawDurationPolicy: debug_draw_duration_policy = external {},
+        ?Duration: float = external {}
+      )<transacts>: void = external {}
+
+      # Draws a capsule at the named location, and using the provided
+      # draw parameters.
+      DrawCapsule<public><native>(
+        Center: (/Verse.org/SpatialMath:)vector3,
+        Rotation: (/Verse.org/SpatialMath:)rotation,
+        ?Height: float = external {},
+        ?Radius: float = external {},
+        ?Color: color = external {},
+        ?Thickness: float = external {},
+        ?DrawDurationPolicy: debug_draw_duration_policy = external {},
+        ?Duration: float = external {}
+      )<transacts>: void
+
+      # Draws a capsule at the named location, and using the provided
+      # draw parameters.
+      DrawCapsule<public>(
+        Center: (/UnrealEngine.com/Temporary/SpatialMath:)vector3,
+        Rotation: (/UnrealEngine.com/Temporary/SpatialMath:)rotation,
+        ?Height: float = external {},
+        ?Radius: float = external {},
+        ?Color: color = external {},
+        ?Thickness: float = external {},
+        ?DrawDurationPolicy: debug_draw_duration_policy = external {},
+        ?Duration: float = external {}
+      )<transacts>: void = external {}
+
+      # Draws a cone at the named location, and using the provided
+      # draw parameters.
+      DrawCone<public><native>(
+        Origin: (/Verse.org/SpatialMath:)vector3,
+        Direction: (/Verse.org/SpatialMath:)vector3,
+        ?Height: float = external {},
+        ?NumSides: int = external {},
+        ?AngleWidthRadians: float = external {},
+        ?AngleHeightRadians: float = external {},
+        ?Color: color = external {},
+        ?Thickness: float = external {},
+        ?DrawDurationPolicy: debug_draw_duration_policy = external {},
+        ?Duration: float = external {}
+      )<transacts>: void
+
+      # Draws a cone at the named location, and using the provided
+      # draw parameters.
+      DrawCone<public>(
+        Origin: (/UnrealEngine.com/Temporary/SpatialMath:)vector3,
+        Direction: (/UnrealEngine.com/Temporary/SpatialMath:)vector3,
+        ?Height: float = external {},
+        ?NumSides: int = external {},
+        ?AngleWidthRadians: float = external {},
+        ?AngleHeightRadians: float = external {},
+        ?Color: color = external {},
+        ?Thickness: float = external {},
+        ?DrawDurationPolicy: debug_draw_duration_policy = external {},
+        ?Duration: float = external {}
+      )<transacts>: void = external {}
+
+      # Draws a cylinder at the named location, and using the provided
+      # draw parameters.
+      DrawCylinder<public><native>(
+        Start: (/Verse.org/SpatialMath:)vector3,
+        End: (/Verse.org/SpatialMath:)vector3,
+        ?NumSegments: int = external {},
+        ?Radius: float = external {},
+        ?Color: color = external {},
+        ?Thickness: float = external {},
+        ?DrawDurationPolicy: debug_draw_duration_policy = external {},
+        ?Duration: float = external {}
+      )<transacts>: void
+
+      # Draws a cylinder at the named location, and using the provided
+      # draw parameters.
+      DrawCylinder<public>(
+        Start: (/UnrealEngine.com/Temporary/SpatialMath:)vector3,
+        End: (/UnrealEngine.com/Temporary/SpatialMath:)vector3,
+        ?NumSegments: int = external {},
+        ?Radius: float = external {},
+        ?Color: color = external {},
+        ?Thickness: float = external {},
+        ?DrawDurationPolicy: debug_draw_duration_policy = external {},
+        ?Duration: float = external {}
+      )<transacts>: void = external {}
+
+      # Draws a line from Start to End locations, and using the provided
+      # draw parameters.
+      DrawLine<public><native>(
+        Start: (/Verse.org/SpatialMath:)vector3,
+        End: (/Verse.org/SpatialMath:)vector3,
+        ?Color: color = external {},
+        ?Thickness: float = external {},
+        ?DrawDurationPolicy: debug_draw_duration_policy = external {},
+        ?Duration: float = external {}
+      )<transacts>: void
+
+      # Draws a line from Start to End locations, and using the provided
+      # draw parameters.
+      DrawLine<public>(
+        Start: (/UnrealEngine.com/Temporary/SpatialMath:)vector3,
+        End: (/UnrealEngine.com/Temporary/SpatialMath:)vector3,
+        ?Color: color = external {},
+        ?Thickness: float = external {},
+        ?DrawDurationPolicy: debug_draw_duration_policy = external {},
+        ?Duration: float = external {}
+      )<transacts>: void = external {}
+
+      # Draws a point at the named location, and using the provided
+      # draw parameters.
+      DrawPoint<public><native>(
+        Position: (/Verse.org/SpatialMath:)vector3,
+        ?Color: color = external {},
+        ?Thickness: float = external {},
+        ?DrawDurationPolicy: debug_draw_duration_policy = external {},
+        ?Duration: float = external {}
+      )<transacts>: void
+
+      # Draws a point at the named location, and using the provided
+      # draw parameters.
+      DrawPoint<public>(
+        Position: (/UnrealEngine.com/Temporary/SpatialMath:)vector3,
+        ?Color: color = external {},
+        ?Thickness: float = external {},
+        ?DrawDurationPolicy: debug_draw_duration_policy = external {},
+        ?Duration: float = external {}
+      )<transacts>: void = external {}
+
+      # Draws a sphere at the named location, and using the provided
+      # draw parameters.
+      DrawSphere<public><native>(
+        Center: (/Verse.org/SpatialMath:)vector3,
+        ?Radius: float = external {},
+        ?Color: color = external {},
+        ?NumSegments: int = external {},
+        ?Thickness: float = external {},
+        ?DrawDurationPolicy: debug_draw_duration_policy = external {},
+        ?Duration: float = external {}
+      )<transacts>: void
+
+      # Draws a sphere at the named location, and using the provided
+      # draw parameters.
+      DrawSphere<public>(
+        Center: (/UnrealEngine.com/Temporary/SpatialMath:)vector3,
+        ?Radius: float = external {},
+        ?Color: color = external {},
+        ?NumSegments: int = external {},
+        ?Thickness: float = external {},
+        ?DrawDurationPolicy: debug_draw_duration_policy = external {},
+        ?Duration: float = external {}
+      )<transacts>: void = external {}
+
+      # Draws a 3D text using the provided draw parameters.
+      DrawText<public><native>(
+        Text: string,
+        Position: (/Verse.org/SpatialMath:)vector3,
+        ?Color: color = external {},
+        ?DrawDurationPolicy: debug_draw_duration_policy = external {},
+        ?Duration: float = external {},
+        ?FontScale: float = external {},
+        ?DrawDropShadow: logic = external {}
+      )<transacts>: void
+
+      # Draws a 3D text using the provided draw parameters.
+      DrawText<public>(
+        Text: string,
+        Position: (/UnrealEngine.com/Temporary/SpatialMath:)vector3,
+        ?Color: color = external {},
+        ?DrawDurationPolicy: debug_draw_duration_policy = external {},
+        ?Duration: float = external {},
+        ?FontScale: float = external {},
+        ?DrawDropShadow: logic = external {}
+      )<transacts>: void = external {}
+
+      # Hide Debug Draw for the channel for all users.
+      HideChannel<public><native>()<transacts>: void
+
+      # Show Debug Draw for the channel for all users.
+      ShowChannel<public><native>()<transacts>: void
+    }
+
+    # debug_draw_channel is the base class used to define debug draw channels.
+    debug_draw_channel<public><native> := class<abstract> {}
+
+    using { /UnrealEngine.com/Temporary/SpatialMath }
+    using { /Verse.org/Colors }
+    using { /Verse.org/SpatialMath }
+    # Enumerated presets for policies describing a desired draw duration.
+    debug_draw_duration_policy<public><native> := enum {
+      FiniteDuration
+
+      Persistent
+
+      SingleFrame
+    }
+
+    @predicts_compatible
+    # log class to send messages to the default log
+    log<public><native> := class {
+      # Channel class name will be added as a prefix used when printing the
+      # message e.g. '[log_channel]: #Message
+      Channel<public><native>: subtype(log_channel)
+
+      # Sets the default log level of the displayed message. See log_level enum
+      # for more info on log levels. Defaults to log_level.Normal.
+      DefaultLevel<public><native>: log_level = external {}
+
+      # Print `Message` diagnostic using the given log level.
+      (/UnrealEngine.com/Temporary/Diagnostics/log:)Print<public>(
+        Message: diagnostic,
+        ?Level: log_level = external {}
+      )<computes>: void = external {}
+
+      # Print `Message` using the given log level.
+      (/UnrealEngine.com/Temporary/Diagnostics/log:)Print<public>(
+        Message: string,
+        ?Level: log_level = external {}
+      )<computes>: void = external {}
+
+      # Prints the current script call stack using the given log level.
+      PrintCallStack<public><native>(?Level: log_level = external {})<computes>: void
+    }
+
+    # log_channel is the base class used to define log channels. When printing a
+    # message to a log, the log channel class name will be prefixed to the
+    # output message.
+    log_channel<public><native> := class<abstract> {}
+
+    # log levels available for various log commands
+    log_level<public><native> := enum {
+      Debug
+
+      Error
+
+      Normal
+
+      Verbose
+
+      Warning
+    }
+  }
+
+  # Stably sort `Array` using `Less` where `Less` succeeding indicates `Left`
+  # should precede `Right`
+  SortBy<public><native>((Array: []t, Less: type { _(: t, : t)<computes><decides>: void }) where t: type)<computes>: []t
+
+  # Verse path: /UnrealEngine.com/Temporary
+  # Module import path: /UnrealEngine.com/Temporary/SpatialMath
+  (/UnrealEngine.com/Temporary:)SpatialMath<public> := module {
+    # Makes a `rotation` by applying `AngleRadians` of left-handed rotation
+    # around the local +Y axis to `InitialRotation`.
+    (InitialRotation: (/UnrealEngine.com/Temporary/SpatialMath:)rotation).ApplyLocalRotationY<public>(
+      AngleRadians: float
+    )<transacts>: (/UnrealEngine.com/Temporary/SpatialMath:)rotation = external {}
+
+    # Makes a `rotation` by applying `AngleRadians` of left-handed rotation
+    # around the local +Z axis to `InitialRotation`.
+    (InitialRotation: (/UnrealEngine.com/Temporary/SpatialMath:)rotation).ApplyLocalRotationZ<public>(
+      AngleRadians: float
+    )<transacts>: (/UnrealEngine.com/Temporary/SpatialMath:)rotation = external {}
+
+    # Makes a `rotation` by applying `PitchUpRadians` of right-handed rotation
+    # around the local +Y axis to `InitialRotation`.
+    (InitialRotation: (/UnrealEngine.com/Temporary/SpatialMath:)rotation).ApplyPitch<public><native>(
+      PitchUpRadians: float
+    )<transacts>: (/UnrealEngine.com/Temporary/SpatialMath:)rotation
+
+    # Makes a `rotation` by applying `RollClockwiseRadians` of right-handed
+    # rotation around the local +X axis to `InitialRotation`.
+    (InitialRotation: (/UnrealEngine.com/Temporary/SpatialMath:)rotation).ApplyRoll<public><native>(
+      RollClockwiseRadians: float
+    )<transacts>: (/UnrealEngine.com/Temporary/SpatialMath:)rotation
+
+    # Makes a `rotation` by applying `AngleRadians` of left-handed rotation
+    # around the world +X axis to `InitialRotation`.
+    (InitialRotation: (/UnrealEngine.com/Temporary/SpatialMath:)rotation).ApplyWorldRotationX<public><native>(
+      AngleRadians: float
+    )<transacts>: (/UnrealEngine.com/Temporary/SpatialMath:)rotation
+
+    # Makes a `rotation` by applying `AngleRadians` of left-handed rotation
+    # around the world +Y axis to `InitialRotation`.
+    (InitialRotation: (/UnrealEngine.com/Temporary/SpatialMath:)rotation).ApplyWorldRotationY<public><native>(
+      AngleRadians: float
+    )<transacts>: (/UnrealEngine.com/Temporary/SpatialMath:)rotation
+
+    # Makes a `rotation` by applying `AngleRadians` of left-handed rotation
+    # around the world +Z axis to `InitialRotation`.
+    (InitialRotation: (/UnrealEngine.com/Temporary/SpatialMath:)rotation).ApplyWorldRotationZ<public><native>(
+      AngleRadians: float
+    )<transacts>: (/UnrealEngine.com/Temporary/SpatialMath:)rotation
+
+    # Makes a `rotation` by applying `YawRightRadians` of left-handed rotation
+    # around the local +Z axis to `InitialRotation`.
+    (InitialRotation: (/UnrealEngine.com/Temporary/SpatialMath:)rotation).ApplyYaw<public><native>(
+      YawRightRadians: float
+    )<transacts>: (/UnrealEngine.com/Temporary/SpatialMath:)rotation
+
+    # Makes a `rotation` by composing `AdditionalRotation` to `InitialRotation`.
+    (InitialRotation: (/UnrealEngine.com/Temporary/SpatialMath:)rotation).RotateBy<public><native>(
+      AdditionalRotation: (/UnrealEngine.com/Temporary/SpatialMath:)rotation
+    )<transacts>: (/UnrealEngine.com/Temporary/SpatialMath:)rotation
+
+    # Makes a `rotation` by composing the inverse of `RotationToRemove` from
+    # `InitialRotation`. such that InitialRotation
+    # = RotateBy(UnrotateBy(InitialRotation, RotationToRemove),
+    # RotationToRemove). This is equivalent to
+    # RotateBy(InitialRotation, InvertRotation(RotationToRemove))
+    (InitialRotation: (/UnrealEngine.com/Temporary/SpatialMath:)rotation).UnrotateBy<public><native>(
+      RotationToRemove: (/UnrealEngine.com/Temporary/SpatialMath:)rotation
+    )<transacts>: (/UnrealEngine.com/Temporary/SpatialMath:)rotation
+
+    @vm_no_effect_token
+    # Makes a `vector3` from the axis of `rotation`.
+    # If `rotation` is nearly identity, this will return the +X axis. See
+    # also `GetAngle`.
+    (Rotation: (/UnrealEngine.com/Temporary/SpatialMath:)rotation).(/UnrealEngine.com/Temporary/SpatialMath:)GetAxis<public><native>()<reads>: (/UnrealEngine.com/Temporary/SpatialMath:)vector3
+
+    @vm_no_effect_token
+    # Makes an `[]float` with three elements:
+    #  * *yaw* degrees of `rotation`
+    #  * *pitch* degrees of `rotation`
+    #  * *roll* degrees of `rotation`
+    # using the conventions of `MakeRotationFromYawPitchRollDegrees`.
+    (
+      Rotation: (/UnrealEngine.com/Temporary/SpatialMath:)rotation
+    ).(/UnrealEngine.com/Temporary/SpatialMath:)GetYawPitchRollDegrees<public><native>()<reads>: []float
+
+    # Makes a `rotation` by inverting `Rotation` such
+    # that `ApplyRotation(Rotation, Rotation.Invert())) = IdentityRotation`.
+    (Rotation: (/UnrealEngine.com/Temporary/SpatialMath:)rotation).(/UnrealEngine.com/Temporary/SpatialMath:)Invert<public><native>()<transacts>: (/UnrealEngine.com/Temporary/SpatialMath:)rotation
+
+    # Returns `Rotation` if it does not contain `NaN`, `Inf` or `-Inf`.
+    (Rotation: (/UnrealEngine.com/Temporary/SpatialMath:)rotation).(/UnrealEngine.com/Temporary/SpatialMath:)IsFinite<public><native>()<decides><converges>: (/UnrealEngine.com/Temporary/SpatialMath:)rotation
+
+    @vm_no_effect_token
+    # Returns the radians of `rotation` around the axis of `rotation`. See
+    # also `GetAxis`.
+    (Rotation: (/UnrealEngine.com/Temporary/SpatialMath:)rotation).GetAngle<public><native>()<reads>: float
+
+    # Makes a unit `vector3` pointing in the local space *forward* direction in
+    # world space coordinates.
+    # This is equivalent
+    # to: `RotateVector(Rotation, vector3{X:=1.0, Y:=0.0, Z:=0.0})`.
+    (
+      Rotation: (/UnrealEngine.com/Temporary/SpatialMath:)rotation
+    ).GetLocalForward<public>()<transacts>: (/UnrealEngine.com/Temporary/SpatialMath:)vector3 = external {}
+
+    # Makes a unit `vector3` pointing in the the local space *right* direction
+    # in world space coordinates.
+    # This is equivalent
+    # to: `RotateVector(Rotation, vector3{X:=0.0, Y:=1.0, Z:=0.0})`.
+    (
+      Rotation: (/UnrealEngine.com/Temporary/SpatialMath:)rotation
+    ).GetLocalRight<public>()<transacts>: (/UnrealEngine.com/Temporary/SpatialMath:)vector3 = external {}
+
+    # Makes a unit `vector3` pointing in the local space *up* direction in world
+    # space coordinates.
+    # This is equivalent
+    # to: `RotateVector(Rotation, vector3{X:=0.0, Y:=0.0, Z:=1.0})`.
+    (
+      Rotation: (/UnrealEngine.com/Temporary/SpatialMath:)rotation
+    ).GetLocalUp<public>()<transacts>: (/UnrealEngine.com/Temporary/SpatialMath:)vector3 = external {}
+
+    @vm_no_effect_token
+    # Makes a `vector3` by applying `Rotation` to `Vector`.
+    (Rotation: (/UnrealEngine.com/Temporary/SpatialMath:)rotation).RotateVector<public><native>(
+      Vector: (/UnrealEngine.com/Temporary/SpatialMath:)vector3
+    )<reads>: (/UnrealEngine.com/Temporary/SpatialMath:)vector3
+
+    @vm_no_effect_token
+    # Makes a `vector3` by applying the inverse of `Rotation` to `Vector`.
+    (Rotation: (/UnrealEngine.com/Temporary/SpatialMath:)rotation).UnrotateVector<public><native>(
+      Vector: (/UnrealEngine.com/Temporary/SpatialMath:)vector3
+    )<reads>: (/UnrealEngine.com/Temporary/SpatialMath:)vector3
+
+    # Succeeds when each component of `V` is within `AbsoluteTolerance`
+    # of `0.0`.
+    (
+      V: (/UnrealEngine.com/Temporary/SpatialMath:)vector2
+    ).(/UnrealEngine.com/Temporary/SpatialMath:)IsAlmostZero<public>(
+      AbsoluteTolerance: float
+    )<computes><decides>: void = external {}
+
+    # Returns `V` if all components are finite.
+    # Fails if any of the components are not finite.
+    (V: (/UnrealEngine.com/Temporary/SpatialMath:)vector2).(/UnrealEngine.com/Temporary/SpatialMath:)IsFinite<public>()<computes><decides>: (/UnrealEngine.com/Temporary/SpatialMath:)vector2 = external {}
+
+    # Returns the length of `V`.
+    (
+      V: (/UnrealEngine.com/Temporary/SpatialMath:)vector2
+    ).(/UnrealEngine.com/Temporary/SpatialMath:)Length<public>()<reads>: float = external {}
+
+    # Returns the squared length of `V`.
+    (
+      V: (/UnrealEngine.com/Temporary/SpatialMath:)vector2
+    ).(/UnrealEngine.com/Temporary/SpatialMath:)LengthSquared<public>()<reads>: float = external {}
+
+    # Makes a unit length `vector2` pointing in the same direction of `V`.
+    # Fails if `V.IsAlmostZero[] or not V.IsFinite[]`.
+    (V: (/UnrealEngine.com/Temporary/SpatialMath:)vector2).(/UnrealEngine.com/Temporary/SpatialMath:)MakeUnitVector<public>()<decides><reads>: (/UnrealEngine.com/Temporary/SpatialMath:)vector2 = external {}
+
+    # Succeeds when each component of `V` is within `AbsoluteTolerance`
+    # of `0.0`.
+    (
+      V: (/UnrealEngine.com/Temporary/SpatialMath:)vector3
+    ).(/UnrealEngine.com/Temporary/SpatialMath:)IsAlmostZero<public>(
+      AbsoluteTolerance: float
+    )<computes><decides>: void = external {}
+
+    # Returns `V` if all components are finite.
+    # Fails if any of the components are not finite.
+    (V: (/UnrealEngine.com/Temporary/SpatialMath:)vector3).(/UnrealEngine.com/Temporary/SpatialMath:)IsFinite<public>()<computes><decides>: (/UnrealEngine.com/Temporary/SpatialMath:)vector3 = external {}
+
+    # Returns the length of `V`.
+    (
+      V: (/UnrealEngine.com/Temporary/SpatialMath:)vector3
+    ).(/UnrealEngine.com/Temporary/SpatialMath:)Length<public>()<reads>: float = external {}
+
+    # Returns the squared length of `V`.
+    (
+      V: (/UnrealEngine.com/Temporary/SpatialMath:)vector3
+    ).(/UnrealEngine.com/Temporary/SpatialMath:)LengthSquared<public>()<computes>: float = external {}
+
+    # Makes a unit length `vector3` pointing in the same direction of `V`.
+    # Fails if `V.IsAlmostZero[] or not V.IsFinite[]`.
+    (V: (/UnrealEngine.com/Temporary/SpatialMath:)vector3).(/UnrealEngine.com/Temporary/SpatialMath:)MakeUnitVector<public>()<decides><reads>: (/UnrealEngine.com/Temporary/SpatialMath:)vector3 = external {}
+
+    # Returns the squared length of `V` as if `V.Z = 0.0`.
+    (V: (/UnrealEngine.com/Temporary/SpatialMath:)vector3).LengthSquaredXY<public>()<reads>: float = external {}
+
+    # Returns the length of `V` as if `V.Z = 0.0`.
+    (V: (/UnrealEngine.com/Temporary/SpatialMath:)vector3).LengthXY<public>()<reads>: float = external {}
+
+    @vm_no_effect_token
+    # Returns the 'smallest angular distance' between `Rotation1` and
+    # `Rotation2` in radians.
+    AngularDistance<public><native>(
+      Rotation1: (/UnrealEngine.com/Temporary/SpatialMath:)rotation,
+      Rotation2: (/UnrealEngine.com/Temporary/SpatialMath:)rotation
+    )<reads>: float
+
+    # Returns the cross product of `V1` and `V2`.
+    (/UnrealEngine.com/Temporary/SpatialMath:)CrossProduct<public>(
+      V1: (/UnrealEngine.com/Temporary/SpatialMath:)vector3,
+      V2: (/UnrealEngine.com/Temporary/SpatialMath:)vector3
+    )<reads>: (/UnrealEngine.com/Temporary/SpatialMath:)vector3 = external {}
+
+    # Returns radians from `Degrees`.
+    (/UnrealEngine.com/Temporary/SpatialMath:)DegreesToRadians<public>(Degrees: float)<reads>: float = external {}
+
+    @vm_no_effect_token
+    # Returns the 'distance' between `Rotation1` and `Rotation2`. The result
+    # will be between:
+    #  * `0.0`, representing equivalent rotations and
+    #  * `1.0` representing rotations which are 180 degrees apart (i.e., the
+    #    shortest rotation between them is 180 degrees around some axis).
+    (/UnrealEngine.com/Temporary/SpatialMath:)Distance<public><native>(
+      Rotation1: (/UnrealEngine.com/Temporary/SpatialMath:)rotation,
+      Rotation2: (/UnrealEngine.com/Temporary/SpatialMath:)rotation
+    )<reads>: float
+
+    # Returns the Euclidean distance between `V1` and `V2`.
+    (/UnrealEngine.com/Temporary/SpatialMath:)Distance<public>(
+      V1: (/UnrealEngine.com/Temporary/SpatialMath:)vector2,
+      V2: (/UnrealEngine.com/Temporary/SpatialMath:)vector2
+    )<reads>: float = external {}
+
+    # Returns the Euclidean distance between `V1` and `V2`.
+    (/UnrealEngine.com/Temporary/SpatialMath:)Distance<public>(
+      V1: (/UnrealEngine.com/Temporary/SpatialMath:)vector3,
+      V2: (/UnrealEngine.com/Temporary/SpatialMath:)vector3
+    )<reads>: float = external {}
+
+    # Returns the squared Euclidean distance between `V1` and `V2`.
+    (/UnrealEngine.com/Temporary/SpatialMath:)DistanceSquared<public>(
+      V1: (/UnrealEngine.com/Temporary/SpatialMath:)vector2,
+      V2: (/UnrealEngine.com/Temporary/SpatialMath:)vector2
+    )<reads>: float = external {}
+
+    # Returns the squared Euclidean distance between `V1` and `V2`.
+    (/UnrealEngine.com/Temporary/SpatialMath:)DistanceSquared<public>(
+      V1: (/UnrealEngine.com/Temporary/SpatialMath:)vector3,
+      V2: (/UnrealEngine.com/Temporary/SpatialMath:)vector3
+    )<reads>: float = external {}
+
+    # Returns the squared 2-D Euclidean distance between `V1` and `V2` by
+    # ignoring their difference in `Z`.
+    DistanceSquaredXY<public>(
+      V1: (/UnrealEngine.com/Temporary/SpatialMath:)vector3,
+      V2: (/UnrealEngine.com/Temporary/SpatialMath:)vector3
+    )<reads>: float = external {}
+
+    # Returns the 2-D Euclidean distance between `V1` and `V2` by ignoring the
+    # difference in `Z`.
+    DistanceXY<public>(
+      V1: (/UnrealEngine.com/Temporary/SpatialMath:)vector3,
+      V2: (/UnrealEngine.com/Temporary/SpatialMath:)vector3
+    )<reads>: float = external {}
+
+    # Returns the dot product of `V1` and `V2`.
+    (/UnrealEngine.com/Temporary/SpatialMath:)DotProduct<public>(
+      V1: (/UnrealEngine.com/Temporary/SpatialMath:)vector2,
+      V2: (/UnrealEngine.com/Temporary/SpatialMath:)vector2
+    )<reads>: float = external {}
+
+    # Returns the dot product of `V1` and `V2`.
+    (/UnrealEngine.com/Temporary/SpatialMath:)DotProduct<public>(
+      V1: (/UnrealEngine.com/Temporary/SpatialMath:)vector2i,
+      V2: (/UnrealEngine.com/Temporary/SpatialMath:)vector2i
+    )<computes>: int = external {}
+
+    # Returns the dot product of `V1` and `V2`.
+    (/UnrealEngine.com/Temporary/SpatialMath:)DotProduct<public>(
+      V1: (/UnrealEngine.com/Temporary/SpatialMath:)vector3,
+      V2: (/UnrealEngine.com/Temporary/SpatialMath:)vector3
+    )<reads>: float = external {}
+
+    # Makes a `vector2i` that is component-wise equal to `V1` and `V2`.
+    # Fails if any component of `V1` does not equal the corresponding component
+    # of `V2`.
+    (/UnrealEngine.com/Temporary/SpatialMath:)Equals<public>(
+      V1: (/UnrealEngine.com/Temporary/SpatialMath:)vector2i,
+      V2: (/UnrealEngine.com/Temporary/SpatialMath:)vector2i
+    )<computes><decides>: (/UnrealEngine.com/Temporary/SpatialMath:)vector2i = external {}
+
+    @available { MinUploadedAtFNVersion := 3400 }
+    # Util function for converting a `rotation` from
+    # /UnrealEngine.com/Temporary/SpatialMath to a `rotation`
+    # from /Verse.org/SpatialMath.
+    FromRotation<public>(
+      InRotation: (/UnrealEngine.com/Temporary/SpatialMath:)rotation
+    )<reads>: (/Verse.org/SpatialMath:)rotation = external {}
+
+    @available { MinUploadedAtFNVersion := 3400 }
+    # Util function for converting a `rotation` from /Verse.org/SpatialMath to a
+    # `rotation` from /UnrealEngine.com/Temporary/SpatialMath.
+    FromRotation<public>(
+      InRotation: (/Verse.org/SpatialMath:)rotation
+    )<reads>: (/UnrealEngine.com/Temporary/SpatialMath:)rotation = external {}
+
+    @available { MinUploadedAtFNVersion := 3600 }
+    # Util function for converting a scalar `vector3` from
+    # /UnrealEngine.com/Temporary/SpatialMath to a `vector3`
+    # from /Verse.org/SpatialMath.
+    # Use this function when your vector indicates a magnitude on each axis but
+    # not a direction, such as when you convert a scale measurement rather than
+    # a translation or position.
+    FromScalarVector3<public>(
+      InVector3: (/UnrealEngine.com/Temporary/SpatialMath:)vector3
+    )<reads>: (/Verse.org/SpatialMath:)vector3 = external {}
+
+    @available { MinUploadedAtFNVersion := 3600 }
+    # Util function for converting a scalar `vector3` from
+    # /Verse.org/SpatialMath to a `vector3`
+    # from /UnrealEngine.com/Temporary/SpatialMath.
+    # Use this function when your vector indicates a magnitude on each axis but
+    # not a direction, such as when you convert a scale measurement rather than
+    # a translation or position.
+    FromScalarVector3<public>(
+      InVector3: (/Verse.org/SpatialMath:)vector3
+    )<reads>: (/UnrealEngine.com/Temporary/SpatialMath:)vector3 = external {}
+
+    @available { MinUploadedAtFNVersion := 3400 }
+    # Util function for converting a `transform` from
+    # /UnrealEngine.com/Temporary/SpatialMath to a `transform`
+    # from /Verse.org/SpatialMath.
+    FromTransform<public>(
+      InTransform: (/UnrealEngine.com/Temporary/SpatialMath:)transform
+    )<reads>: (/Verse.org/SpatialMath:)transform = external {}
+
+    @available { MinUploadedAtFNVersion := 3400 }
+    # Util function for converting a `transform` from /Verse.org/SpatialMath to
+    # a `transform` from /UnrealEngine.com/Temporary/SpatialMath.
+    FromTransform<public>(
+      InTransform: (/Verse.org/SpatialMath:)transform
+    )<reads>: (/UnrealEngine.com/Temporary/SpatialMath:)transform = external {}
+
+    @available { MinUploadedAtFNVersion := 3400 }
+    # Util function for converting a translation/position `vector3` from
+    # /UnrealEngine.com/Temporary/SpatialMath to a `vector3`
+    # from /Verse.org/SpatialMath.
+    FromVector3<public>(
+      InVector3: (/UnrealEngine.com/Temporary/SpatialMath:)vector3
+    )<reads>: (/Verse.org/SpatialMath:)vector3 = external {}
+
+    @available { MinUploadedAtFNVersion := 3400 }
+    # Util function for converting a translation/position `vector3` from
+    # /Verse.org/SpatialMath to a `vector3`
+    # from /UnrealEngine.com/Temporary/SpatialMath.
+    FromVector3<public>(
+      InVector3: (/Verse.org/SpatialMath:)vector3
+    )<reads>: (/UnrealEngine.com/Temporary/SpatialMath:)vector3 = external {}
+
+    # Makes the identity `rotation`.
+    (/UnrealEngine.com/Temporary/SpatialMath:)IdentityRotation<public><native>()<converges>: (/UnrealEngine.com/Temporary/SpatialMath:)rotation
+
+    # Succeeds when each component of `V1` and `V2` are within
+    # `AbsoluteTolerance` of each other.
+    (/UnrealEngine.com/Temporary/SpatialMath:)IsAlmostEqual<public>(
+      V1: (/UnrealEngine.com/Temporary/SpatialMath:)vector2,
+      V2: (/UnrealEngine.com/Temporary/SpatialMath:)vector2,
+      AbsoluteTolerance: float
+    )<computes><decides>: void = external {}
+
+    # Succeeds when each component of `V1` and `V2` are within
+    # `AbsoluteTolerance` of each other.
+    (/UnrealEngine.com/Temporary/SpatialMath:)IsAlmostEqual<public>(
+      V1: (/UnrealEngine.com/Temporary/SpatialMath:)vector3,
+      V2: (/UnrealEngine.com/Temporary/SpatialMath:)vector3,
+      AbsoluteTolerance: float
+    )<computes><decides>: void = external {}
+
+    # Used to linearly interpolate/extrapolate between `From` (when
+    # `Parameter = 0.0`) and `To` (when `Parameter = 1.0`). Expects that all
+    # arguments are finite.
+    # Returns `From*(1 - Parameter) + To*Parameter`.
+    (/UnrealEngine.com/Temporary/SpatialMath:)Lerp<public>(
+      From: (/UnrealEngine.com/Temporary/SpatialMath:)vector2,
+      To: (/UnrealEngine.com/Temporary/SpatialMath:)vector2,
+      Parameter: float
+    )<reads>: (/UnrealEngine.com/Temporary/SpatialMath:)vector2 = external {}
+
+    # Used to linearly interpolate/extrapolate between `From` (when
+    # `Parameter = 0.0`) and `To` (when `Parameter = 1.0`). Expects that all
+    # arguments are finite.
+    # Returns `From*(1 - Parameter) + To*Parameter`.
+    (/UnrealEngine.com/Temporary/SpatialMath:)Lerp<public>(
+      From: (/UnrealEngine.com/Temporary/SpatialMath:)vector3,
+      To: (/UnrealEngine.com/Temporary/SpatialMath:)vector3,
+      Parameter: float
+    )<reads>: (/UnrealEngine.com/Temporary/SpatialMath:)vector3 = external {}
+
+    # Makes a new `rotation` from the component wise subtraction of the Euler
+    # angle components in `RotationA` by the Euler angle components in
+    # `RotationB` and ensures the returned value is normalized.
+    MakeComponentWiseDeltaRotation<public><native>(
+      RotationA: (/UnrealEngine.com/Temporary/SpatialMath:)rotation,
+      RotationB: (/UnrealEngine.com/Temporary/SpatialMath:)rotation
+    )<transacts>: (/UnrealEngine.com/Temporary/SpatialMath:)rotation
+
+    @vm_no_effect_token
+    # Makes a `rotation` from `Axis` and `AngleRadians` using a left-handed sign
+    # convention (e.g. a positive rotation around +Z takes +X to +Y). If
+    # `Axis.IsAlmostZero[]`, make the identity rotation.
+    MakeRotation<public><native>(
+      Axis: (/UnrealEngine.com/Temporary/SpatialMath:)vector3,
+      AngleRadians: float
+    )<reads><converges>: (/UnrealEngine.com/Temporary/SpatialMath:)rotation
+
+    @vm_no_effect_token
+    # Makes a `rotation` by applying `YawRightDegrees`, `PitchUpDegrees`, and
+    # `RollClockwiseDegrees`, in that order:
+    #  * first a *yaw* about the Z axis with a positive angle indicating a
+    #    clockwise rotation when viewed from above,
+    #  * then a *pitch* about the new Y axis with a positive angle indicating
+    #    'nose up',
+    #  * followed by a *roll* about the new X axis axis with a positive angle
+    #    indicating a clockwise rotation when viewed along +X.
+    # Note that these conventions differ from `MakeRotation` but match
+    # `ApplyYaw`, `ApplyPitch`, and `ApplyRoll`.
+    (/UnrealEngine.com/Temporary/SpatialMath:)MakeRotationFromYawPitchRollDegrees<public><native>(
+      YawRightDegrees: float,
+      PitchUpDegrees: float,
+      RollClockwiseDegrees: float
+    )<reads><converges>: (/UnrealEngine.com/Temporary/SpatialMath:)rotation
+
+    # Makes the smallest angular `rotation` from `InitialRotation` to
+    # `FinalRotation` such that:
+    # `InitialRotation.RotateBy(MakeShortestRotationBetween(InitialRotation,
+    # FinalRotation)) = FinalRotation` and
+    # `MakeShortestRotationBetween(InitialRotation, FinalRotation)?.GetAngle()`
+    # is as small as possible.
+    (/UnrealEngine.com/Temporary/SpatialMath:)MakeShortestRotationBetween<public><native>(
+      InitialRotation: (/UnrealEngine.com/Temporary/SpatialMath:)rotation,
+      FinalRotation: (/UnrealEngine.com/Temporary/SpatialMath:)rotation
+    )<transacts>: (/UnrealEngine.com/Temporary/SpatialMath:)rotation
+
+    # Makes the smallest angular `rotation` from `InitialVector` to
+    # `FinalVector` such that:
+    # `InitialVector.RotateBy(MakeShortestRotationBetween(InitialVector,
+    # Vector)) = FinalVector` and
+    # `MakeShortestRotationBetween(InitialVector, FinalVector)?.GetAngle()` is
+    # as small as possible.
+    (/UnrealEngine.com/Temporary/SpatialMath:)MakeShortestRotationBetween<public><native>(
+      InitialVector: (/UnrealEngine.com/Temporary/SpatialMath:)vector3,
+      FinalVector: (/UnrealEngine.com/Temporary/SpatialMath:)vector3
+    )<transacts>: (/UnrealEngine.com/Temporary/SpatialMath:)rotation
+
+    # Returns degrees from `Radians`.
+    (/UnrealEngine.com/Temporary/SpatialMath:)RadiansToDegrees<public>(Radians: float)<reads>: float = external {}
+
+    # Makes a `vector2` by inverting the `SurfaceNormal` component
+    # of `Direction`.
+    # Fails if `not SurfaceNormal.MakeUnitVector[]`.
+    (/UnrealEngine.com/Temporary/SpatialMath:)ReflectVector<public>(
+      Direction: (/UnrealEngine.com/Temporary/SpatialMath:)vector2,
+      SurfaceNormal: (/UnrealEngine.com/Temporary/SpatialMath:)vector2
+    )<decides><reads>: (/UnrealEngine.com/Temporary/SpatialMath:)vector2 = external {}
+
+    # Makes a `vector3` by inverting the `SurfaceNormal` component
+    # of `Direction`.
+    # Fails if `not SurfaceNormal.MakeUnitVector[]`.
+    (/UnrealEngine.com/Temporary/SpatialMath:)ReflectVector<public>(
+      Direction: (/UnrealEngine.com/Temporary/SpatialMath:)vector3,
+      SurfaceNormal: (/UnrealEngine.com/Temporary/SpatialMath:)vector3
+    )<decides><reads>: (/UnrealEngine.com/Temporary/SpatialMath:)vector3 = external {}
+
+    # Used to perform spherical linear interpolation between `From` (when
+    # `Parameter = 0.0`) and `To` (when `Parameter = 1.0`). Expects
+    # that `0.0 <= Parameter <= 1.0`.
+    (/UnrealEngine.com/Temporary/SpatialMath:)Slerp<public><native>(
+      InitialRotation: (/UnrealEngine.com/Temporary/SpatialMath:)rotation,
+      FinalRotation: (/UnrealEngine.com/Temporary/SpatialMath:)rotation,
+      Parameter: float
+    )<transacts><decides>: (/UnrealEngine.com/Temporary/SpatialMath:)rotation
+
+    # Makes a `string` representation of `rotation` in axis/degrees format with
+    # a left-handed sign convention.
+    # `ToString(MakeRotation(vector3{X:=1.0, Y:=0.0, Z:=0.0}, PiFloat/2.0))`
+    # produces the
+    # string: `"Axis: {x=1.000000,y=0.000000,z=0.000000} Angle: 90.000000"`.
+    (/UnrealEngine.com/Temporary/SpatialMath:)ToString<public>(
+      Rotation: (/UnrealEngine.com/Temporary/SpatialMath:)rotation
+    )<reads>: string = external {}
+
+    # Makes a `string` representation of `V`.
+    (/UnrealEngine.com/Temporary/SpatialMath:)ToString<public>(
+      V: (/UnrealEngine.com/Temporary/SpatialMath:)vector2
+    )<reads>: string = external {}
+
+    # Makes a `string` representation of `V`.
+    (/UnrealEngine.com/Temporary/SpatialMath:)ToString<public>(
+      V: (/UnrealEngine.com/Temporary/SpatialMath:)vector2i
+    )<computes>: string = external {}
+
+    # Makes a `string` representation of `V`.
+    (/UnrealEngine.com/Temporary/SpatialMath:)ToString<public>(
+      V: (/UnrealEngine.com/Temporary/SpatialMath:)vector3
+    )<reads>: string = external {}
+
+    # Makes a `vector2` by converting the components of `V` to `float`s.
+    (/UnrealEngine.com/Temporary/SpatialMath:)ToVector2<public>(
+      V: (/UnrealEngine.com/Temporary/SpatialMath:)vector2i
+    )<transacts>: (/UnrealEngine.com/Temporary/SpatialMath:)vector2 = external {}
+
+    # Makes a `vector2i` by component-wise truncation of `V` to `ints`s.
+    (/UnrealEngine.com/Temporary/SpatialMath:)ToVector2i<public>(
+      V: (/UnrealEngine.com/Temporary/SpatialMath:)vector2
+    )<decides><reads>: (/UnrealEngine.com/Temporary/SpatialMath:)vector2i = external {}
+
+    # Makes a `vector3` by applying `InTransform` to `InVector`.
+    TransformVector<public>(
+      InTransform: (/UnrealEngine.com/Temporary/SpatialMath:)transform,
+      InVector: (/UnrealEngine.com/Temporary/SpatialMath:)vector3
+    )<reads>: (/UnrealEngine.com/Temporary/SpatialMath:)vector3 = external {}
+
+    # Makes a `vector3` by applying `InTransform` to `InVector` without
+    # applying `InTransform.Scale`.
+    TransformVectorNoScale<public>(
+      InTransform: (/UnrealEngine.com/Temporary/SpatialMath:)transform,
+      InVector: (/UnrealEngine.com/Temporary/SpatialMath:)vector3
+    )<reads>: (/UnrealEngine.com/Temporary/SpatialMath:)vector3 = external {}
+
+    # Makes a `vector3` by component-wise multiplication of `L` and `R`.
+    (/UnrealEngine.com/Temporary/SpatialMath:)operator'*'<public>(
+      L: (/UnrealEngine.com/Temporary/SpatialMath:)vector3,
+      R: (/UnrealEngine.com/Temporary/SpatialMath:)vector3
+    )<computes>: (/UnrealEngine.com/Temporary/SpatialMath:)vector3 = external {}
+
+    # Makes a `vector3` by multiplying the components of `L` by `R`.
+    (/UnrealEngine.com/Temporary/SpatialMath:)operator'*'<public>(
+      L: (/UnrealEngine.com/Temporary/SpatialMath:)vector3,
+      R: float
+    )<computes>: (/UnrealEngine.com/Temporary/SpatialMath:)vector3 = external {}
+
+    # Makes a `vector3` by multiplying the components of `R` by `L`.
+    (/UnrealEngine.com/Temporary/SpatialMath:)operator'*'<public>(
+      L: float,
+      R: (/UnrealEngine.com/Temporary/SpatialMath:)vector3
+    )<computes>: (/UnrealEngine.com/Temporary/SpatialMath:)vector3 = external {}
+
+    # Makes a `vector2` by component-wise multiplication of `Left` and `Right`.
+    (/UnrealEngine.com/Temporary/SpatialMath:)operator'*'<public>(
+      Left: (/UnrealEngine.com/Temporary/SpatialMath:)vector2,
+      Right: float
+    )<computes>: (/UnrealEngine.com/Temporary/SpatialMath:)vector2 = external {}
+
+    # Makes a `vector2i` by multiplying the components of `Left` by `Right`.
+    (/UnrealEngine.com/Temporary/SpatialMath:)operator'*'<public>(
+      Left: (/UnrealEngine.com/Temporary/SpatialMath:)vector2i,
+      Right: int
+    )<computes>: (/UnrealEngine.com/Temporary/SpatialMath:)vector2i = external {}
+
+    # Makes a `vector2` by multiplying the components of `Right` by `Left`.
+    (/UnrealEngine.com/Temporary/SpatialMath:)operator'*'<public>(
+      Left: float,
+      Right: (/UnrealEngine.com/Temporary/SpatialMath:)vector2
+    )<computes>: (/UnrealEngine.com/Temporary/SpatialMath:)vector2 = external {}
+
+    # Makes a `vector2i` by multiplying the components of `Right` by `Left`.
+    (/UnrealEngine.com/Temporary/SpatialMath:)operator'*'<public>(
+      Left: int,
+      Right: (/UnrealEngine.com/Temporary/SpatialMath:)vector2i
+    )<computes>: (/UnrealEngine.com/Temporary/SpatialMath:)vector2i = external {}
+
+    # Makes a `vector3` by component-wise addition of `L` and `R`.
+    (/UnrealEngine.com/Temporary/SpatialMath:)operator'+'<public>(
+      L: (/UnrealEngine.com/Temporary/SpatialMath:)vector3,
+      R: (/UnrealEngine.com/Temporary/SpatialMath:)vector3
+    )<computes>: (/UnrealEngine.com/Temporary/SpatialMath:)vector3 = external {}
+
+    # Makes a `vector2` by component-wise addition of `Left` and `Right`.
+    (/UnrealEngine.com/Temporary/SpatialMath:)operator'+'<public>(
+      Left: (/UnrealEngine.com/Temporary/SpatialMath:)vector2,
+      Right: (/UnrealEngine.com/Temporary/SpatialMath:)vector2
+    )<computes>: (/UnrealEngine.com/Temporary/SpatialMath:)vector2 = external {}
+
+    # Makes a `vector2i` by component-wise addition of `Left` and `Right`.
+    (/UnrealEngine.com/Temporary/SpatialMath:)operator'+'<public>(
+      Left: (/UnrealEngine.com/Temporary/SpatialMath:)vector2i,
+      Right: (/UnrealEngine.com/Temporary/SpatialMath:)vector2i
+    )<computes>: (/UnrealEngine.com/Temporary/SpatialMath:)vector2i = external {}
+
+    # Makes a `vector3` by component-wise subtraction of `R` from `L`.
+    (/UnrealEngine.com/Temporary/SpatialMath:)operator'-'<public>(
+      L: (/UnrealEngine.com/Temporary/SpatialMath:)vector3,
+      R: (/UnrealEngine.com/Temporary/SpatialMath:)vector3
+    )<computes>: (/UnrealEngine.com/Temporary/SpatialMath:)vector3 = external {}
+
+    # Makes a `vector2` by component-wise subtraction of `Right` from `Left`.
+    (/UnrealEngine.com/Temporary/SpatialMath:)operator'-'<public>(
+      Left: (/UnrealEngine.com/Temporary/SpatialMath:)vector2,
+      Right: (/UnrealEngine.com/Temporary/SpatialMath:)vector2
+    )<computes>: (/UnrealEngine.com/Temporary/SpatialMath:)vector2 = external {}
+
+    # Makes a `vector2i` by component-wise subtraction of `Right` from `Left`.
+    (/UnrealEngine.com/Temporary/SpatialMath:)operator'-'<public>(
+      Left: (/UnrealEngine.com/Temporary/SpatialMath:)vector2i,
+      Right: (/UnrealEngine.com/Temporary/SpatialMath:)vector2i
+    )<computes>: (/UnrealEngine.com/Temporary/SpatialMath:)vector2i = external {}
+
+    # Makes a `vector3` by component-wise division of `L` by `R`.
+    (/UnrealEngine.com/Temporary/SpatialMath:)operator'/'<public>(
+      L: (/UnrealEngine.com/Temporary/SpatialMath:)vector3,
+      R: (/UnrealEngine.com/Temporary/SpatialMath:)vector3
+    )<computes>: (/UnrealEngine.com/Temporary/SpatialMath:)vector3 = external {}
+
+    # Makes a `vector3` by dividing the components of `L` by `R`.
+    (/UnrealEngine.com/Temporary/SpatialMath:)operator'/'<public>(
+      L: (/UnrealEngine.com/Temporary/SpatialMath:)vector3,
+      R: float
+    )<computes>: (/UnrealEngine.com/Temporary/SpatialMath:)vector3 = external {}
+
+    # Makes a `vector2` by component-wise division of `Left` by `Right`.
+    (/UnrealEngine.com/Temporary/SpatialMath:)operator'/'<public>(
+      Left: (/UnrealEngine.com/Temporary/SpatialMath:)vector2,
+      Right: (/UnrealEngine.com/Temporary/SpatialMath:)vector2
+    )<computes>: (/UnrealEngine.com/Temporary/SpatialMath:)vector2 = external {}
+
+    # Makes a `vector2` by dividing the components of `Left` by `Right`.
+    (/UnrealEngine.com/Temporary/SpatialMath:)operator'/'<public>(
+      Left: (/UnrealEngine.com/Temporary/SpatialMath:)vector2,
+      Right: float
+    )<computes>: (/UnrealEngine.com/Temporary/SpatialMath:)vector2 = external {}
+
+    # Makes a `vector2` by inverting the signs of `Operand`.
+    (/UnrealEngine.com/Temporary/SpatialMath:)prefix'-'<public>(
+      Operand: (/UnrealEngine.com/Temporary/SpatialMath:)vector2
+    )<computes>: (/UnrealEngine.com/Temporary/SpatialMath:)vector2 = external {}
+
+    # Makes a `vector2i` by inverting the signs of `Operand`.
+    (/UnrealEngine.com/Temporary/SpatialMath:)prefix'-'<public>(
+      Operand: (/UnrealEngine.com/Temporary/SpatialMath:)vector2i
+    )<computes>: (/UnrealEngine.com/Temporary/SpatialMath:)vector2i = external {}
+
+    # Makes a `vector3` by inverting the signs of `Operand`.
+    (/UnrealEngine.com/Temporary/SpatialMath:)prefix'-'<public>(
+      Operand: (/UnrealEngine.com/Temporary/SpatialMath:)vector3
+    )<computes>: (/UnrealEngine.com/Temporary/SpatialMath:)vector3 = external {}
+
+    using { /UnrealEngine.com/Temporary/UI }
+    using { /Verse.org/Native }
+    using { /Verse.org/Simulation }
+    using { /Verse.org/SpatialMath }
+    @editable
+    @import_as("/Script/EpicGamesTemporary.FVerseRotation_Deprecated")
+    # An abstract representation of an orientation change in 3d-space.
+    (/UnrealEngine.com/Temporary/SpatialMath:)rotation<public><native> := struct<concrete> {}
+
+    # A combination of scale, rotation, and translation, applied in that order.
+    (/UnrealEngine.com/Temporary/SpatialMath:)transform<public><native> := struct<concrete><computes> {
+      @editable
+      # The rotation of this `transform`.
+      Rotation<public><native>: (/UnrealEngine.com/Temporary/SpatialMath:)rotation = external {}
+
+      @editable
+      # The scale of this `transform`.
+      Scale<public><native>: (/UnrealEngine.com/Temporary/SpatialMath:)vector3 = external {}
+
+      @editable
+      # The location of this `transform`.
+      Translation<public><native>: (/UnrealEngine.com/Temporary/SpatialMath:)vector3 = external {}
+    }
+
+    # 2-dimensional vector with `float` components.
+    (/UnrealEngine.com/Temporary/SpatialMath:)vector2<public> := (/UnrealEngine.com/Temporary/UI:)vector2
+
+    # 2-dimensional vector with `int` components.
+    (/UnrealEngine.com/Temporary/SpatialMath:)vector2i<public> := (/UnrealEngine.com/Temporary/UI:)vector2i
+
+    # 3-dimensional vector with `float` components.
+    (/UnrealEngine.com/Temporary/SpatialMath:)vector3<public><native> := struct<concrete><computes><persistable> {
+      @editable
+      X<public><native>: float = external {}
+
+      @editable
+      Y<public><native>: float = external {}
+
+      @editable
+      Z<public><native>: float = external {}
+    }
+  }
+
+  # Module import path: /UnrealEngine.com/Temporary/UI
+  UI<public> := module {
+    @available { MinUploadedAtFNVersion := 4400 }
+    # Succeeds when each component of `V` is within `AbsoluteTolerance`
+    # of `0.0`.
+    (V: (/UnrealEngine.com/Temporary/UI:)vector2).(/UnrealEngine.com/Temporary/UI:)IsAlmostZero<public>(
+      AbsoluteTolerance: float
+    )<computes><decides>: void = external {}
+
+    @available { MinUploadedAtFNVersion := 4400 }
+    # Returns `V` if all components are finite.
+    # Fails if any of the components are not finite.
+    (V: (/UnrealEngine.com/Temporary/UI:)vector2).(/UnrealEngine.com/Temporary/UI:)IsFinite<public>()<computes><decides>: (/UnrealEngine.com/Temporary/UI:)vector2 = external {}
+
+    @available { MinUploadedAtFNVersion := 4400 }
+    # Returns the length of `V`.
+    (
+      V: (/UnrealEngine.com/Temporary/UI:)vector2
+    ).(/UnrealEngine.com/Temporary/UI:)Length<public>()<reads>: float = external {}
+
+    @available { MinUploadedAtFNVersion := 4400 }
+    # Returns the squared length of `V`.
+    (
+      V: (/UnrealEngine.com/Temporary/UI:)vector2
+    ).(/UnrealEngine.com/Temporary/UI:)LengthSquared<public>()<reads>: float = external {}
+
+    @available { MinUploadedAtFNVersion := 4400 }
+    # Makes a unit length `vector2` pointing in the same direction of `V`.
+    # Fails if `V.IsAlmostZero[] or not V.IsFinite[]`.
+    (V: (/UnrealEngine.com/Temporary/UI:)vector2).(/UnrealEngine.com/Temporary/UI:)MakeUnitVector<public>()<decides><reads>: (/UnrealEngine.com/Temporary/UI:)vector2 = external {}
+
+    @available { MinUploadedAtFNVersion := 4400 }
+    # Returns the Euclidean distance between `V1` and `V2`.
+    (/UnrealEngine.com/Temporary/UI:)Distance<public>(
+      V1: (/UnrealEngine.com/Temporary/UI:)vector2,
+      V2: (/UnrealEngine.com/Temporary/UI:)vector2
+    )<reads>: float = external {}
+
+    @available { MinUploadedAtFNVersion := 4400 }
+    # Returns the squared Euclidean distance between `V1` and `V2`.
+    (/UnrealEngine.com/Temporary/UI:)DistanceSquared<public>(
+      V1: (/UnrealEngine.com/Temporary/UI:)vector2,
+      V2: (/UnrealEngine.com/Temporary/UI:)vector2
+    )<reads>: float = external {}
+
+    @available { MinUploadedAtFNVersion := 4400 }
+    # Returns the dot product of `V1` and `V2`.
+    (/UnrealEngine.com/Temporary/UI:)DotProduct<public>(
+      V1: (/UnrealEngine.com/Temporary/UI:)vector2,
+      V2: (/UnrealEngine.com/Temporary/UI:)vector2
+    )<reads>: float = external {}
+
+    @available { MinUploadedAtFNVersion := 4400 }
+    # Returns the dot product of `V1` and `V2`.
+    (/UnrealEngine.com/Temporary/UI:)DotProduct<public>(
+      V1: (/UnrealEngine.com/Temporary/UI:)vector2i,
+      V2: (/UnrealEngine.com/Temporary/UI:)vector2i
+    )<computes>: int = external {}
+
+    @available { MinUploadedAtFNVersion := 4400 }
+    # Makes a `vector2i` that is component-wise equal to `V1` and `V2`.
+    # Fails if any component of `V1` does not equal the corresponding component
+    # of `V2`.
+    (/UnrealEngine.com/Temporary/UI:)Equals<public>(
+      V1: (/UnrealEngine.com/Temporary/UI:)vector2i,
+      V2: (/UnrealEngine.com/Temporary/UI:)vector2i
+    )<computes><decides>: (/UnrealEngine.com/Temporary/UI:)vector2i = external {}
+
+    using { /Verse.org/Assets }
+    using { /Verse.org/Colors }
+    # Returns the `player_ui` associated with `Player`.
+    # Fails if there is no `player_ui` associated with `Player`.
+    GetPlayerUI<public><native>(Player: player)<transacts><decides>: player_ui
+
+    @available { MinUploadedAtFNVersion := 4400 }
+    # Succeeds when each component of `V1` and `V2` are within
+    # `AbsoluteTolerance` of each other.
+    (/UnrealEngine.com/Temporary/UI:)IsAlmostEqual<public>(
+      V1: (/UnrealEngine.com/Temporary/UI:)vector2,
+      V2: (/UnrealEngine.com/Temporary/UI:)vector2,
+      AbsoluteTolerance: float
+    )<computes><decides>: void = external {}
+
+    @available { MinUploadedAtFNVersion := 4400 }
+    # Used to linearly interpolate/extrapolate between `From` (when
+    # `Parameter = 0.0`) and `To` (when `Parameter = 1.0`). Expects that all
+    # arguments are finite.
+    # Returns `From*(1 - Parameter) + To*Parameter`.
+    (/UnrealEngine.com/Temporary/UI:)Lerp<public>(
+      From: (/UnrealEngine.com/Temporary/UI:)vector2,
+      To: (/UnrealEngine.com/Temporary/UI:)vector2,
+      Parameter: float
+    )<reads>: (/UnrealEngine.com/Temporary/UI:)vector2 = external {}
+
+    # Make a canvas slot for fixed position widget.
+    # If Size is set, then the Offsets is calculated and the SizeToContent is
+    # set to false.
+    # If Size is not set, then Right and Bottom are set to zero and are not
+    # used. The widget size will be automatically calculated. The SizeToContent
+    # is set to true.
+    # The widget is not anchored and will not move if the parent is resized.
+    # The Anchors is set to zero.
+    MakeCanvasSlot<public><native>(
+      Widget: widget,
+      Position: (/UnrealEngine.com/Temporary/UI:)vector2,
+      ?Size: (/UnrealEngine.com/Temporary/UI:)vector2 = external {},
+      ?ZOrder: type { _X: int where 0 <= _X, _X <= 2147483647 } = external {},
+      ?Alignment: (/UnrealEngine.com/Temporary/UI:)vector2 = external {}
+    )<computes>: canvas_slot
+
+    @available { MinUploadedAtFNVersion := 4400 }
+    # Makes a `vector2` by inverting the `SurfaceNormal` component
+    # of `Direction`.
+    # Fails if `not SurfaceNormal.MakeUnitVector[]`.
+    (/UnrealEngine.com/Temporary/UI:)ReflectVector<public>(
+      Direction: (/UnrealEngine.com/Temporary/UI:)vector2,
+      SurfaceNormal: (/UnrealEngine.com/Temporary/UI:)vector2
+    )<decides><reads>: (/UnrealEngine.com/Temporary/UI:)vector2 = external {}
+
+    @available { MinUploadedAtFNVersion := 4400 }
+    # Makes a `string` representation of `V`.
+    (/UnrealEngine.com/Temporary/UI:)ToString<public>(
+      V: (/UnrealEngine.com/Temporary/UI:)vector2
+    )<reads>: string = external {}
+
+    @available { MinUploadedAtFNVersion := 4400 }
+    # Makes a `string` representation of `V`.
+    (/UnrealEngine.com/Temporary/UI:)ToString<public>(
+      V: (/UnrealEngine.com/Temporary/UI:)vector2i
+    )<computes>: string = external {}
+
+    @available { MinUploadedAtFNVersion := 4400 }
+    # Makes a `vector2` by converting the components of `V` to `float`s.
+    (/UnrealEngine.com/Temporary/UI:)ToVector2<public>(
+      V: (/UnrealEngine.com/Temporary/UI:)vector2i
+    )<transacts>: (/UnrealEngine.com/Temporary/UI:)vector2 = external {}
+
+    @available { MinUploadedAtFNVersion := 4400 }
+    # Makes a `vector2i` by component-wise truncation of `V` to `ints`s.
+    (/UnrealEngine.com/Temporary/UI:)ToVector2i<public>(
+      V: (/UnrealEngine.com/Temporary/UI:)vector2
+    )<decides><reads>: (/UnrealEngine.com/Temporary/UI:)vector2i = external {}
+
+    # The anchors of a `widget` determine its the position and sizing relative
+    # to its parent.
+    # `anchor`s range from `(0.0, 0.0)` (left, top) to `(1.0, 1.0)`
+    # (right, bottom).
+    anchors<public><native> := struct<concrete><computes> {
+      # Holds the maximum anchors, (right, bottom). The valid range is between
+      # `0.0` and `1.0`.
+      Maximum<public><native>: (/UnrealEngine.com/Temporary/UI:)vector2 = external {}
+
+      # Holds the minimum anchors, (left, top). The valid range is between `0.0`
+      # and `1.0`.
+      Minimum<public><native>: (/UnrealEngine.com/Temporary/UI:)vector2 = external {}
+    }
+
+    # Button is a container of a single child widget slot and fires the OnClick
+    # event when the button is clicked.
+    button<public><native> := class<final>(widget) {
+      HighlightEvent<public>(): listenable(widget_message) = external {}
+
+      # Subscribable event that fires when the button is clicked.
+      OnClick<public>(): listenable(widget_message) = external {}
+
+      # Sets the child widget slot.
+      SetWidget<public><native>(InSlot: button_slot): void
+
+      # The child widget of the button. Used only during initialization of the
+      # widget and not modified by SetSlot.
+      Slot<public><native>: button_slot
+
+      UnhighlightEvent<public>(): listenable(widget_message) = external {}
+
+      # The UI input action that will trigger the Click event of this button.
+      var TriggeringInputAction<public>: ?input_action(logic) = external {}
+    }
+
+    # Slot for button widget.
+    button_slot<public><native> := struct {
+      # Horizontal alignment of the widget inside the slot.
+      HorizontalAlignment<public><native>: horizontal_alignment = external {}
+
+      # Empty distance in pixels that surrounds the widget inside the slot.
+      # Assumes 1080p resolution.
+      Padding<public><native>: margin = external {}
+
+      # Vertical alignment of the widget inside the slot.
+      VerticalAlignment<public><native>: vertical_alignment = external {}
+
+      # The widget assigned to this slot.
+      Widget<public><native>: widget
+    }
+
+    # Canvas is a container widget that allows for arbitrary positioning of
+    # widgets in the canvas' slots.
+    canvas<public><native> := class<final>(widget) {
+      # Adds a new child slot to the canvas.
+      AddWidget<public><native>(Slot: canvas_slot): void
+
+      # Removes a slot containing the given widget.
+      RemoveWidget<public><native>(Widget: widget): void
+
+      # The child widgets of the canvas. Used only during initialization of the
+      # widget and not modified by Add/RemoveWidget.
+      Slots<public><native>: []canvas_slot = external {}
+    }
+
+    # Slot for a canvas widget.
+    canvas_slot<public><native> := struct {
+      # Alignment is the pivot/origin point of the widget.
+      # Starting in the upper left at (0.0,0.0), ending in the lower right
+      # at (1.0,1.0).
+      Alignment<public><native>: (/UnrealEngine.com/Temporary/UI:)vector2 = external {}
+
+      # The border for the margin and how the widget is resized with its parent.
+      # Values are defined between 0.0 and 1.0.
+      Anchors<public><native>: anchors = external {}
+
+      # The offset that defined the size and position of the widget.
+      # When the anchors are well defined, the Offsets.Left represent the
+      # distance in pixels from the Anchors Minimum.X, the Offsets.Bottom
+      # represent the distance in pixel from the Anchors Maximum.Y, effectively
+      # controlling the desired widget size. When the anchors are not well
+      # defined, the Offsets.Left and Offsets.Top represent the widget position
+      # and Offsets.Right and Offset.Bottom represent the widget size.
+      Offsets<public><native>: margin = external {}
+
+      # When true we use the widget's desired size. The size calculated by the
+      # Offsets is ignored.
+      SizeToContent<public><native>: logic = external {}
+
+      # The widget assigned to this slot.
+      Widget<public><native>: widget
+
+      # Z Order of this slot relative to other slots in this canvas panel.
+      # Higher values are rendered last (and so they will appear to be on top)
+      ZOrder<public><native>: type { _X: int where 0 <= _X, _X <= 2147483647 } = external {}
+    }
+
+    # A solid color widget.
+    color_block<public><native> := class<final>(widget) {
+      # The color of the widget. Used only during initialization of the widget
+      # and not modified by SetColor.
+      DefaultColor<public><native>: color = external {}
+
+      # The size this widget desired to be displayed in. Used only during
+      # initialization of the widget and not modified by SetDesiredSize.
+      DefaultDesiredSize<public><native>: (/UnrealEngine.com/Temporary/UI:)vector2 = external {}
+
+      # The opacity of the widget. Used only during initialization of the widget
+      # and not modified by SetOpacity.
+      DefaultOpacity<public><native>: type { _X: float where 0.000000 <= _X, _X <= 1.000000 } = external {}
+
+      # Gets the widget's color.
+      GetColor<public><native>(): color
+
+      # Gets the size this widget desired to be displayed in.
+      GetDesiredSize<public><native>(): (/UnrealEngine.com/Temporary/UI:)vector2
+
+      # Gets the widget's opacity.
+      GetOpacity<public><native>(): type { _X: float where 0.000000 <= _X, _X <= 1.000000 }
+
+      # Sets the widget's color.
+      SetColor<public><native>(InColor: color): void
+
+      # Sets the size this widget desired to be displayed in.
+      SetDesiredSize<public><native>(InDesiredSize: (/UnrealEngine.com/Temporary/UI:)vector2): void
+
+      # Sets the widgets's opacity.
+      SetOpacity<public><native>(InOpacity: type { _X: float where 0.000000 <= _X, _X <= 1.000000 }): void
+    }
+
+    # `widget` horizontal alignment mode.
+    horizontal_alignment<public><native> := enum {
+      # Center `widget` horizontally within the slot.
+      Center
+
+      # `widget` fills the slot horizontally.
+      Fill
+
+      # Align `widget` to the left of the slot.
+      Left
+
+      # Align `widget` to the right of the slot.
+      Right
+    }
+
+    # Tiling options values
+    image_tiling<public><native> := enum {
+      # Repeat/Wrap the image to fill the available space.
+      Repeat
+
+      # Stretch the image to fit the available space.
+      Stretch
+    }
+
+    # Specifies the gap outside each edge separating a `widget` from
+    # its neighbors.
+    # Distance is measured in units where `1.0` unit is the width of a pixel at
+    # 1080p resolution.
+    margin<public><native> := struct<concrete><computes> {
+      # The bottom edge spacing.
+      Bottom<public><native>: float = external {}
+
+      # The left edge spacing.
+      Left<public><native>: float = external {}
+
+      # The right edge spacing.
+      Right<public><native>: float = external {}
+
+      # The top edge spacing.
+      Top<public><native>: float = external {}
+    }
+
+    # A widget to display a material.
+    material_block<public><native> := class(widget) {
+      # The size this widget desired to be displayed in. Used only during
+      # initialization of the widget and not modified by SetDesiredSize.
+      DefaultDesiredSize<public><native>: (/UnrealEngine.com/Temporary/UI:)vector2 = external {}
+
+      # The image to render. Used only during initialization of the widget and
+      # not modified by SetImage.
+      DefaultImage<public><native>: material
+
+      # Tinting applied to the image. Used only during initialization of the
+      # widget and not modified by SetTint.
+      DefaultTint<public><native>: color = external {}
+
+      # Gets the size this widget desired to be displayed in.
+      GetDesiredSize<public><native>(): (/UnrealEngine.com/Temporary/UI:)vector2
+
+      # Gets the image to render.
+      GetImage<public><native>(): material
+
+      # Gets the tint applied to the image.
+      GetTint<public><native>(): color
+
+      # Sets the size this widget desired to be displayed in.
+      SetDesiredSize<public><native>(InDesiredSize: (/UnrealEngine.com/Temporary/UI:)vector2): void
+
+      # Sets the image to render.
+      SetImage<public><native>(InImage: material): void
+
+      # Sets the tint applied to the image.
+      SetTint<public><native>(InColor: color): void
+    }
+
+    @available { MinUploadedAtFNVersion := 4400 }
+    # Makes a `vector2` by component-wise multiplication of `Left` and `Right`.
+    (/UnrealEngine.com/Temporary/UI:)operator'*'<public>(
+      Left: (/UnrealEngine.com/Temporary/UI:)vector2,
+      Right: float
+    )<computes>: (/UnrealEngine.com/Temporary/UI:)vector2 = external {}
+
+    @available { MinUploadedAtFNVersion := 4400 }
+    # Makes a `vector2i` by multiplying the components of `Left` by `Right`.
+    (/UnrealEngine.com/Temporary/UI:)operator'*'<public>(
+      Left: (/UnrealEngine.com/Temporary/UI:)vector2i,
+      Right: int
+    )<computes>: (/UnrealEngine.com/Temporary/UI:)vector2i = external {}
+
+    @available { MinUploadedAtFNVersion := 4400 }
+    # Makes a `vector2` by multiplying the components of `Right` by `Left`.
+    (/UnrealEngine.com/Temporary/UI:)operator'*'<public>(
+      Left: float,
+      Right: (/UnrealEngine.com/Temporary/UI:)vector2
+    )<computes>: (/UnrealEngine.com/Temporary/UI:)vector2 = external {}
+
+    @available { MinUploadedAtFNVersion := 4400 }
+    # Makes a `vector2i` by multiplying the components of `Right` by `Left`.
+    (/UnrealEngine.com/Temporary/UI:)operator'*'<public>(
+      Left: int,
+      Right: (/UnrealEngine.com/Temporary/UI:)vector2i
+    )<computes>: (/UnrealEngine.com/Temporary/UI:)vector2i = external {}
+
+    @available { MinUploadedAtFNVersion := 4400 }
+    # Makes a `vector2` by component-wise addition of `Left` and `Right`.
+    (/UnrealEngine.com/Temporary/UI:)operator'+'<public>(
+      Left: (/UnrealEngine.com/Temporary/UI:)vector2,
+      Right: (/UnrealEngine.com/Temporary/UI:)vector2
+    )<computes>: (/UnrealEngine.com/Temporary/UI:)vector2 = external {}
+
+    @available { MinUploadedAtFNVersion := 4400 }
+    # Makes a `vector2i` by component-wise addition of `Left` and `Right`.
+    (/UnrealEngine.com/Temporary/UI:)operator'+'<public>(
+      Left: (/UnrealEngine.com/Temporary/UI:)vector2i,
+      Right: (/UnrealEngine.com/Temporary/UI:)vector2i
+    )<computes>: (/UnrealEngine.com/Temporary/UI:)vector2i = external {}
+
+    @available { MinUploadedAtFNVersion := 4400 }
+    # Makes a `vector2` by component-wise subtraction of `Right` from `Left`.
+    (/UnrealEngine.com/Temporary/UI:)operator'-'<public>(
+      Left: (/UnrealEngine.com/Temporary/UI:)vector2,
+      Right: (/UnrealEngine.com/Temporary/UI:)vector2
+    )<computes>: (/UnrealEngine.com/Temporary/UI:)vector2 = external {}
+
+    @available { MinUploadedAtFNVersion := 4400 }
+    # Makes a `vector2i` by component-wise subtraction of `Right` from `Left`.
+    (/UnrealEngine.com/Temporary/UI:)operator'-'<public>(
+      Left: (/UnrealEngine.com/Temporary/UI:)vector2i,
+      Right: (/UnrealEngine.com/Temporary/UI:)vector2i
+    )<computes>: (/UnrealEngine.com/Temporary/UI:)vector2i = external {}
+
+    @available { MinUploadedAtFNVersion := 4400 }
+    # Makes a `vector2` by component-wise division of `Left` by `Right`.
+    (/UnrealEngine.com/Temporary/UI:)operator'/'<public>(
+      Left: (/UnrealEngine.com/Temporary/UI:)vector2,
+      Right: (/UnrealEngine.com/Temporary/UI:)vector2
+    )<computes>: (/UnrealEngine.com/Temporary/UI:)vector2 = external {}
+
+    @available { MinUploadedAtFNVersion := 4400 }
+    # Makes a `vector2` by dividing the components of `Left` by `Right`.
+    (/UnrealEngine.com/Temporary/UI:)operator'/'<public>(
+      Left: (/UnrealEngine.com/Temporary/UI:)vector2,
+      Right: float
+    )<computes>: (/UnrealEngine.com/Temporary/UI:)vector2 = external {}
+
+    # Used by`widget` orientation modes.
+    orientation<public><native> := enum {
+      # Orient `widget`s from left to right.
+      Horizontal
+
+      # Orient `widget`s from top to bottom.
+      Vertical
+    }
+
+    # Overlay is a container consisting of widgets stacked on top of each other.
+    overlay<public><native> := class<final>(widget) {
+      # Add a new child slot to the overlay. Slots are added at the end.
+      AddWidget<public><native>(Slot: overlay_slot): void
+
+      # Removes a slot containing the given widget
+      RemoveWidget<public><native>(Widget: widget): void
+
+      # The child widgets of the overlay. Used only during initialization of the
+      # widget and not modified by Add/RemoveWidget.
+      Slots<public><native>: []overlay_slot = external {}
+    }
+
+    # Slot for an overlay widget
+    overlay_slot<public><native> := struct {
+      # Horizontal alignment of the widget inside the slot.
+      # This alignment is only applied after the layout space for the widget
+      # slot is created and determines the widget alignment within that space.
+      HorizontalAlignment<public><native>: horizontal_alignment = external {}
+
+      # Empty distance in pixels that surrounds the widget inside the slot.
+      # Assumes 1080p resolution.
+      Padding<public><native>: margin = external {}
+
+      # Vertical alignment of the widget inside the slot.
+      # This alignment is only applied after the layout space for the widget
+      # slot is created and determines the widget alignment within that space.
+      VerticalAlignment<public><native>: vertical_alignment = external {}
+
+      # The widget assigned to this slot.
+      Widget<public><native>: widget
+    }
+
+    # The main interface for adding and removing `widget`s to a player's UI.
+    player_ui<public><native> := class<epic_internal><final> {
+      # Adds `Widget` to this `player_ui` using default `player_ui_slot`
+      # configuration options.
+      AddWidget<public><native>(Widget: widget): void
+
+      # Adds `Widget` to this `player_ui` using `Slot` for
+      # configuration options.
+      AddWidget<public><native>(Widget: widget, Slot: player_ui_slot): void
+
+      # Removes `Widget` from this `player_ui`.
+      RemoveWidget<public><native>(Widget: widget): void
+
+      # Sets the user's focus on this `Widget`. The target `Widget`must be
+      # focusable, otherwise this has no effect.
+      # If `SetFocus` is called before `AddWidget`, the `widget` will be focused
+      # after `AddWidget` is called, unless a SetFocus is called on a different
+      # `widget` by the time `AddWidget` is called.
+      SetFocus<public><native>(Widget: widget): void
+    }
+
+    # `widget` creation configuration options.
+    player_ui_slot<public><native> := struct {
+      # Controls `widget` input event consumption.
+      InputMode<public><native>: ui_input_mode = external {}
+
+      # Controls `widget` rendering order. Greater values will be draw in front
+      # of lesser values.
+      ZOrder<public><native>: type { _X: int where 0 <= _X, _X <= 2147483647 } = external {}
+    }
+
+    @available { MinUploadedAtFNVersion := 4400 }
+    # Makes a `vector2` by inverting the signs of `Operand`.
+    (/UnrealEngine.com/Temporary/UI:)prefix'-'<public>(
+      Operand: (/UnrealEngine.com/Temporary/UI:)vector2
+    )<computes>: (/UnrealEngine.com/Temporary/UI:)vector2 = external {}
+
+    @available { MinUploadedAtFNVersion := 4400 }
+    # Makes a `vector2i` by inverting the signs of `Operand`.
+    (/UnrealEngine.com/Temporary/UI:)prefix'-'<public>(
+      Operand: (/UnrealEngine.com/Temporary/UI:)vector2i
+    )<computes>: (/UnrealEngine.com/Temporary/UI:)vector2i = external {}
+
+    # Stack box is a container of a list of widgets stacked either vertically
+    # or horizontally.
+    stack_box<public><native> := class<final>(widget) {
+      # Add a new child slot to the stack box. Slots are added at the end.
+      AddWidget<public><native>(Slot: stack_box_slot): void
+
+      # The orientation of the stack box. Either stack widgets horizontal
+      # or vertical.
+      Orientation<public><native>: orientation
+
+      # Removes a slot containing the given widget
+      RemoveWidget<public><native>(Widget: widget): void
+
+      # The child widgets of the stack box. Used only during initialization of
+      # the widget and not modified by Add/RemoveWidget.
+      Slots<public><native>: []stack_box_slot = external {}
+    }
+
+    # Slot for a stack_box widget
+    stack_box_slot<public><native> := struct {
+      # The available space will be distributed proportionally.
+      # If not set, the slot will use the desired size of the widget.
+      Distribution<public><native>: ?float = external {}
+
+      # Horizontal alignment of the widget inside the slot.
+      # This alignment is only applied after the layout space for the widget
+      # slot is created and determines the widget alignment within that space.
+      HorizontalAlignment<public><native>: horizontal_alignment = external {}
+
+      # Empty distance in pixels that surrounds the widget inside the slot.
+      # Assumes 1080p resolution.
+      Padding<public><native>: margin = external {}
+
+      # Vertical alignment of the widget inside the slot.
+      # This alignment is only applied after the layout space for the widget
+      # slot is created and determines the widget alignment within that space.
+      VerticalAlignment<public><native>: vertical_alignment = external {}
+
+      # The widget assigned to this slot.
+      Widget<public><native>: widget
+    }
+
+    # Base widget for text widget.
+    text_base<public><native> := class<abstract>(widget) {
+      # The justification to display to the user. Used only during
+      # initialization of the widget and not modified by SetJustification.
+      DefaultJustification<public><native>: text_justification = external {}
+
+      # The policy that determine what happens when the text is longer than its
+      # allowed length.
+      # Used only during initialization of the widget and not modified
+      # by SetOverflowPolicy.
+      DefaultOverflowPolicy<public><native>: text_overflow_policy = external {}
+
+      # The text to display to the user. Used only during initialization of the
+      # widget and not modified by SetText.
+      DefaultText<public><native><localizes>: message = external {}
+
+      # The color of the displayed text. Used only during initialization of the
+      # widget and not modified by SetTextColor.
+      DefaultTextColor<public><native>: color = external {}
+
+      # The opacity of the displayed text. Used only during initialization of
+      # the widget and not modified by SetTextOpacity.
+      DefaultTextOpacity<public><native>: type { _X: float where 0.000000 <= _X, _X <= 1.000000 } = external {}
+
+      # The size of the displayed text. Used only during initialization of the
+      # widget and not modified by SetTextSize.
+      DefaultTextSize<public><native>: float = external {}
+
+      # Gets the text justification in the widget.
+      GetJustification<public><native>(): text_justification
+
+      # Gets the policy that determine what happens when the text is longer than
+      # its allowed length.
+      GetOverflowPolicy<public><native>(): text_overflow_policy
+
+      # Gets the text currently in the widget.
+      GetText<public><native>(): string
+
+      # Gets the color of the displayed text.
+      GetTextColor<public><native>(): color
+
+      # Gets the opacity of the displayed text.
+      GetTextOpacity<public><native>(): type { _X: float where 0.000000 <= _X, _X <= 1.000000 }
+
+      # Gets the size of the displayed text.
+      GetTextSize<public><native>(): float
+
+      # Sets the text justification in the widget.
+      SetJustification<public><native>(InJustification: text_justification): void
+
+      # Sets the policy that determine what happens when the text is longer than
+      # its allowed length.
+      SetOverflowPolicy<public><native>(InOverflowPolicy: text_overflow_policy): void
+
+      # Sets the text displayed in the widget.
+      SetText<public><native>(InText: message): void
+
+      # Sets the color of the displayed text.
+      SetTextColor<public><native>(InColor: color): void
+
+      # Sets the opacity of the displayed text.
+      SetTextOpacity<public><native>(InOpacity: type { _X: float where 0.000000 <= _X, _X <= 1.000000 }): void
+
+      # Sets the size of the displayed text.
+      SetTextSize<public><native>(InSize: float): void
+
+      # Whether the text should be automatically wrapped.
+      var AutoWrap<public>: logic = external {}
+
+      # Whether text wraps onto a new line when it's length exceeds this width;
+      # if this value is zero or negative, no wrapping occurs.
+      var WrapWidth<public>: float = external {}
+
+      # The wrapping policy to determine where the line can be broken.
+      var WrappingPolicy<public>: text_wrapping_policy = external {}
+    }
+
+    # Text justification values:
+    #   Left: Justify the text logically to the left based on current culture.
+    #   Center: Justify the text in the center.
+    #   Right: Justify the text logically to the right based on current culture.
+    # The Left and Right value will flip when the local culture
+    # is right-to-left.
+    text_justification<public><native> := enum {
+      Center
+
+      InvariantLeft
+
+      InvariantRight
+
+      Left
+
+      Right
+    }
+
+    # Text overflow policy values:
+    #   Clip: Overflowing text will be clipped.
+    #   Ellipsis: Overflowing text will be replaced with an ellipsis.
+    text_overflow_policy<public><native> := enum {
+      Clip
+
+      Ellipsis
+    }
+
+    # Text wrapping policy values:
+    #   LineBreak: Allows breaking a line only at line-break iterator
+    #              for wrapping.
+    #   PerCharacter: Allows breaking a line after any character for wrapping.
+    text_wrapping_policy<public><native> := enum {
+      LineBreak
+
+      PerCharacter
+    }
+
+    # A widget to display a texture.
+    texture_block<public><native> := class(widget) {
+      # The size this widget desired to be displayed in. Used only during
+      # initialization of the widget and not modified by SetDesiredSize.
+      DefaultDesiredSize<public><native>: (/UnrealEngine.com/Temporary/UI:)vector2 = external {}
+
+      # The horizontal tiling option. Used only during initialization of the
+      # widget and not modified by SetTiling.
+      DefaultHorizontalTiling<public><native>: image_tiling = external {}
+
+      # The image to render. Used only during initialization of the widget and
+      # not modified by SetImage.
+      DefaultImage<public><native>: texture
+
+      # Tinting applied to the image. Used only during initialization of the
+      # widget and not modified by SetTint.
+      DefaultTint<public><native>: color = external {}
+
+      # The vertical tiling option. Used only during initialization of the
+      # widget and not modified by SetTiling.
+      DefaultVerticalTiling<public><native>: image_tiling = external {}
+
+      # Gets the size this widget desired to be displayed in.
+      GetDesiredSize<public><native>(): (/UnrealEngine.com/Temporary/UI:)vector2
+
+      # Gets the image to render.
+      GetImage<public><native>(): texture
+
+      # Gets the tiling option.
+      GetTiling<public><native>(): tuple(image_tiling, image_tiling)
+
+      # Gets the tint applied to the image.
+      GetTint<public><native>(): color
+
+      # Sets the size this widget desired to be displayed in.
+      SetDesiredSize<public><native>(InDesiredSize: (/UnrealEngine.com/Temporary/UI:)vector2): void
+
+      # Sets the image to render.
+      SetImage<public><native>(InImage: texture): void
+
+      # Sets the tiling option when the image is smaller than the
+      # allocated size.
+      SetTiling<public><native>(InHorizontalTiling: image_tiling, InVerticalTiling: image_tiling): void
+
+      # Sets the tint applied to the image.
+      SetTint<public><native>(InColor: color): void
+    }
+
+    # `widget` input consumption mode.
+    ui_input_mode<public><native> := enum {
+      # `widget` consumes all inputs
+      All
+
+      # `widget` does not consume any input.
+      None
+    }
+
+    using { /Verse.org/Native }
+    using { /Verse.org/Simulation }
+    # 2-dimensional vector with `float` components.
+    (/UnrealEngine.com/Temporary/UI:)vector2<public><native> := struct<concrete><computes><persistable> {
+      @editable
+      X<public><native>: float = external {}
+
+      @editable
+      Y<public><native>: float = external {}
+    }
+
+    # 2-dimensional vector with `int` components.
+    (/UnrealEngine.com/Temporary/UI:)vector2i<public><native> := struct<concrete><computes><persistable> {
+      @editable
+      X<public><native>: int = external {}
+
+      @editable
+      Y<public><native>: int = external {}
+    }
+
+    # `widget` vertical alignment mode.
+    vertical_alignment<public><native> := enum {
+      # Align `widget` to the bottom of the slot.
+      Bottom
+
+      # Center `widget` vertically within the slot.
+      Center
+
+      # `widget` fills the slot vertically.
+      Fill
+
+      # Align `widget` to the top of the slot.
+      Top
+    }
+
+    # Base class for all UI elements drawn on the `player`'s screen.
+    widget<public><native> := class<epic_internal><abstract><unique> {
+      # Returns the `widget`'s parent `widget`.
+      # Fails if no parent exists, such as if this `widget` is not in the
+      # `player_ui` or is itself the root `widget`.
+      GetParentWidget<public><native>()<transacts><decides>: widget
+
+      # Returns the `widget` that added this `widget` to the `player_ui`. The
+      # root `widget` will return itself.
+      # Fails if this `widget` is not in the `player_ui`.
+      GetRootWidget<public><native>()<transacts><decides>: widget
+
+      # Returns the current `widget_visibility` state.
+      GetVisibility<public><native>(): widget_visibility
+
+      # `true` if this `widget` can be modified interactively by the player.
+      IsEnabled<public><native>(): logic
+
+      # Enables or disables whether the `player` can interact with
+      # this `widget`.
+      SetEnabled<public><native>(InIsEnabled: logic): void
+
+      # Shows or hides the `widget` without removing itself from the
+      # containing `player_ui`.
+      # See `widget_visibility` for details.
+      SetVisibility<public><native>(InVisibility: widget_visibility): void
+    }
+
+    # Parameters for `event`s signalled by a `widget`.
+    widget_message<public><native> := struct {
+      # The `player` that triggered the `event`.
+      Player<public><native>: player
+
+      # The `widget` that triggered the `event`.
+      Source<public><native>: widget
+    }
+
+    # Used by `widget.SetVisibility` determine how a `widget` is shown in the
+    # user interface.
+    widget_visibility<public><native> := enum {
+      # The `widget` is invisible and does not occupy layout space.
+      Collapsed
+
+      # The `widget` is invisible and occupies layout space.
+      Hidden
+
+      # The `widget` is visible and occupies layout space.
+      Visible
+    }
+  }
+}
+
+WebAPI<public> := module {
+  MakeClient<public><native>(ClientId: client_id)<converges>: client
+
+  body_response<public><native> := class<internal>(response) {
+    GetBody<public><native>()<computes>: string
+  }
+
+  client<public><native> := class<internal><final><computes> {
+    Get<public><native>(Path: string)<suspends>: response
+  }
+
+  # Verse path: /UnrealEngine.com/WebAPI
+  # Usage:
+  #     Licensed users create a derived version of `client_id` in their module.
+  #     The Verse class path for your derived `client_id` is then used as the
+  #     configuration key in your backend service to map to your endpoint.
+  #
+  #     WARNING: do not make your derived `client_id` class public. This object
+  #     type is your private key to your backend.
+  #
+  # Example:
+  #     my_client_id<internal> := class<final><computes>(client_id)
+  #     MyClient<internal> := MakeClient(my_client_id)
+  client_id<public><native> := class<abstract><computes> {}
+
+  response<public><native> := class<internal> {}
+}
