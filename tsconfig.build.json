@@ -1,0 +1,9 @@
+{
+    "extends": "./tsconfig.json",
+    // The package build. tsconfig.json also compiles the unit tests, so that
+    // "npm run compile" type-checks them.
+    "compilerOptions": {
+        "types": ["node"]
+    },
+    "exclude": ["node_modules", "src/test-integration", "src/test-compile", "**/__tests__", "**/__mocks__"]
+}

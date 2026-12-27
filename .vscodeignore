@@ -10,6 +10,7 @@ src/**
 changelog.d/**
 CLAUDE.md
 tsconfig.json
+tsconfig.build.json
 tsconfig.integration.json
 
 # Git
@@ -27,7 +28,6 @@ test-fixtures/**
 **/*.spec.js
 vitest.config.*
 jest.config.js
-out/test-compile/**
 out-integration/**
 .vscode-test/**
 

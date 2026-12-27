@@ -4,12 +4,13 @@ VS Code extension that auto-manages `using` imports in `.verse` files for UEFN, 
 
 ## Commands
 
-- `npm run compile` — build (tsc, no bundler)
+- `npm run compile` — build and type-check, tests included (tsc, no bundler)
+- `npm run build` — empty `out/` and build it without the tests, as the package has it
 - `npm test` — jest suite; `npx jest path/to.test.ts` for one file
 - `npm run test:compile` — runs auto-import and Optimize Imports on small Verse projects and compiles each result with the language server of the installed Epic Verse extension, or the one that `VERSE_LSP_PATH` names. Local only: CI has no server.
-- `npm run test:integration` — the extension from source in a real VS Code; `npm run test:integration:vsix` does the same with the packaged .vsix
+- `npm run test:integration` — the extension from source in a real VS Code; `npm run test:integration:vsix` tests a packaged .vsix (`-- <path>`). Add `-- minimum` to the first one to use the oldest VS Code that `engines.vscode` permits
 - `npm run parse-digest` — regenerate the precompiled digest data
-- `vsce package` — build the .vsix
+- `npx vsce package` — build the .vsix with the locked `vsce`
 
 No lint script. For what no test covers, smoke-test manually with F5 (Extension Development Host).
 
