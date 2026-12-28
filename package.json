@@ -427,6 +427,7 @@
     "serialize-javascript": "^7.0.5"
   },
   "publisher": "vukefn",
+  "license": "MIT",
   "repository": {
     "type": "git",
     "url": "https://github.com/VukeFN/verse-auto-imports.git"
