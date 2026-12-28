@@ -345,7 +345,7 @@ export class DiagnosticsHandler {
             return { written: 0, needsChoice: false };
         }
 
-        const needsChoice = hasSeveralOwners || (hasMultiOptionSuggestions && multiOptionStrategy === "quickfix");
+        const needsChoice = multiOptionStrategy !== "disabled" && (hasSeveralOwners || (hasMultiOptionSuggestions && multiOptionStrategy === "quickfix"));
         const requested = autoImportSuggestions.size + moduleImports.size;
         if (requested === 0) {
             return { written: 0, needsChoice };

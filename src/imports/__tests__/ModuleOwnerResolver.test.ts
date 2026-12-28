@@ -95,6 +95,16 @@ describe("imports of a name that the compiler gives relative to the error", () =
         expect(await statements(message("Combat", "/F", "Systems.Combat"), documentAt("main.verse"))).toEqual(["using { Systems }"]);
     });
 
+    it("offers a configured module one time when its relative name could have two meanings", async () => {
+        const mapping = { Combat: "Systems" };
+        jest.mocked(vscode.workspace.getConfiguration).mockReturnValueOnce({
+            get: (key: string, fallback?: unknown) => (key === "behavior.ambiguousImports" ? mapping : fallback),
+        } as unknown as vscode.WorkspaceConfiguration);
+        defineOwners({ Combat: ["/Systems", "/Features"], Systems: ["/Other"] });
+
+        expect(await statements(message("Combat", "/F", "any of: \nSystems.Combat\nFeatures.Combat"), documentAt("main.verse"))).toEqual(["using { Systems }", "using { Features }"]);
+    });
+
     it("offers each of two modules that fit, and imports neither in bulk", async () => {
         defineOwners({ panel: ["/ShopUI", "/UI"] });
         defineFiles("ShopUI/a.verse", "UI/a.verse", "main.verse");

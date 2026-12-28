@@ -349,16 +349,19 @@ describe("DiagnosticsHandler.importNow", () => {
         await expect(handler.importNow(makeDocument())).resolves.toEqual({ written: 0, needsChoice: true });
     });
 
-    it("leaves the choice between several owners to the user, also under an auto_ strategy", async () => {
+    it.each([
+        ["auto_first", true],
+        ["disabled", false],
+    ])("imports none of several owners under the strategy %s, and points to the choice: %s", async (strategy, needsChoice) => {
         const importHandler = makeImportHandler();
         (importHandler.extractImportSuggestions as jest.Mock).mockResolvedValue([
             { importStatement: "using { ShopUI }", source: "error_message", confidence: "high", isOneOfSeveralOwners: true },
             { importStatement: "using { GameUI }", source: "error_message", confidence: "high", isOneOfSeveralOwners: true },
         ]);
-        (vscode.workspace.getConfiguration as jest.Mock).mockReturnValueOnce({ get: () => "auto_first" });
+        (vscode.workspace.getConfiguration as jest.Mock).mockReturnValueOnce({ get: () => strategy });
         const handler = new DiagnosticsHandler(vscode.window.createOutputChannel("test"), importHandler, () => false);
 
-        await expect(handler.importNow(makeDocument())).resolves.toEqual({ written: 0, needsChoice: true });
+        await expect(handler.importNow(makeDocument())).resolves.toEqual({ written: 0, needsChoice });
         expect(importHandler.addImportsToDocument).not.toHaveBeenCalled();
     });
 

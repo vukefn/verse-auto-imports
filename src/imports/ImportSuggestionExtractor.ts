@@ -502,7 +502,8 @@ export class ImportSuggestionExtractor {
             const importStatement = this.formatter.formatImportStatement(configuredPath, preferDotSyntax);
             logger.debug("ImportSuggestionExtractor", `Using configured path for ${unknownIdentifier}: ${importStatement}`);
             const configured = this.createImportSuggestion(importStatement, `Configured import for ${unknownIdentifier}`);
-            const alternatives = await this.suggestCandidates(statedCandidates, errorMessage, document, symbols, preferDotSyntax);
+            const others = statedCandidates.filter(({ path }) => path !== configuredPath);
+            const alternatives = await this.suggestCandidates(others, errorMessage, document, symbols, preferDotSyntax);
             return [{ ...configured, isConfigured: true }, ...alternatives.filter(({ modulePath }) => modulePath !== configuredPath)];
         }
 
