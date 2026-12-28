@@ -1,7 +1,7 @@
 # Path-based module/area labels for pull requests (actions/labeler).
 # Issues get the same labels by hand.
 
-"module: imports":
+"area/imports":
   - changed-files:
       - all-globs-to-any-file:
           - "src/imports/**"
@@ -10,7 +10,7 @@
           - "!src/imports/__tests__/ImportPathConverter*"
           - "!src/imports/__tests__/ImportCodeLensProvider*"
 
-"module: path-conversion":
+"area/path-conversion":
   - changed-files:
       - any-glob-to-any-file:
           - "src/imports/ImportPathConverter.ts"
@@ -18,12 +18,12 @@
           - "src/imports/__tests__/ImportPathConverter*"
           - "src/imports/__tests__/ImportCodeLensProvider*"
 
-"module: diagnostics":
+"area/diagnostics":
   - changed-files:
       - any-glob-to-any-file:
           - "src/diagnostics/**"
 
-"module: digest":
+"area/digest":
   - changed-files:
       - any-glob-to-any-file:
           - "src/services/DigestParser.ts"
@@ -38,7 +38,7 @@
           - "src/scripts/**"
           - "src/utils/*.digest.verse"
 
-"module: project-detection":
+"area/project-detection":
   - changed-files:
       - any-glob-to-any-file:
           - "src/project/**"
@@ -46,28 +46,28 @@
           - "src/services/__tests__/ProjectPath*"
           - "src/types/projectCache.ts"
 
-# "module: config" is for issues only, set by hand. It has no entry here because
+# "area/config" is for issues only, set by hand. It has no entry here because
 # no path expression selects a config PR: labeler matches paths, not hunks, so
 # package.json cannot be narrowed to its contributes.configuration block and
 # would tag every dependency bump.
 
-"module: ui":
+"area/ui":
   - changed-files:
       - any-glob-to-any-file:
           - "src/ui/**"
           - "src/commands/**"
 
-"module: visibility":
+"area/visibility":
   - changed-files:
       - any-glob-to-any-file:
           - "src/visibility/**"
 
-"area: ci":
+"area/ci":
   - changed-files:
       - any-glob-to-any-file:
           - ".github/**"
 
-"area: docs":
+"area/docs":
   - changed-files:
       - any-glob-to-any-file:
           - "*.md"
