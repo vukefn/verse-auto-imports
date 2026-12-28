@@ -213,6 +213,7 @@ export class DiagnosticsHandler {
                 }
             } catch (error) {
                 logger.error("DiagnosticsHandler", "Error processing diagnostics", error);
+                vscode.window.showErrorMessage(`Failed to add imports to ${displayName}: ${error instanceof Error ? error.message : String(error)}`);
             }
         }, this.delayMs);
 

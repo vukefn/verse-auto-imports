@@ -426,6 +426,19 @@ describe("DiagnosticsHandler auto-import reporting", () => {
         expect(vscode.window.setStatusBarMessage).not.toHaveBeenCalled();
     });
 
+    it("shows an error when the import fails with an internal error (#558)", async () => {
+        const importHandler = makeImportHandler();
+        (importHandler.addImportsToDocument as jest.Mock).mockRejectedValue(new Error("scan failed"));
+        const handler = new DiagnosticsHandler(vscode.window.createOutputChannel("test"), importHandler, () => false);
+        handler.setDelay(DELAY_MS);
+
+        await handler.handle(makeDocument());
+        await jest.advanceTimersByTimeAsync(DELAY_MS);
+
+        expect((vscode.window.showErrorMessage as jest.Mock).mock.calls).toEqual([["Failed to add imports to device.verse: scan failed"]]);
+        expect(vscode.window.setStatusBarMessage).not.toHaveBeenCalled();
+    });
+
     // Regression for #537: the message came again on each compile of a file
     // that already had the import, and counted the statements asked for.
     it("shows nothing when no import was written", async () => {

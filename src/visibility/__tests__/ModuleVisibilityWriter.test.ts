@@ -475,7 +475,8 @@ describe("ModuleVisibilityWriter", () => {
 
         await writer().makeModulePublic(REQUEST);
 
-        expect(vscode.window.showInformationMessage).toHaveBeenCalledWith(expect.stringContaining("no changes were written"));
+        expect((vscode.window.setStatusBarMessage as jest.Mock).mock.calls).toEqual([["No changes were written for 'Tools'", 3000]]);
+        expect(vscode.window.showInformationMessage).not.toHaveBeenCalled();
         expect(vscode.window.showWarningMessage).not.toHaveBeenCalled();
     });
 
@@ -486,9 +487,9 @@ describe("ModuleVisibilityWriter", () => {
         await writer().makeModulePublic(REQUEST);
 
         expect(vscode.workspace.applyEdit).not.toHaveBeenCalled();
-        // A success notification here would report a half-written module as
-        // done, so its absence is half of what the refusal is worth.
-        expect(vscode.window.showInformationMessage).not.toHaveBeenCalled();
+        // A success message here would report a half-written module as done, so
+        // its absence is half of what the refusal is worth.
+        expect(vscode.window.setStatusBarMessage).not.toHaveBeenCalled();
         expect(vscode.window.showWarningMessage).toHaveBeenCalledWith(expect.stringContaining("Content/Gadgets/hidden.verse"));
     });
 
@@ -607,9 +608,8 @@ describe("ModuleVisibilityWriter", () => {
 
             await writer().makeModulePublic(REQUEST);
 
-            const [message] = (vscode.window.showInformationMessage as jest.Mock).mock.calls[0];
-            expect(message).toContain("previewed");
-            expect(message).not.toContain("declaring");
+            expect((vscode.window.setStatusBarMessage as jest.Mock).mock.calls).toEqual([["Applied the previewed changes for 'Tools'", 3000]]);
+            expect(vscode.window.showInformationMessage).not.toHaveBeenCalled();
         });
     });
 

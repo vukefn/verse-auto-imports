@@ -280,6 +280,20 @@ describe("ImportFormatter.groupAndFormatImports", () => {
         expect(result).toEqual(["using { /C }", "using { /D }", "using { Features }", "using { /A }", "using { /B }"]);
     });
 
+    // Estonian sorts Z before T, so it stands for a user whose locale differs.
+    it("sorting: the order does not depend on the locale of the user (#558)", () => {
+        const original = String.prototype.localeCompare;
+        const spy = jest.spyOn(String.prototype, "localeCompare").mockImplementation(function (this: string, that: string, locales?: Intl.LocalesArgument) {
+            return original.call(this, that, (locales ?? "et") as string);
+        });
+        try {
+            expect("/Zones".localeCompare("/Tools")).toBeLessThan(0);
+            expect(formatter.groupAndFormatImports(["/Zones", "/Tools"], false, true, "none")).toEqual(["using { /Tools }", "using { /Zones }"]);
+        } finally {
+            spy.mockRestore();
+        }
+    });
+
     it("grouping: each run of absolute paths is grouped on its own", () => {
         const local = "/mygame@fortnite.com/mygame";
         const result = formatter.groupAndFormatImports([`${local}/A`, "/Verse.org/Simulation", "Features", `${local}/B`, "/Fortnite.com/Devices"], false, true, "digestFirst");

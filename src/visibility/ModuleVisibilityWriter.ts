@@ -112,18 +112,18 @@ export class ModuleVisibilityWriter {
         if (!applied) {
             // A cancelled preview, a preview nothing was selected in, and a
             // failed apply all arrive as false, so neither the log line nor
-            // the notification can claim which of them happened. Logged at
+            // the message can claim which of them happened. Logged at
             // info because cancelling is an ordinary user action and the most
             // likely way to get here.
             logger.info("ModuleVisibilityWriter", `Nothing written for ${request.targetPath}: the preview was cancelled or empty, or the edit failed`);
-            vscode.window.showInformationMessage(`Verse Auto Imports: no changes were written for '${request.moduleName}'.`);
+            vscode.window.setStatusBarMessage(`No changes were written for '${request.moduleName}'`, 3000);
             return;
         }
 
         // Only what was offered is known, never what was ticked, so the
-        // summary is logged as intent and kept out of the notification.
+        // summary is logged as intent and kept out of the message.
         logger.info("ModuleVisibilityWriter", `Applied the previewed changes for ${request.targetPath}`, { intended: outcome.summary });
-        vscode.window.showInformationMessage(`Verse Auto Imports: applied the previewed changes for '${request.moduleName}'.`);
+        vscode.window.setStatusBarMessage(`Applied the previewed changes for '${request.moduleName}'`, 3000);
     }
 
     /**
