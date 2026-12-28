@@ -1,6 +1,6 @@
 import * as vscode from "vscode";
 import { logger, activeResource, settingsFor, writeSetting } from "../utils";
-import { ImportHandler, ImportPathConverter, ImportCodeLensProvider } from "../imports";
+import { editFailureReason, ImportHandler, ImportPathConverter, ImportCodeLensProvider } from "../imports";
 import { StatusBarHandler } from "../ui";
 import { ProjectPathCache } from "../services";
 import { ModuleVisibilityRequest, ModuleVisibilityWriter } from "../visibility";
@@ -124,19 +124,15 @@ export class CommandsHandler {
      *   written order alone.
      */
     async addSingleImport(document: vscode.TextDocument, importStatement: string, diagnosticPosition?: DiagnosticPosition): Promise<void> {
-        // A null here means the edit was refused - a stale document version or
-        // a read-only file, for example - and the document is unchanged.
-        // Reporting the import as added would leave the only trace in the
-        // output channel.
         const written = await this.deps.importHandler.addImportsToDocument(
             document,
             [importStatement],
             diagnosticPosition === undefined ? undefined : new Map([[importStatement, [diagnosticPosition]]]),
         );
 
-        if (written === null) {
-            logger.warn("CommandsHandler", `Failed to add import: ${importStatement}`);
-            vscode.window.showWarningMessage(`Could not add import: ${importStatement}. The document may have changed or be read-only.`);
+        if (typeof written !== "number") {
+            logger.warn("CommandsHandler", `Failed to add import: ${importStatement}: ${written}`);
+            vscode.window.showWarningMessage(`Could not add import: ${importStatement}. ${editFailureReason(written)}`);
             return;
         }
 
@@ -150,9 +146,11 @@ export class CommandsHandler {
      *   import that needs it.
      */
     async moveImportUp(document: vscode.TextDocument, importStatement: string, diagnosticPosition: DiagnosticPosition): Promise<void> {
-        if (!(await this.deps.importHandler.moveImportUp(document, importStatement, diagnosticPosition))) {
-            logger.warn("CommandsHandler", `Failed to move import: ${importStatement}`);
-            vscode.window.showWarningMessage(`Could not move import: ${importStatement}. The document may have changed or be read-only.`);
+        const outcome = await this.deps.importHandler.moveImportUp(document, importStatement, diagnosticPosition);
+
+        if (outcome !== "applied") {
+            logger.warn("CommandsHandler", `Failed to move import: ${importStatement}: ${outcome}`);
+            vscode.window.showWarningMessage(`Could not move import: ${importStatement}. ${editFailureReason(outcome)}`);
             return;
         }
 
@@ -238,14 +236,15 @@ export class CommandsHandler {
             // with them, or the organizer cannot tell a pinned import the
             // compiler is reporting on from one that already resolves, and
             // writes the fix below the statement that needed it.
-            const applied = await this.deps.importHandler.organizeImports(document, paths, diagnosticPositionsByPath);
+            const outcome = await this.deps.importHandler.organizeImports(document, paths, diagnosticPositionsByPath);
 
-            if (!applied) {
-                logger.warn("CommandsHandler", "Import organization was not applied to the document");
-                vscode.window.showWarningMessage("Could not optimize imports. The document may have changed or be read-only.");
+            if (outcome !== "applied") {
+                logger.warn("CommandsHandler", `Import organization was not applied to the document: ${outcome}`);
+                vscode.window.showWarningMessage(`Could not optimize imports. ${editFailureReason(outcome)}`);
+                return false;
             }
 
-            return applied;
+            return true;
         } catch (error) {
             logger.error("CommandsHandler", "Error optimizing imports", error);
             vscode.window.showErrorMessage(`Failed to optimize imports: ${error}`);

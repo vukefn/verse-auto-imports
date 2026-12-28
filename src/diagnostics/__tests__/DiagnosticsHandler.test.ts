@@ -128,7 +128,7 @@ function makeImportHandler(): ImportHandler {
     return {
         extractImportSuggestions: jest.fn().mockResolvedValue([{ importStatement: "using { /Fortnite.com/Devices }", confidence: "high" }]),
         // The number of imports written; the handler reads it to decide between
-        // the success status message, a warning (null) and silence (0).
+        // the success status message, a warning (a failure) and silence (0).
         addImportsToDocument: jest.fn().mockResolvedValue(1),
     } as unknown as ImportHandler;
 }
@@ -256,7 +256,7 @@ describe("DiagnosticsHandler debounce keying", () => {
         let releaseFirstImport: () => void = () => {};
         (importHandler.addImportsToDocument as jest.Mock).mockImplementationOnce(
             () =>
-                new Promise<number | null>((resolve) => {
+                new Promise<number>((resolve) => {
                     releaseFirstImport = () => resolve(1);
                 }),
         );
@@ -296,7 +296,7 @@ describe("DiagnosticsHandler auto-import reporting", () => {
         jest.clearAllMocks();
     });
 
-    async function runAutoImport(written: number | null): Promise<void> {
+    async function runAutoImport(written: number | "refused" | "rejected"): Promise<void> {
         const importHandler = makeImportHandler();
         (importHandler.addImportsToDocument as jest.Mock).mockResolvedValue(written);
 
@@ -308,10 +308,19 @@ describe("DiagnosticsHandler auto-import reporting", () => {
     }
 
     it("warns and shows no success message when the edit is rejected", async () => {
-        await runAutoImport(null);
+        await runAutoImport("rejected");
 
         expect(vscode.window.showWarningMessage).toHaveBeenCalledTimes(1);
-        expect((vscode.window.showWarningMessage as jest.Mock).mock.calls[0][0]).toMatch(/^Could not add 1 import to device\.verse\./);
+        expect((vscode.window.showWarningMessage as jest.Mock).mock.calls[0][0]).toBe("Could not add 1 import to device.verse. The document may have changed or be read-only.");
+        expect(vscode.window.setStatusBarMessage).not.toHaveBeenCalled();
+    });
+
+    it("does not blame the document when the extension refused the edit (#485)", async () => {
+        await runAutoImport("refused");
+
+        expect((vscode.window.showWarningMessage as jest.Mock).mock.calls).toEqual([
+            ["Could not add 1 import to device.verse. The edit failed a safety check in Verse Auto Imports. Please report this bug."],
+        ]);
         expect(vscode.window.setStatusBarMessage).not.toHaveBeenCalled();
     });
 

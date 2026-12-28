@@ -2715,9 +2715,9 @@ describe("one conflict rule across both entry points", () => {
     });
 
     it("organize writes the provider above the diagnosed consumer although a pinned import follows", async () => {
-        const success = await editor.organizeImports(fakeDocument(input), ["Features"], new Map([["Features", [{ line: 0, character: 8 }]]]));
+        const outcome = await editor.organizeImports(fakeDocument(input), ["Features"], new Map([["Features", [{ line: 0, character: 8 }]]]));
 
-        expect(success).toBe(true);
+        expect(outcome).toBe("applied");
         expect(appliedText(input)).toBe(resolved);
     });
 
@@ -2764,9 +2764,9 @@ describe("ImportDocumentEditor rewrite verification", () => {
         const input = "using { /B }\nusing { /A }\ncode()\nmore()";
         jest.spyOn(editor, "buildOrganizedContent").mockReturnValue("using { /A }\nusing { /B }\n\ncode()");
 
-        const success = await editor.organizeImports(fakeDocument(input), []);
+        const outcome = await editor.organizeImports(fakeDocument(input), []);
 
-        expect(success).toBe(false);
+        expect(outcome).toBe("refused");
         expect(applyEditMock()).not.toHaveBeenCalled();
     });
 
@@ -2774,18 +2774,18 @@ describe("ImportDocumentEditor rewrite verification", () => {
         const input = "using { /B }\nusing { /A }\ncode()";
         jest.spyOn(editor, "buildOrganizedContent").mockReturnValue("using { /A }\n\ncode()");
 
-        const success = await editor.organizeImports(fakeDocument(input), []);
+        const outcome = await editor.organizeImports(fakeDocument(input), []);
 
-        expect(success).toBe(false);
+        expect(outcome).toBe("refused");
         expect(applyEditMock()).not.toHaveBeenCalled();
     });
 
     it("organizes as usual when the rebuild is sound", async () => {
         const input = "using { /B }\nusing { /A }\ncode()";
 
-        const success = await editor.organizeImports(fakeDocument(input), []);
+        const outcome = await editor.organizeImports(fakeDocument(input), []);
 
-        expect(success).toBe(true);
+        expect(outcome).toBe("applied");
         expect(appliedText(input)).toBe("using { /A }\nusing { /B }\n\ncode()");
     });
 
@@ -2797,7 +2797,7 @@ describe("ImportDocumentEditor rewrite verification", () => {
 
         const written = await editor.addImportsToDocument(fakeDocument(input), ["using { /B }"]);
 
-        expect(written).toBeNull();
+        expect(written).toBe("refused");
         expect(applyEditMock()).not.toHaveBeenCalled();
     });
 
@@ -2807,7 +2807,7 @@ describe("ImportDocumentEditor rewrite verification", () => {
 
         const written = await editor.addImportsToDocument(fakeDocument(input), ["using { /B }"]);
 
-        expect(written).toBeNull();
+        expect(written).toBe("refused");
         expect(applyEditMock()).not.toHaveBeenCalled();
     });
 
@@ -2818,8 +2818,18 @@ describe("ImportDocumentEditor rewrite verification", () => {
 
         const written = await editor.addImportsToDocument(fakeDocument("code()"), ["using { /B }"]);
 
-        expect(written).toBeNull();
+        expect(written).toBe("refused");
         expect(applyEditMock()).not.toHaveBeenCalled();
+    });
+
+    it("reports an edit that VS Code did not apply as rejected, not refused (#485)", async () => {
+        const input = "using { /B }\nusing { /A }\ncode()";
+
+        applyEditMock().mockResolvedValueOnce(false);
+        expect(await editor.organizeImports(fakeDocument(input), [])).toBe("rejected");
+
+        applyEditMock().mockResolvedValueOnce(false);
+        expect(await editor.addImportsToDocument(fakeDocument(input), ["using { /C }"])).toBe("rejected");
     });
 
     it("adds imports as usual when the rebuilt text is sound", async () => {
@@ -2887,7 +2897,7 @@ describe("ImportDocumentEditor rewrite verification", () => {
                 it(`organizes ${documentName} with ${settingsName}`, async () => {
                     useSettings(overrides);
 
-                    await expect(editor.organizeImports(fakeDocument(input), ["/Fortnite.com/Devices"])).resolves.toBe(true);
+                    await expect(editor.organizeImports(fakeDocument(input), ["/Fortnite.com/Devices"])).resolves.toBe("applied");
                 });
             }
         }
@@ -2941,27 +2951,27 @@ describe("ImportDocumentEditor.organizeImports carries the diagnostic evidence",
     it("writes the provider above the pinned consumer the diagnostic reports on", async () => {
         const input = ["using { Economy.Shop } <#> note", "    body", "code()"].join("\n");
 
-        const success = await editor.organizeImports(fakeDocument(input), ["Features"], new Map([["Features", [{ line: 0, character: 0 }]]]));
+        const outcome = await editor.organizeImports(fakeDocument(input), ["Features"], new Map([["Features", [{ line: 0, character: 0 }]]]));
 
-        expect(success).toBe(true);
+        expect(outcome).toBe("applied");
         expect(appliedText(input)).toBe("using { Features }\nusing { Economy.Shop } <#> note\n    body\ncode()");
     });
 
     it("leaves the written order alone when the evidence names a line elsewhere", async () => {
         const input = ["using { Economy.Shop } <#> note", "    body", "code()"].join("\n");
 
-        const success = await editor.organizeImports(fakeDocument(input), ["Features"], new Map([["Features", [{ line: 2, character: 0 }]]]));
+        const outcome = await editor.organizeImports(fakeDocument(input), ["Features"], new Map([["Features", [{ line: 2, character: 0 }]]]));
 
-        expect(success).toBe(true);
+        expect(outcome).toBe("applied");
         expect(appliedText(input)).toBe("using { Economy.Shop } <#> note\n    body\nusing { Features }\ncode()");
     });
 
     it("leaves the written order alone when the caller has no evidence at all", async () => {
         const input = ["using { Economy.Shop } <#> note", "    body", "code()"].join("\n");
 
-        const success = await editor.organizeImports(fakeDocument(input), ["Features"]);
+        const outcome = await editor.organizeImports(fakeDocument(input), ["Features"]);
 
-        expect(success).toBe(true);
+        expect(outcome).toBe("applied");
         expect(appliedText(input)).toBe("using { Economy.Shop } <#> note\n    body\nusing { Features }\ncode()");
     });
 });
@@ -3171,7 +3181,7 @@ describe("ImportDocumentEditor.moveImportUp", () => {
         const input = "using { Random }\nusing { /Verse.org }\n\ncode()\n";
 
         expect(editor.canMoveImportUp(fakeDocument(input), statement, position)).toBe(true);
-        expect(await editor.moveImportUp(fakeDocument(input), statement, position)).toBe(true);
+        expect(await editor.moveImportUp(fakeDocument(input), statement, position)).toBe("applied");
         expect(appliedText(input)).toBe("using { /Verse.org }\nusing { Random }\n\ncode()\n");
     });
 
@@ -3179,7 +3189,7 @@ describe("ImportDocumentEditor.moveImportUp", () => {
         const input = "using { /Verse.org }\nusing { Random }\n\ncode()\n";
 
         expect(editor.canMoveImportUp(fakeDocument(input), statement, position)).toBe(false);
-        expect(await editor.moveImportUp(fakeDocument(input), statement, position)).toBe(false);
+        expect(await editor.moveImportUp(fakeDocument(input), statement, position)).toBe("rejected");
         expect(applyEditMock()).not.toHaveBeenCalled();
     });
 
@@ -3196,7 +3206,7 @@ describe("ImportDocumentEditor.moveImportUp", () => {
         const second = editor.moveImportUp(document, statement, position);
 
         expect(await first).toBe(1);
-        expect(await second).toBe(true);
+        expect(await second).toBe("applied");
         const last = applyEditMock().mock.calls.length - 1;
         expect(appliedText(inserted, last)).toBe("using { /Verse.org }\nusing { Random }\nusing { /Fortnite.com/Devices }\n\ncode()\n");
     });
@@ -3333,7 +3343,7 @@ describe("ImportDocumentEditor write serialization", () => {
 
         await releaseApplies();
         expect(await first).toBe(1);
-        expect(await second).toBe(true);
+        expect(await second).toBe("applied");
 
         expect(trace.lastIndexOf("read")).toBeGreaterThan(trace.indexOf("apply"));
     });
@@ -3352,8 +3362,8 @@ describe("ImportDocumentEditor write serialization", () => {
         await settle();
         await releaseApplies();
 
-        expect(await first).toBeNull();
-        expect(await second).toBe(true);
+        expect(await first).toBe("rejected");
+        expect(await second).toBe("applied");
         expect(trace.filter((entry) => entry === "apply").length).toBeGreaterThan(1);
     });
 
