@@ -83,15 +83,15 @@ export interface ScannedImport {
      */
     columns?: ColumnSpan;
     /**
-     * The endpoints of an indented pair's span: where its `using` opener
-     * starts on `startLine`, and where its recorded path ends on `endLine`.
-     * Evidence between the two positions is read as being about the pair,
-     * where evidence before the opener is about a statement written beside
-     * it (ImportDocumentEditor.isDiagnosed). The reach is the
-     * recorded path's, no narrower: a branch that deliberately over-records
+     * The endpoints of a multi-line statement: where its `using` opener starts
+     * on `startLine`, and where it ends on `endLine` - past the recorded path
+     * for an indented pair, past the closing brace for a braced clause.
+     * Evidence between the two positions is read as being about the
+     * statement, where evidence outside them is about one written beside it
+     * (ImportDocumentEditor.isDiagnosed). A pair reaches as far as its
+     * recorded path, no narrower: a branch that deliberately over-records
      * the path (pairPathBelow's classifyContent) carries that reach into
-     * `end`. Present only with `startLine !== endLine`, and only for the
-     * pair shape - a multi-line braced clause records nothing.
+     * `end`. Present only with `startLine !== endLine`.
      *
      * Absent means no column knowledge, exactly as for `columns`: a span the
      * masked lines cannot corroborate leaves it unset, and evidence anywhere
@@ -391,6 +391,83 @@ export function indentedBodyLine(classifications: LineClassification[], opener: 
     return -1;
 }
 
+/** A brace, with its column in the line text it was read from. */
+interface BracePosition {
+    line: number;
+    column: number;
+}
+
+/**
+ * The text of a line that braces are read from. Only a column in `masked` is a
+ * raw one, and only `masked` balances the braces of an interpolated string.
+ */
+type BraceText = "codeOutsideLiterals" | "masked";
+
+/**
+ * The `{` that belongs to what `line` has begun and not closed: the last one
+ * the line leaves open, or the one that starts the first line of code below. A
+ * line break before a `{` is whitespace to the parser, so both spell the same
+ * clause.
+ */
+export function braceLeftOpen(classifications: LineClassification[], line: number, text: BraceText): BracePosition | null {
+    const code = classifications[line][text];
+
+    // Depth is clamped at zero, because a `}` closing a construct opened on an
+    // earlier line pairs upward, never with a `{` written after it - `}; using {`
+    // opens a clause exactly as a fresh line would.
+    let depth = 0;
+    let column = -1;
+    for (let pos = 0; pos < code.length; pos++) {
+        if (code[pos] === "{") {
+            if (depth === 0) {
+                column = pos;
+            }
+            depth += 1;
+        } else if (code[pos] === "}") {
+            depth = Math.max(0, depth - 1);
+        }
+    }
+    if (depth > 0) {
+        return { line, column };
+    }
+
+    const below = firstCodeLineBelow(classifications, line);
+    return below !== -1 && classifications[below][text].trim().startsWith("{") ? { line: below, column: classifications[below][text].indexOf("{") } : null;
+}
+
+/**
+ * The `}` that closes `open`, read from the same text, or null where the file
+ * never closes it.
+ */
+export function closingBrace(classifications: LineClassification[], open: BracePosition, text: BraceText): BracePosition | null {
+    let depth = 0;
+    for (let line = open.line; line < classifications.length; line++) {
+        const code = classifications[line][text];
+        const scan = scanBraces(code, line === open.line ? open.column : 0, code.length, depth);
+        if (scan.closedAt !== -1) {
+            // A `}` that is itself comment text closes nothing. The text of the
+            // line lacks a comment written on it, but not an indented comment
+            // opened above it.
+            return classifications[line].kind === "code" ? { line, column: scan.closedAt } : null;
+        }
+        depth = scan.depth;
+    }
+    return null;
+}
+
+/** A braced `using` clause that ends on a later line than it starts. */
+interface BracedUsingSpan {
+    /**
+     * More than one where the file does not compile: a clause takes a single
+     * path, and a buffer being edited need not compile yet.
+     */
+    paths: string[];
+    /** The line of the closing brace. */
+    endLine: number;
+    /** Undefined where the masked lines cannot corroborate them; see ScannedImport.spanColumns. */
+    columns: SpanColumns | undefined;
+}
+
 /**
  * The lines a braced `using` opened on `opener` occupies, with every path
  * written between its braces, or null where the line opens no such span.
@@ -420,10 +497,6 @@ export function indentedBodyLine(classifications: LineClassification[], opener: 
  * Null for the single-line form, whose whole span is the opener - the statement
  * patterns already read it, and offering it here would have a caller count it
  * twice - and null for an unclosed `{`, which no file that compiles writes.
- *
- * @returns the closing brace's line, with the paths the braces hold. More than
- *   one path where the file does not compile: a `using` clause takes a single
- *   path, and a buffer being edited need not compile yet.
  */
 // What may precede a braced clause's `{` or end a line whose brace sits below:
 // a statement-head `using`, alone on the line or after a `;`. One rule, tested
@@ -431,83 +504,21 @@ export function indentedBodyLine(classifications: LineClassification[], opener: 
 // other, so the two spellings cannot drift apart.
 const USING_CLAUSE_HEAD = /(?:^|;)\s*using\s*$/;
 
-function bracedUsingSpan(classifications: LineClassification[], opener: number): { paths: string[]; endLine: number } | null {
+function bracedUsingSpan(classifications: LineClassification[], opener: number): BracedUsingSpan | null {
+    // Neither spelling need head the line: `;` separates statements exactly as
+    // a newline does, so what must end in `using` is the code before the brace,
+    // not the line.
     const openerCode = classifications[opener].codeOutsideLiterals;
-
-    // The `{` of the clause the line leaves open at its end: the last brace
-    // that took the depth up from the line's own base level without coming
-    // back. Depth is clamped at zero on the way there, because a `}` closing a
-    // construct opened on an earlier line pairs upward, never with a `{`
-    // written after it - `}; using {` opens a clause exactly as a fresh line
-    // would.
-    let lineDepth = 0;
-    let openAt = -1;
-    for (let pos = 0; pos < openerCode.length; pos++) {
-        const character = openerCode[pos];
-        if (character === "{") {
-            if (lineDepth === 0) {
-                openAt = pos;
-            }
-            lineDepth += 1;
-        } else if (character === "}") {
-            lineDepth = Math.max(0, lineDepth - 1);
-        }
-    }
-
-    // Where the braces begin. On the opener's own line for a clause whose `{`
-    // the line leaves open, and on the first line of code below it for a
-    // `using` the line ends on - a line break before the `{` is whitespace to
-    // the parser, so both spell the same clause. Neither spelling need head
-    // the line: `;` separates statements exactly as a newline does, so what
-    // must end in `using` is the code before the brace, not the line.
-    let braceLine: number;
-    let braceCol: number;
-    if (lineDepth > 0) {
-        if (!USING_CLAUSE_HEAD.test(openerCode.slice(0, openAt))) {
-            return null;
-        }
-        braceLine = opener;
-        braceCol = openAt;
-    } else if (USING_CLAUSE_HEAD.test(openerCode)) {
-        const below = firstCodeLineBelow(classifications, opener);
-        if (below === -1 || !classifications[below].codeOutsideLiterals.trim().startsWith("{")) {
-            return null;
-        }
-        braceLine = below;
-        braceCol = classifications[below].codeOutsideLiterals.indexOf("{");
-    } else {
+    const open = braceLeftOpen(classifications, opener, "codeOutsideLiterals");
+    if (!open || !USING_CLAUSE_HEAD.test(open.line === opener ? openerCode.slice(0, open.column) : openerCode)) {
         return null;
     }
-
-    // The `}` that returns the depth to where the clause opened, with the
-    // column it sits at, so the content is cut at that brace rather than at the
-    // last one on its line.
-    //
-    // Counted by scanBraces, the one brace primitive. The walk above is not a
-    // second opinion about this question: it decides where the clause opens,
-    // clamping at zero because a closing brace pairs upward; from the `{` it
-    // named, pairing is scanBraces's alone.
-    let depth = 0;
-    let endLine = -1;
-    let closeAt = -1;
-    for (let line = braceLine; line < classifications.length && endLine === -1; line++) {
-        const code = classifications[line].codeOutsideLiterals;
-        const scan = scanBraces(code, line === braceLine ? braceCol : 0, code.length, depth);
-        if (scan.closedAt !== -1) {
-            endLine = line;
-            closeAt = scan.closedAt;
-        }
-        depth = scan.depth;
-    }
-
-    // A `}` that is itself comment text closes nothing, so there is no clause
-    // here rather than a clause whose last line is trivia. The masking these
-    // lines carry removes a comment written on the line; it knows nothing of an
-    // indented comment opened above it, which is what can leave the whole
-    // closing line inert while still spelling a brace.
-    if (endLine === -1 || classifications[endLine].kind !== "code") {
+    const close = closingBrace(classifications, open, "codeOutsideLiterals");
+    if (!close) {
         return null;
     }
+    const { line: braceLine, column: braceCol } = open;
+    const { line: endLine, column: closeAt } = close;
 
     const braceCode = classifications[braceLine].codeOutsideLiterals;
     const between: string[] = [];
@@ -544,7 +555,22 @@ function bracedUsingSpan(classifications: LineClassification[], opener: number):
         }
     }
 
-    return { paths, endLine };
+    return { paths, endLine, columns: bracedSpanColumns(classifications, opener, endLine) };
+}
+
+/**
+ * The raw columns of the braced clause that starts on `opener` and ends on
+ * `endLine`, or undefined where `masked` reads another clause there.
+ */
+function bracedSpanColumns(classifications: LineClassification[], opener: number, endLine: number): SpanColumns | undefined {
+    const open = braceLeftOpen(classifications, opener, "masked");
+    const close = open && closingBrace(classifications, open, "masked");
+    if (!open || close?.line !== endLine) {
+        return undefined;
+    }
+    const { masked } = classifications[opener];
+    const start = (open.line === opener ? masked.slice(0, open.column) : masked).search(/\busing\s*$/);
+    return start === -1 ? undefined : { start, end: close.column + 1 };
 }
 
 /**
@@ -761,7 +787,7 @@ export function scanModuleImports(lines: string[]): ScannedImport[] {
     // lines no rebuild from one path reproduces - the braces may sit around a
     // comment or a blank line the author wrote, and collapsing the span onto a
     // single line is a rewrite nothing asked for.
-    const pushBracedSpan = (opener: number, braced: { paths: string[]; endLine: number }): void => {
+    const pushBracedSpan = (opener: number, braced: BracedUsingSpan): void => {
         for (const bracedPath of braced.paths) {
             imports.push({
                 path: bracedPath,
@@ -773,6 +799,7 @@ export function scanModuleImports(lines: string[]): ScannedImport[] {
                 // and the path sits on a line inside the braces rather than
                 // after the statement.
                 trailingComment: ImportFormatter.extractTrailingComment(lines[opener].trim()),
+                spanColumns: braced.columns,
             });
         }
     };

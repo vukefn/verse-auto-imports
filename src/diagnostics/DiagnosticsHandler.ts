@@ -1,8 +1,8 @@
 import * as vscode from "vscode";
 import * as path from "path";
 import { logger, settingsFor } from "../utils";
-import { DiagnosticPosition, ImportSuggestion } from "../types";
-import { EditFailure, editFailureReason, ImportHandler } from "../imports";
+import { DiagnosticPosition, ImportSuggestion, ModuleImport } from "../types";
+import { EditFailure, editFailureReason, ImportHandler, readUnchanged, SymbolLookup } from "../imports";
 
 /** A number of imports in words, as the import messages show it. */
 export function importCount(count: number): string {
@@ -11,10 +11,10 @@ export function importCount(count: number): string {
 
 /** What one import pass did to a document. */
 export interface ImportPassResult {
-    /** How many imports the pass tried to add. */
-    requested: number;
-    /** How many of them the document gained, or why the edit failed. */
-    written: number | EditFailure;
+    /** How many imports the document gained. */
+    written: number;
+    /** The imports that the document did not get because an edit failed. */
+    failed?: { count: number; reason: EditFailure };
     /** Whether a diagnostic had several options that only the user can pick from. */
     needsChoice: boolean;
 }
@@ -33,6 +33,8 @@ export class DiagnosticsHandler {
     private importHandler: ImportHandler;
     /** The passes in progress, by document. */
     private runningPasses: Map<string, Promise<ImportPassResult>> = new Map();
+    /** The documents whose diagnostics changed while their pass was running. */
+    private changedDuringPass = new Set<string>();
     private pendingTimers: Map<string, NodeJS.Timeout> = new Map();
     private delayMs: number = 1000;
     private disposed = false;
@@ -159,8 +161,9 @@ export class DiagnosticsHandler {
 
     /**
      * Arms the debounce timer for a document, cancelling the one it already
-     * has, and does nothing while that document is already being processed. The
-     * import happens when the timer expires, long after this returns.
+     * has. While that document is already being processed, the timer waits for
+     * the end of the pass. The import happens when the timer expires, long
+     * after this returns.
      */
     async handle(document: vscode.TextDocument) {
         // The diagnostics listener awaits openTextDocument before calling in,
@@ -188,7 +191,8 @@ export class DiagnosticsHandler {
         }
 
         if (this.runningPasses.has(documentKey)) {
-            logger.debug("DiagnosticsHandler", `Already processing ${displayName}, skipping new timer`);
+            logger.debug("DiagnosticsHandler", `Already processing ${displayName}, the timer starts after the pass`);
+            this.changedDuringPass.add(documentKey);
             return;
         }
 
@@ -196,15 +200,21 @@ export class DiagnosticsHandler {
 
         const timer = setTimeout(async () => {
             this.pendingTimers.delete(documentKey);
+            // importNow can start its pass while this timer is armed.
+            if (this.runningPasses.has(documentKey)) {
+                this.changedDuringPass.add(documentKey);
+                return;
+            }
             try {
-                // Read when the timer fires, so that a toggle or a snooze that
-                // came after the diagnostic still applies.
-                const autoImportEnabled = settingsFor(document.uri).get<boolean>("general.autoImport", true) && !this.isAutoImportSuppressed(document.uri);
-                const { requested, written, needsChoice } = await this.runPass(document, autoImportEnabled);
+                const { written, failed, needsChoice } = await this.runPass(
+                    document,
+                    () => settingsFor(document.uri).get<boolean>("general.autoImport", true) && !this.isAutoImportSuppressed(document.uri),
+                );
 
-                if (typeof written !== "number") {
-                    vscode.window.showWarningMessage(`Could not add ${importCount(requested)} to ${displayName}. ${editFailureReason(written)}`);
-                } else if (written > 0) {
+                if (failed) {
+                    vscode.window.showWarningMessage(`Could not add ${importCount(failed.count)} to ${displayName}. ${editFailureReason(failed.reason)}`);
+                }
+                if (written > 0) {
                     vscode.window.setStatusBarMessage(`Added ${importCount(written)} to ${displayName}`, 3000);
                 }
 
@@ -213,6 +223,7 @@ export class DiagnosticsHandler {
                 }
             } catch (error) {
                 logger.error("DiagnosticsHandler", "Error processing diagnostics", error);
+                vscode.window.showErrorMessage(`Failed to add imports to ${displayName}: ${error instanceof Error ? error.message : String(error)}`);
             }
         }, this.delayMs);
 
@@ -235,27 +246,29 @@ export class DiagnosticsHandler {
             await this.runningPasses.get(documentKey)?.catch(() => undefined);
         }
 
-        return this.runPass(document, true);
+        return this.runPass(document, () => true);
     }
 
-    private async runPass(document: vscode.TextDocument, mayImport: boolean): Promise<ImportPassResult> {
+    private async runPass(document: vscode.TextDocument, isImportAllowed: () => boolean): Promise<ImportPassResult> {
         const documentKey = document.uri.toString();
-        const pass = this.importFromDiagnostics(document, mayImport).finally(() => {
+        const pass = this.importFromDiagnostics(document, isImportAllowed).finally(() => {
             this.runningPasses.delete(documentKey);
             logger.trace("DiagnosticsHandler", `Finished processing ${path.basename(document.uri.fsPath)}`);
+            if (this.changedDuringPass.delete(documentKey)) {
+                void this.handle(document);
+            }
         });
         this.runningPasses.set(documentKey, pass);
         return pass;
     }
 
     /**
-     * @param mayImport when false, nothing is written and the result says only
-     *   whether the user has options to pick from.
+     * @param isImportAllowed when it answers false, nothing is written and the
+     *   result says only whether the user has options to pick from. Asked after
+     *   the lookups, so that a toggle or a snooze during them still applies.
      */
-    private async importFromDiagnostics(document: vscode.TextDocument, mayImport: boolean): Promise<ImportPassResult> {
+    private async importFromDiagnostics(document: vscode.TextDocument, isImportAllowed: () => boolean): Promise<ImportPassResult> {
         const displayName = path.basename(document.uri.fsPath);
-        const currentDiagnostics = vscode.languages.getDiagnostics(document.uri);
-
         logger.debug("DiagnosticsHandler", `Processing diagnostics for ${displayName}`);
 
         const multiOptionStrategy = settingsFor(document.uri).get<string>("behavior.multiOptionStrategy", "quickfix");
@@ -273,24 +286,23 @@ export class DiagnosticsHandler {
         // asked for it, which is the reading this signal exists to
         // correct.
         const diagnosticPositionsByStatement = new Map<string, DiagnosticPosition[]>();
-        const recordSuggestion = (statement: string, diagnostic: vscode.Diagnostic): void => {
+        const moduleImports = new Map<string, ModuleImport>();
+        const recordSuggestion = ({ importStatement: statement, moduleChain }: ImportSuggestion, diagnostic: vscode.Diagnostic): void => {
+            if (moduleChain) {
+                moduleImports.set(`${moduleChain.join(".")} ${statement}`, { importStatement: statement, moduleChain });
+                return;
+            }
             autoImportSuggestions.add(statement);
             const start = { line: diagnostic.range.start.line, character: diagnostic.range.start.character };
             diagnosticPositionsByStatement.set(statement, [...(diagnosticPositionsByStatement.get(statement) ?? []), start]);
         };
         let hasMultiOptionSuggestions = false;
+        let hasSeveralOwners = false;
 
-        for (const diagnostic of currentDiagnostics) {
-            // Caught here so that one diagnostic that fails does not
-            // cost the file the imports of the others.
-            let suggestions: ImportSuggestion[];
-            try {
-                suggestions = await this.importHandler.extractImportSuggestions(diagnostic.message, document.uri);
-            } catch (error) {
-                logger.error("DiagnosticsHandler", `Error extracting imports from diagnostic: ${diagnostic.message}`, error);
-                continue;
-            }
+        const suggestionsByDiagnostic = await readUnchanged(document, () => this.suggestionsByDiagnostic(document));
+        const mayImport = isImportAllowed();
 
+        for (const [diagnostic, suggestions] of suggestionsByDiagnostic) {
             if (suggestions.length === 0) {
                 continue;
             }
@@ -300,22 +312,25 @@ export class DiagnosticsHandler {
                 hasMultiOptionSuggestions = true;
                 logger.debug("DiagnosticsHandler", `Multi-option diagnostic found with ${suggestions.length} suggestions - will use quick fixes`);
 
-                if (multiOptionStrategy.startsWith("auto_")) {
+                if (suggestions.some(({ isOneOfSeveralOwners }) => isOneOfSeveralOwners)) {
+                    hasSeveralOwners = true;
+                } else if (multiOptionStrategy.startsWith("auto_")) {
                     const selectedSuggestion = this.selectBestSuggestion(suggestions, multiOptionStrategy);
                     if (selectedSuggestion && mayImport) {
-                        recordSuggestion(selectedSuggestion.importStatement, diagnostic);
+                        recordSuggestion(selectedSuggestion, diagnostic);
                         logger.debug("DiagnosticsHandler", `Auto-selected: ${selectedSuggestion.importStatement}`);
                     }
                 }
-                // Under the quickfix strategy nothing is imported here:
-                // ImportCodeActionProvider offers the options instead.
+                // Under the quickfix strategy, and for a name of several owners,
+                // nothing is imported here: ImportCodeActionProvider offers the
+                // options instead.
                 continue;
             }
 
             const suggestion = configured ?? suggestions[0];
             if (mayImport && suggestion.confidence === "high") {
                 logger.debug("DiagnosticsHandler", `Adding high-confidence import: ${suggestion.importStatement}`);
-                recordSuggestion(suggestion.importStatement, diagnostic);
+                recordSuggestion(suggestion, diagnostic);
             } else {
                 logger.debug("DiagnosticsHandler", `Low confidence or auto-import disabled - will use quick fix for: ${suggestion.importStatement}`);
             }
@@ -327,13 +342,13 @@ export class DiagnosticsHandler {
         // edit is the point that has to re-check.
         if (this.disposed) {
             logger.debug("DiagnosticsHandler", `Discarding diagnostics for ${displayName}: handler disposed`);
-            return { requested: 0, written: 0, needsChoice: false };
+            return { written: 0, needsChoice: false };
         }
 
-        const needsChoice = hasMultiOptionSuggestions && multiOptionStrategy === "quickfix";
-        const requested = autoImportSuggestions.size;
+        const needsChoice = multiOptionStrategy !== "disabled" && (hasSeveralOwners || (hasMultiOptionSuggestions && multiOptionStrategy === "quickfix"));
+        const requested = autoImportSuggestions.size + moduleImports.size;
         if (requested === 0) {
-            return { requested, written: 0, needsChoice };
+            return { written: 0, needsChoice };
         }
 
         logger.info("DiagnosticsHandler", `Auto-importing ${requested} statements`);
@@ -341,11 +356,41 @@ export class DiagnosticsHandler {
             logger.debug("DiagnosticsHandler", `Will auto-import: ${imp}`);
         });
 
-        const written = await this.importHandler.addImportsToDocument(document, Array.from(autoImportSuggestions), diagnosticPositionsByStatement);
-        if (typeof written !== "number") {
-            logger.warn("DiagnosticsHandler", `Failed to auto-import ${requested} statements to ${displayName}: ${written}`);
+        const result: ImportPassResult = { written: 0, needsChoice };
+        const record = (outcome: number | EditFailure, count: number): void => {
+            if (typeof outcome === "number") {
+                result.written += outcome;
+                return;
+            }
+            logger.warn("DiagnosticsHandler", `Failed to auto-import ${count} statements to ${displayName}: ${outcome}`);
+            result.failed = { count: (result.failed?.count ?? 0) + count, reason: result.failed?.reason ?? outcome };
+        };
+        if (autoImportSuggestions.size > 0) {
+            record(await this.importHandler.addImportsToDocument(document, Array.from(autoImportSuggestions), diagnosticPositionsByStatement), autoImportSuggestions.size);
         }
-        return { requested, written, needsChoice };
+        for (const moduleImport of moduleImports.values()) {
+            record(await this.importHandler.addImportToModule(document, moduleImport), 1);
+        }
+        return result;
+    }
+
+    /** The current diagnostics of a document, each with the imports it suggests. */
+    private suggestionsByDiagnostic(document: vscode.TextDocument): Promise<[vscode.Diagnostic, ImportSuggestion[]][]> {
+        const symbols = new SymbolLookup();
+        // All at once, so that the time limit of a lookup counts one time for
+        // the pass and not one time for each diagnostic.
+        return Promise.all(
+            vscode.languages.getDiagnostics(document.uri).map(async (diagnostic): Promise<[vscode.Diagnostic, ImportSuggestion[]]> => {
+                // Caught here so that one diagnostic that fails does not
+                // cost the file the imports of the others.
+                try {
+                    return [diagnostic, await this.importHandler.extractImportSuggestions(diagnostic.message, document, symbols)];
+                } catch (error) {
+                    logger.error("DiagnosticsHandler", `Error extracting imports from diagnostic: ${diagnostic.message}`, error);
+                    return [diagnostic, []];
+                }
+            }),
+        );
     }
 
     /**

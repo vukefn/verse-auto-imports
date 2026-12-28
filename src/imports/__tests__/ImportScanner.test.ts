@@ -329,7 +329,7 @@ describe("scanModuleImports", () => {
     // the file was already making.
     it("consumes a braced import whose brace closes on a later line, pinned", () => {
         expect(scanModuleImports(["using{", "    /Verse.org/Simulation", "}", "code()"])).toEqual([
-            { path: "/Verse.org/Simulation", startLine: 0, endLine: 2, anchorsCommentBelow: false, rebuildLosesText: true, trailingComment: "" },
+            { path: "/Verse.org/Simulation", startLine: 0, endLine: 2, anchorsCommentBelow: false, rebuildLosesText: true, trailingComment: "", spanColumns: { start: 0, end: 1 } },
         ]);
     });
 
@@ -337,19 +337,19 @@ describe("scanModuleImports", () => {
     // same clause written another way and has to be read as one.
     it("consumes a braced import whose brace opens on the line below the using", () => {
         expect(scanModuleImports(["using", "{", "    /Verse.org/Simulation", "}", "code()"])).toEqual([
-            { path: "/Verse.org/Simulation", startLine: 0, endLine: 3, anchorsCommentBelow: false, rebuildLosesText: true, trailingComment: "" },
+            { path: "/Verse.org/Simulation", startLine: 0, endLine: 3, anchorsCommentBelow: false, rebuildLosesText: true, trailingComment: "", spanColumns: { start: 0, end: 1 } },
         ]);
     });
 
     it("consumes a braced import holding its path on the opening line and closing below", () => {
         expect(scanModuleImports(["using { /Verse.org/Simulation", "}", "code()"])).toEqual([
-            { path: "/Verse.org/Simulation", startLine: 0, endLine: 1, anchorsCommentBelow: false, rebuildLosesText: true, trailingComment: "" },
+            { path: "/Verse.org/Simulation", startLine: 0, endLine: 1, anchorsCommentBelow: false, rebuildLosesText: true, trailingComment: "", spanColumns: { start: 0, end: 1 } },
         ]);
     });
 
     it("reads a bare folder-module path out of a multi-line braced span", () => {
         expect(scanModuleImports(["using{", "    Features", "}", "code()"])).toEqual([
-            { path: "Features", startLine: 0, endLine: 2, anchorsCommentBelow: false, rebuildLosesText: true, trailingComment: "" },
+            { path: "Features", startLine: 0, endLine: 2, anchorsCommentBelow: false, rebuildLosesText: true, trailingComment: "", spanColumns: { start: 0, end: 1 } },
         ]);
     });
 
@@ -358,7 +358,7 @@ describe("scanModuleImports", () => {
     // comment ends the clause or hides the path under it.
     it("reads the path of a braced span written around a blank line and a comment", () => {
         expect(scanModuleImports(["using{", "", "    # the path below", "    Economy.Shop", "}", "code()"])).toEqual([
-            { path: "Economy.Shop", startLine: 0, endLine: 4, anchorsCommentBelow: false, rebuildLosesText: true, trailingComment: "" },
+            { path: "Economy.Shop", startLine: 0, endLine: 4, anchorsCommentBelow: false, rebuildLosesText: true, trailingComment: "", spanColumns: { start: 0, end: 1 } },
         ]);
     });
 
@@ -375,8 +375,8 @@ describe("scanModuleImports", () => {
     // reason every pinned entry is: neither may be written a second time.
     it("records every path of a braced span that writes more than one", () => {
         expect(scanModuleImports(["using{", "    /A", "    /B", "}", "code()"])).toEqual([
-            { path: "/A", startLine: 0, endLine: 3, anchorsCommentBelow: false, rebuildLosesText: true, trailingComment: "" },
-            { path: "/B", startLine: 0, endLine: 3, anchorsCommentBelow: false, rebuildLosesText: true, trailingComment: "" },
+            { path: "/A", startLine: 0, endLine: 3, anchorsCommentBelow: false, rebuildLosesText: true, trailingComment: "", spanColumns: { start: 0, end: 1 } },
+            { path: "/B", startLine: 0, endLine: 3, anchorsCommentBelow: false, rebuildLosesText: true, trailingComment: "", spanColumns: { start: 0, end: 1 } },
         ]);
     });
 
@@ -386,7 +386,7 @@ describe("scanModuleImports", () => {
     // uncounted path, one line further down.
     it("records an import written after the closing brace of a braced span", () => {
         expect(scanModuleImports(["using{", "    /A", "}; using { /B }", "code()"])).toEqual([
-            { path: "/A", startLine: 0, endLine: 2, anchorsCommentBelow: false, rebuildLosesText: true, trailingComment: "" },
+            { path: "/A", startLine: 0, endLine: 2, anchorsCommentBelow: false, rebuildLosesText: true, trailingComment: "", spanColumns: { start: 0, end: 1 } },
             { path: "/B", startLine: 2, endLine: 2, anchorsCommentBelow: false, rebuildLosesText: true, trailingComment: "", columns: { start: 3, end: 15 } },
         ]);
     });
@@ -397,7 +397,7 @@ describe("scanModuleImports", () => {
     // for it wrote a second copy above lines already making the import.
     it("records the span of a braced clause opened after a definition, pinned", () => {
         expect(scanModuleImports(["X := 1; using {", "    Economy.Shop", "}", "code()"])).toEqual([
-            { path: "Economy.Shop", startLine: 0, endLine: 2, anchorsCommentBelow: false, rebuildLosesText: true, trailingComment: "" },
+            { path: "Economy.Shop", startLine: 0, endLine: 2, anchorsCommentBelow: false, rebuildLosesText: true, trailingComment: "", spanColumns: { start: 8, end: 1 } },
         ]);
     });
 
@@ -408,7 +408,7 @@ describe("scanModuleImports", () => {
     it("records a complete using and the braced clause it leaves open, both pinned", () => {
         expect(scanModuleImports(["using { /A }; using {", "    /B", "}", "code()"])).toEqual([
             { path: "/A", startLine: 0, endLine: 0, anchorsCommentBelow: false, rebuildLosesText: true, trailingComment: "", columns: { start: 0, end: 12 } },
-            { path: "/B", startLine: 0, endLine: 2, anchorsCommentBelow: false, rebuildLosesText: true, trailingComment: "" },
+            { path: "/B", startLine: 0, endLine: 2, anchorsCommentBelow: false, rebuildLosesText: true, trailingComment: "", spanColumns: { start: 14, end: 1 } },
         ]);
     });
 
@@ -416,14 +416,14 @@ describe("scanModuleImports", () => {
     // the `{` is whitespace to the parser, so both spell one clause.
     it("records a braced clause whose bare using ends a definition-headed line", () => {
         expect(scanModuleImports(["X := 1; using", "{", "    /A", "}", "code()"])).toEqual([
-            { path: "/A", startLine: 0, endLine: 3, anchorsCommentBelow: false, rebuildLosesText: true, trailingComment: "" },
+            { path: "/A", startLine: 0, endLine: 3, anchorsCommentBelow: false, rebuildLosesText: true, trailingComment: "", spanColumns: { start: 8, end: 1 } },
         ]);
     });
 
     it("records a braced clause whose bare using ends a complete-using line", () => {
         expect(scanModuleImports(["using { /A }; using", "{", "    /B", "}", "code()"])).toEqual([
             { path: "/A", startLine: 0, endLine: 0, anchorsCommentBelow: false, rebuildLosesText: true, trailingComment: "", columns: { start: 0, end: 12 } },
-            { path: "/B", startLine: 0, endLine: 3, anchorsCommentBelow: false, rebuildLosesText: true, trailingComment: "" },
+            { path: "/B", startLine: 0, endLine: 3, anchorsCommentBelow: false, rebuildLosesText: true, trailingComment: "", spanColumns: { start: 14, end: 1 } },
         ]);
     });
 
@@ -431,7 +431,7 @@ describe("scanModuleImports", () => {
     // pairs upward, and the clause opened after it is a file-level import.
     it("records a braced clause opened on the line closing a class body", () => {
         expect(scanModuleImports(["Foo := class {", "    X := 1", "}; using {", "    /A", "}", "code()"])).toEqual([
-            { path: "/A", startLine: 2, endLine: 4, anchorsCommentBelow: false, rebuildLosesText: true, trailingComment: "" },
+            { path: "/A", startLine: 2, endLine: 4, anchorsCommentBelow: false, rebuildLosesText: true, trailingComment: "", spanColumns: { start: 3, end: 1 } },
         ]);
     });
 
@@ -439,9 +439,31 @@ describe("scanModuleImports", () => {
     // opened above pairs upward, never with a `{` written after it.
     it("records a braced clause opened on the closing line of another", () => {
         expect(scanModuleImports(["using{", "    /A", "}; using {", "    /B", "}", "code()"])).toEqual([
-            { path: "/A", startLine: 0, endLine: 2, anchorsCommentBelow: false, rebuildLosesText: true, trailingComment: "" },
-            { path: "/B", startLine: 2, endLine: 4, anchorsCommentBelow: false, rebuildLosesText: true, trailingComment: "" },
+            { path: "/A", startLine: 0, endLine: 2, anchorsCommentBelow: false, rebuildLosesText: true, trailingComment: "", spanColumns: { start: 0, end: 1 } },
+            { path: "/B", startLine: 2, endLine: 4, anchorsCommentBelow: false, rebuildLosesText: true, trailingComment: "", spanColumns: { start: 3, end: 1 } },
         ]);
+    });
+
+    // The columns are raw, so a comment before either brace counts, and a brace
+    // written in one does not.
+    it("measures a braced clause past the comments on its lines (#558)", () => {
+        const [clause] = scanModuleImports(["X := 1 <# { #>; using <# why #> {", "    Economy.Shop", "<# } #>}; Y := 2"]);
+        expect(clause.spanColumns).toEqual({ start: 16, end: 8 });
+    });
+
+    // An interpolated string leaves one brace in the code text and none in the
+    // masked text.
+    it.each([
+        { lines: ["using {", "    Economy.Shop", '}; Msg:string = "Score: {Count}"'], columns: { start: 0, end: 1 } },
+        { lines: ['Msg:string = "Score: {Count}"; using {', "    Economy.Shop", "}"], columns: { start: 31, end: 1 } },
+    ])("measures a braced clause beside an interpolated string (#558): $lines", ({ lines, columns }) => {
+        expect(scanModuleImports(lines)[0].spanColumns).toEqual(columns);
+    });
+
+    it("leaves a braced clause unmeasured when a comment splits its keyword (#558)", () => {
+        const [clause] = scanModuleImports(["us<# #>ing {", "    Economy.Shop", "}; Y := 2"]);
+        expect(clause).toMatchObject({ path: "Economy.Shop", endLine: 2 });
+        expect(clause.spanColumns).toBeUndefined();
     });
 
     // An unclosed brace that is not a `using` clause opens a body, not an

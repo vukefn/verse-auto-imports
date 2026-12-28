@@ -1,12 +1,15 @@
 import * as vscode from "vscode";
 import { logger, settingsFor } from "../utils";
-import { DiagnosticPosition, DiagnosticPositionsByPath, DiagnosticPositionsByStatement, QualifiedNameReplacement } from "../types";
+import { DiagnosticPosition, DiagnosticPositionsByPath, DiagnosticPositionsByStatement, ModuleImport, QualifiedNameReplacement } from "../types";
 import { EditFailure, EditOutcome } from "./EditOutcome";
 import { ImportFormatter } from "./ImportFormatter";
 import { verifyOrganizedRewrite } from "./ImportRewriteGuard";
+import { findModuleBody } from "./moduleBody";
 import {
     allUsingPaths,
+    braceLeftOpen,
     classifyLines,
+    closingBrace,
     indentedBodyLine,
     indentedPairPathLine,
     LINE_SPLIT,
@@ -274,13 +277,14 @@ function attachedCommentStart(importStartLine: number, classifications: LineClas
 
 /**
  * The last line an import owns: its own statement, the body of any comment it
- * opens, the path line of an indented `using:` pair, and the lines indented
- * under a block opener on its line. A new import written at column 0 inside
- * that span would land in a comment or cut a body off from its opener.
+ * opens, the path line of an indented `using:` pair, and the body of a
+ * definition on its line, indented or in braces. A new import written at
+ * column 0 inside that span would land in a comment or cut a body off from its
+ * opener.
  *
  * The rules alternate because each can extend a span that another then extends
- * again. The pair rule goes first: only the opener line carries the `using:`,
- * so a comment hop taken before it would step past the opener.
+ * again. The pair and brace rules go first: only the opener line carries the
+ * `using:` or the `{`, so another rule taken before them would step past it.
  */
 function importSpanEnd(imp: ScannedImport, classifications: LineClassification[]): number {
     let end = imp.endLine;
@@ -288,6 +292,12 @@ function importSpanEnd(imp: ScannedImport, classifications: LineClassification[]
         const pathLine = indentedPairPathLine(classifications, end);
         if (pathLine > end) {
             end = pathLine;
+            continue;
+        }
+        const open = braceLeftOpen(classifications, end, "masked");
+        const close = open && closingBrace(classifications, open, "masked");
+        if (close) {
+            end = close.line;
             continue;
         }
         if (end + 1 < classifications.length && classifications[end + 1].continuesCommentAbove) {
@@ -686,6 +696,36 @@ export class ImportDocumentEditor {
      */
     async addImportsToDocument(document: vscode.TextDocument, importStatements: string[], diagnosticPositionsByStatement?: DiagnosticPositionsByStatement): Promise<number | EditFailure> {
         return this.serialize(document, () => this.applyImports(document, importStatements, diagnosticPositionsByStatement));
+    }
+
+    /**
+     * Writes an import as the first line of a module's body.
+     *
+     * @returns 1, 0 when the body already has it, or "rejected", also when the
+     *   document no longer has a body for it, see findModuleBody.
+     */
+    async addImportToModule(document: vscode.TextDocument, { importStatement, moduleChain }: ModuleImport): Promise<number | EditFailure> {
+        return this.serialize(document, async () => {
+            const text = document.getText();
+            const body = findModuleBody(text, moduleChain);
+            if (!body) {
+                logger.warn("ImportDocumentEditor", `No place for an import in module ${moduleChain.join(".")}`);
+                return "rejected";
+            }
+            const path = this.formatter.extractPathFromImport(importStatement);
+            if (path && body.importedPaths.has(path)) {
+                return 0;
+            }
+
+            const edit = new vscode.WorkspaceEdit();
+            edit.insert(document.uri, new vscode.Position(body.firstLine, 0), body.indent + importStatement + resolveEol(document, text));
+            const isApplied = await this.applyEdit(edit, {
+                applied: `Added an import to module ${moduleChain.join(".")}`,
+                failed: "Failed to add an import to a module",
+                errored: "Error adding an import to a module",
+            });
+            return isApplied ? 1 : "rejected";
+        });
     }
 
     /** addImportsToDocument, without the wait for the writes ahead of it. */

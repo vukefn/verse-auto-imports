@@ -1,9 +1,20 @@
 import * as vscode from "vscode";
-import { DiagnosticPosition, DiagnosticPositionsByPath, DiagnosticPositionsByStatement, ImportSuggestion, MissingImports, QualifiedNameReplacement, QualifiedNameSuggestion } from "../types";
+import {
+    DiagnosticPosition,
+    DiagnosticPositionsByPath,
+    DiagnosticPositionsByStatement,
+    ImportSuggestion,
+    MissingImports,
+    ModuleImport,
+    QualifiedNameReplacement,
+    QualifiedNameSuggestion,
+} from "../types";
 import { EditFailure, EditOutcome } from "./EditOutcome";
 import { ImportFormatter } from "./ImportFormatter";
 import { ImportSuggestionExtractor } from "./ImportSuggestionExtractor";
 import { ImportDocumentEditor } from "./ImportDocumentEditor";
+import { MessageDocument } from "./ModuleOwnerResolver";
+import { SymbolLookup } from "./SymbolLookup";
 
 /**
  * The way in to import handling: suggestion extraction, document editing and
@@ -24,12 +35,13 @@ export class ImportHandler {
     }
 
     /**
-     * @param resource The document the message was reported on. Pass it
-     *   wherever one exists: the suggestion carries a formatted statement, and
-     *   the syntax it is formatted in is resource-scoped.
+     * @param document The document the message was reported on. Pass it
+     *   wherever one exists: the suggestion carries a formatted statement, whose
+     *   path depends on the document and whose syntax is resource-scoped.
+     * @param symbols Pass one instance for all the messages of a pass.
      */
-    async extractImportSuggestions(errorMessage: string, resource?: vscode.Uri): Promise<ImportSuggestion[]> {
-        return this.suggestionExtractor.extractImportSuggestions(errorMessage, resource);
+    async extractImportSuggestions(errorMessage: string, document?: MessageDocument, symbols?: SymbolLookup): Promise<ImportSuggestion[]> {
+        return this.suggestionExtractor.extractImportSuggestions(errorMessage, document, symbols);
     }
 
     /** @param resource The document the message was reported on. */
@@ -40,6 +52,15 @@ export class ImportHandler {
     /** @returns The number of imports written, 0 when none was missing, or why the document was left unchanged. */
     async addImportsToDocument(document: vscode.TextDocument, importStatements: string[], diagnosticPositionsByStatement?: DiagnosticPositionsByStatement): Promise<number | EditFailure> {
         return this.documentEditor.addImportsToDocument(document, importStatements, diagnosticPositionsByStatement);
+    }
+
+    /**
+     * Writes an import into the body of a module of the file.
+     *
+     * @returns 1, 0 when the body already has it, or why the document was left unchanged.
+     */
+    async addImportToModule(document: vscode.TextDocument, moduleImport: ModuleImport): Promise<number | EditFailure> {
+        return this.documentEditor.addImportToModule(document, moduleImport);
     }
 
     /**
@@ -78,8 +99,8 @@ export class ImportHandler {
         return this.documentEditor.replaceWithQualifiedName(document, replacement);
     }
 
-    extractImportsFromDiagnostics(diagnostics: vscode.Diagnostic[]): MissingImports {
-        return this.suggestionExtractor.extractImportsFromDiagnostics(diagnostics);
+    async extractImportsFromDiagnostics(diagnostics: readonly vscode.Diagnostic[], document?: MessageDocument): Promise<MissingImports> {
+        return this.suggestionExtractor.extractImportsFromDiagnostics(diagnostics, document);
     }
 
     /**

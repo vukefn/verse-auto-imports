@@ -1,17 +1,24 @@
+import { AsyncLocalStorage } from "async_hooks";
 import * as path from "path";
 import * as vscode from "vscode";
 import { CommandsDependencies, CommandsHandler } from "../commands/CommandsHandler";
 import { DiagnosticsHandler } from "../diagnostics/DiagnosticsHandler";
 import { ImportCodeActionProvider, ImportHandler } from "../imports";
 import { QualifiedNameReplacement } from "../types";
-import { CompileError } from "./verseCompiler";
+import { CompileResult } from "./verseCompiler";
 
-/** Runs one of the extension's edits on a file, given the compiler's errors in it, and returns the new text. */
-export type ExtensionEdit = (text: string, errors: readonly CompileError[]) => Promise<string>;
+/** The project around an edited file. Paths are relative to its `Content` folder. */
+export interface EditedProject extends CompileResult {
+    editedFile: string;
+    files: readonly string[];
+}
+
+/** Runs one of the extension's edits on the text of the edited file, given what the compiler says, and returns the new text. */
+export type ExtensionEdit = (text: string, project: EditedProject) => Promise<string>;
 
 /** The import the extension adds by itself when the compiler reports a missing one. */
-export const autoImport: ExtensionEdit = (text, errors) =>
-    withOpenDocument(text, errors, async (document) => {
+export const autoImport: ExtensionEdit = (text, project) =>
+    withOpenDocument(text, project, async (document) => {
         const handler = new DiagnosticsHandler(outputChannel(), newImportHandler(), () => false);
         handler.setDelay(0);
         try {
@@ -23,8 +30,8 @@ export const autoImport: ExtensionEdit = (text, errors) =>
     });
 
 /** The Optimize Imports command. */
-export const optimizeImports: ExtensionEdit = (text, errors) =>
-    withOpenDocument(text, errors, async (document) => {
+export const optimizeImports: ExtensionEdit = (text, project) =>
+    withOpenDocument(text, project, async (document) => {
         // The command reads no other collaborator before its edit is applied.
         const commands = new CommandsHandler({ importHandler: newImportHandler() } as CommandsDependencies);
         if (!(await commands.organizeImportsInDocument(document))) {
@@ -33,8 +40,8 @@ export const optimizeImports: ExtensionEdit = (text, errors) =>
     });
 
 /** The first replacement that the quick fixes offer for each error. */
-export const replaceWithQualifiedName: ExtensionEdit = (text, errors) =>
-    withOpenDocument(text, errors, async (document) => {
+export const replaceWithQualifiedName: ExtensionEdit = (text, project) =>
+    withOpenDocument(text, project, async (document) => {
         const importHandler = newImportHandler();
         const provider = new ImportCodeActionProvider(outputChannel(), importHandler);
         // The command reads no other collaborator.
@@ -61,7 +68,36 @@ interface OpenDocument {
 const openDocuments = new Map<string, OpenDocument>();
 let documentCount = 0;
 
-async function withOpenDocument(text: string, errors: readonly CompileError[], edit: (document: vscode.TextDocument) => Promise<void>): Promise<string> {
+/** The project of the edit in progress. Edits run side by side, and a lookup does not say which document it is for. */
+const currentProject = new AsyncLocalStorage<EditedProject & { contentFolder: string }>();
+
+function answerLookups(): void {
+    const project = () => {
+        const current = currentProject.getStore();
+        if (!current) {
+            throw new Error("The extension made a lookup outside an edit");
+        }
+        return current;
+    };
+    jest.mocked(vscode.commands.executeCommand).mockImplementation(async (command: string, name: string) => {
+        const symbols = command === "vscode.executeWorkspaceSymbolProvider" ? project().symbols.get(name) : undefined;
+        if (!symbols) {
+            throw new Error(`The compile did not record an answer for ${command} ${name}`);
+        }
+        return symbols;
+    });
+    jest.mocked(vscode.workspace.findFiles).mockImplementation(async (pattern) => {
+        const folder = /^\*\*\/(\w+)\/\*\*\/\*\.verse$/.exec(String(pattern))?.[1];
+        if (folder === undefined) {
+            throw new Error(`The compile test cannot search for ${String(pattern)}`);
+        }
+        const { files, contentFolder } = project();
+        return files.filter((file) => file.split("/").slice(0, -1).includes(folder)).map((file) => vscode.Uri.file(path.join(contentFolder, file)));
+    });
+}
+
+async function withOpenDocument(text: string, project: EditedProject, edit: (document: vscode.TextDocument) => Promise<void>): Promise<string> {
+    answerLookups();
     jest.mocked(vscode.languages.getDiagnostics as (uri: vscode.Uri) => vscode.Diagnostic[]).mockImplementation((uri) => openDocument(uri).diagnostics);
     jest.mocked(vscode.workspace.applyEdit).mockImplementation(async (workspaceEdit) => {
         for (const [uri, edits] of workspaceEdit.entries()) {
@@ -71,14 +107,15 @@ async function withOpenDocument(text: string, errors: readonly CompileError[], e
         return true;
     });
 
-    const uri = vscode.Uri.file(path.resolve("Content", `document${++documentCount}`, "main.verse"));
+    const contentFolder = path.resolve("Content", `document${++documentCount}`);
+    const uri = vscode.Uri.file(path.join(contentFolder, project.editedFile));
     const state: OpenDocument = {
         text,
-        diagnostics: errors.map(({ code, message, range }) => ({ code, message, range, severity: vscode.DiagnosticSeverity.Error }) as vscode.Diagnostic),
+        diagnostics: project.errors.map(({ code, message, range }) => ({ code, message, range, severity: vscode.DiagnosticSeverity.Error }) as vscode.Diagnostic),
     };
     openDocuments.set(uri.toString(), state);
     try {
-        await edit({
+        const document = {
             uri,
             languageId: "verse",
             eol: text.includes("\r\n") ? vscode.EndOfLine.CRLF : vscode.EndOfLine.LF,
@@ -87,7 +124,8 @@ async function withOpenDocument(text: string, errors: readonly CompileError[], e
                 return range ? state.text.slice(offset(range.start), offset(range.end)) : state.text;
             },
             lineAt: (line: number) => ({ text: state.text.split(/\r?\n/)[line] }),
-        } as vscode.TextDocument);
+        } as vscode.TextDocument;
+        await currentProject.run({ ...project, contentFolder }, () => edit(document));
         return state.text;
     } finally {
         openDocuments.delete(uri.toString());

@@ -2378,6 +2378,51 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             expect(appliedText(input)).toBe("X := 1; using { Economy.Shop }\nusing { /Verse.org/Simulation }\nusing { Features }\ncode()");
         });
 
+        // A braced clause over several lines, with a statement after its closing
+        // brace and one before its opener. Only what lies inside the clause is
+        // about the import.
+        it.each([
+            { where: "in the statement after the closing brace", line: 2, character: 8, above: false },
+            { where: "in the statement before the opener", line: 0, character: 0, above: false },
+            { where: "on the opener", line: 0, character: 8, above: true },
+            { where: "on the path", line: 1, character: 4, above: true },
+            { where: "on the closing brace", line: 2, character: 0, above: true },
+        ])("places a new import by a diagnostic $where of a multi-line braced clause (#558)", async ({ line, character, above }) => {
+            mockConfig({
+                "behavior.preserveImportLocations": true,
+                "behavior.importGrouping": "none",
+                "behavior.sortImportsAlphabetically": true,
+            });
+            const input = ["Y := 1; using {", "    Economy.Shop", "}; X := 1", "code()"].join("\n");
+
+            const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"], reportedOn("using { Features }", line, character));
+
+            expect(written).toBe(1);
+            const clause = "Y := 1; using {\n    Economy.Shop\n}; X := 1\n";
+            expect(appliedText(input)).toBe(above ? `using { Features }\n${clause}code()` : `${clause}using { Features }\ncode()`);
+        });
+
+        // The new import goes below the whole definition: inside the braces it
+        // would be a statement of the class body.
+        it.each([
+            { name: "after a multi-line clause", head: ["using {", "    Economy.Shop", "}; thing := class(base) {"], line: 2, character: 18 },
+            { name: "after a one-line clause", head: ["using { Economy.Shop }; thing := class(base) {"], line: 0, character: 39 },
+            { name: "with its brace on the next line", head: ["using { Economy.Shop }; thing := class(base)", "{"], line: 0, character: 39 },
+        ])("leaves a new import below a braced class body $name (#558)", async ({ head, line, character }) => {
+            mockConfig({
+                "behavior.preserveImportLocations": true,
+                "behavior.importGrouping": "none",
+                "behavior.sortImportsAlphabetically": true,
+            });
+            const definition = [...head, "    X:int = 1", "", "}"].join("\n");
+            const input = `${definition}\ncode()`;
+
+            const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"], reportedOn("using { Features }", line, character));
+
+            expect(written).toBe(1);
+            expect(appliedText(input)).toBe(`${definition}\nusing { Features }\ncode()`);
+        });
+
         // The compiler reports an unresolved path on the path line, so an import
         // is diagnosed over its whole span and not only on its first line.
         it("writes above the pair when the diagnostic is on its second line", async () => {
@@ -3261,6 +3306,68 @@ describe("ImportDocumentEditor.replaceWithQualifiedName (#551)", () => {
         applyEditMock().mockResolvedValue(false);
 
         expect(await editor.replaceWithQualifiedName(fakeDocument(input), replacement)).toBe(false);
+    });
+});
+
+describe("ImportDocumentEditor.addImportToModule", () => {
+    const applyEditMock = () => vscode.workspace.applyEdit as unknown as jest.Mock;
+    const add = (text: string, moduleChain = ["Outer"]) =>
+        new ImportDocumentEditor(vscode.window.createOutputChannel("test"), new ImportFormatter()).addImportToModule(fakeDocument(text), { importStatement: "using { Inner }", moduleChain });
+
+    beforeEach(() => {
+        applyEditMock().mockReset();
+        applyEditMock().mockResolvedValue(true);
+    });
+
+    it.each([
+        ["a colon body", "Outer := module:\n    Inner := module:\n", "Outer := module:\n    using { Inner }\n    Inner := module:\n"],
+        ["a braced body", "Outer := module\n{\n    Inner := module{}\n}\n", "Outer := module\n{\n    using { Inner }\n    Inner := module{}\n}\n"],
+        [
+            "the same import in a module inside it",
+            "Outer := module:\n    B := module:\n        using { Inner }\n",
+            "Outer := module:\n    using { Inner }\n    B := module:\n        using { Inner }\n",
+        ],
+        ["CRLF line ends", "Outer := module:\r\n  # Parts\r\n  Inner := module:\r\n", "Outer := module:\r\n  using { Inner }\r\n  # Parts\r\n  Inner := module:\r\n"],
+        [
+            "the same import in another module",
+            "Outer := module:\n    A:int = 1\nLast := module:\n    using { Inner }\n",
+            "Outer := module:\n    using { Inner }\n    A:int = 1\nLast := module:\n    using { Inner }\n",
+        ],
+    ])("writes the first line of the body, for %s", async (_case, text, expected) => {
+        expect(await add(text)).toBe(1);
+        expect(appliedText(text)).toBe(expected);
+    });
+
+    it("finds the module by its whole chain", async () => {
+        const text = "B := module:\n    X:int = 1\nA := module:\n    B := module:\n        X:int = 1\n";
+
+        expect(await add(text, ["A", "B"])).toBe(1);
+        expect(appliedText(text)).toBe(text.replace("        X", "        using { Inner }\n        X"));
+    });
+
+    it.each([
+        ["the dot style", "    using. Inner\n"],
+        ["the indented style", "    using:\n        Inner\n"],
+        ["braces on more than one line", "    using\n    {\n        Inner\n    }\n"],
+    ])("writes nothing when the body already has the import, in %s", async (_case, existing) => {
+        expect(await add(`Outer := module:\n${existing}    Inner := module:\n`)).toBe(0);
+        expect(applyEditMock()).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ["the module is gone", "Other := module:\n    A:int = 1\n"],
+        ["the body is empty", "Outer := module:\nA:int = 1\n"],
+        ["the body starts on the line of the head", "Outer := module{ A:int = 1\n    B:int = 2\n}\n"],
+        ["a comment runs from the head into the body", "Outer := module: <# Parts\n    and more #>\n    A:int = 1\n"],
+    ])("writes nothing when %s", async (_case, text) => {
+        expect(await add(text)).toBe("rejected");
+        expect(applyEditMock()).not.toHaveBeenCalled();
+    });
+
+    it("reports a rejected edit", async () => {
+        applyEditMock().mockResolvedValueOnce(false);
+
+        expect(await add("Outer := module:\n    Inner := module:\n")).toBe("rejected");
     });
 });
 

@@ -1,9 +1,7 @@
 import { findEpicServer } from "./epicServer";
 import { autoImport, ExtensionEdit, optimizeImports, replaceWithQualifiedName } from "./extensionEdits";
-import { CompileError, compileVerse } from "./verseCompiler";
+import { CompileError, CompileResult, compileVerse } from "./verseCompiler";
 import { PROJECT_VERSE_PATH, VerseSources } from "./verseProject";
-
-const EDITED_FILE = "main.verse";
 
 const EDITS = { "auto-import": autoImport, "Optimize Imports": optimizeImports, "Replace with": replaceWithQualifiedName } satisfies Record<string, ExtensionEdit>;
 type EditName = keyof typeof EDITS;
@@ -19,6 +17,8 @@ const IMPORT_EDITS: EditName[] = ["auto-import", "Optimize Imports"];
 interface ImportEditCase {
     name: string;
     main: string;
+    /** The file that holds `main`, `main.verse` unless given. */
+    editedFile?: string;
     otherFiles?: VerseSources;
     /** What UEFN generates for the project's assets. */
     assetsDigest?: string;
@@ -114,6 +114,19 @@ const CASES: ImportEditCase[] = [
         edits: ["Optimize Imports"],
     },
     {
+        name: "error after the closing brace of a using clause, which must stay above the new import",
+        main: lines("using { economy }", "using {", "    shop", "}; ItemCount:int = ToolCount + ShopSize"),
+        otherFiles: {
+            "economy/economy.verse": lines("shop<public> := module:", "    ShopSize<public>:int = 1"),
+            "tools/tools.verse": lines("ToolCount<public>:int = 2", "shop<public> := module:", "    Price<public>:int = 3"),
+        },
+    },
+    {
+        name: "error in a braced class that starts on the closing line of a using clause",
+        main: lines("using {", "    player_ui", "}; test_device := class(creative_device) {", "    Bar:health_bar = health_bar{}", "}"),
+        otherFiles: PLAYER_UI,
+    },
+    {
         name: "asset in a folder and asset in a folder below it",
         main: lines("using { /Verse.org/Assets }", "", "reward := class:", "    First():texture = coin", "    Second():texture = trophy"),
         assetsDigest: ASSETS_DIGEST,
@@ -123,15 +136,39 @@ const CASES: ImportEditCase[] = [
         main: lines("using { /Verse.org/SpatialMath }", "using { /UnrealEngine.com/Temporary/SpatialMath }", "", "marker := class:", "    Position:vector3 = vector3{}"),
         edits: ["Replace with"],
     },
+    {
+        name: "public module inside the module of the error",
+        main: lines("Outer := module:", "    Inner<public> := module:", "        InnerValue<public>:int = 1", "", "    Read():int = InnerValue"),
+    },
+    {
+        name: "internal module inside the module of the error",
+        main: lines("Outer := module:", "    Inner := module:", "        InnerValue<public>:int = 1", "", "    Read():int = InnerValue"),
+    },
+    {
+        name: "internal module inside a braced module",
+        main: lines("Outer := module", "{", "    Inner := module", "    {", "        InnerValue<public>:int = 1", "    }", "", "    Read():int = InnerValue", "}"),
+    },
+    {
+        name: "folder that shares its name with a folder beside the edited file",
+        editedFile: "P/Z/main.verse",
+        main: lines("Read():int = OuterValue"),
+        otherFiles: { "P/Q/outer.verse": lines("OuterValue<public>:int = 1"), "P/Z/Q/inner.verse": lines("InnerValue<public>:int = 2") },
+    },
+    {
+        name: "module whose name starts with the name of the function that needs it",
+        main: lines("Shop():void =", "    Panel := shop_panel{}"),
+        otherFiles: { "ShopUI/shop_panel.verse": lines("shop_panel<public> := class:", "    Title<public>:int = 1") },
+    },
 ];
 
 const server = findEpicServer();
 
-const TESTS = CASES.flatMap(({ name, main, otherFiles, assetsDigest, edits = IMPORT_EDITS, knownFailures = {} }) => {
-    const compile = (text: string): Promise<CompileError[]> => compileVerse(server, { ...otherFiles, [EDITED_FILE]: text }, assetsDigest);
-    let before: Promise<CompileError[]> | undefined;
-    const compileBefore = (): Promise<CompileError[]> => (before ??= compile(main));
-    return edits.map((edit) => ({ name, edit, main, compile, compileBefore, issue: knownFailures[edit] }));
+const TESTS = CASES.flatMap(({ name, main, editedFile = "main.verse", otherFiles, assetsDigest, edits = IMPORT_EDITS, knownFailures = {} }) => {
+    const compile = (text: string): Promise<CompileResult> => compileVerse(server, { ...otherFiles, [editedFile]: text }, assetsDigest);
+    const files = [...Object.keys(otherFiles ?? {}), editedFile];
+    let before: Promise<CompileResult> | undefined;
+    const compileBefore = (): Promise<CompileResult> => (before ??= compile(main));
+    return edits.map((edit) => ({ name, edit, main, editedFile, files, compile, compileBefore, issue: knownFailures[edit] }));
 });
 
 // `npm run test:compile` sets the limits: four at a time, because each server
@@ -139,21 +176,21 @@ const TESTS = CASES.flatMap(({ name, main, otherFiles, assetsDigest, edits = IMP
 //
 // Concurrent, because nearly all of the time is spent waiting for the server,
 // and in one list, because jest runs `describe` blocks one after another.
-test.concurrent.each(TESTS)("$name: $edit", async ({ edit, main, compile, compileBefore, issue }) => {
+test.concurrent.each(TESTS)("$name: $edit", async ({ edit, main, editedFile, files, compile, compileBefore, issue }) => {
     const before = await compileBefore();
-    const invalid = before.filter(({ message }) => !/Did you forget to specify|Did you mean \w+\.|could be one of many types/.test(message));
+    const invalid = before.errors.filter(({ message }) => !/Did you forget to specify|Did you mean \w+\.|could be one of many types/.test(message));
     if (invalid.length > 0) {
-        throw new Error(`The case is wrong: before the edit it has errors that the extension does not read\n${report(main, invalid)}`);
+        throw new Error(`The case is wrong: before the edit it has errors that the extension does not read\n${report(editedFile, main, invalid)}`);
     }
 
-    const edited = await EDITS[edit](main, before);
+    const edited = await EDITS[edit](main, { ...before, editedFile, files });
     if (edited === main) {
         throw new Error(`${edit} changed nothing, so there is no result to compile`);
     }
 
-    const after = await compile(edited);
+    const { errors: after } = await compile(edited);
     if (issue === undefined && after.length > 0) {
-        throw new Error(`${edit} left the project with errors\n${report(edited, after)}`);
+        throw new Error(`${edit} left the project with errors\n${report(editedFile, edited, after)}`);
     }
     if (issue !== undefined && after.length === 0) {
         throw new Error(`This case is marked as failing until #${issue}, and it passes now. Remove the mark.`);
@@ -164,6 +201,6 @@ function lines(...text: string[]): string {
     return text.join("\n") + "\n";
 }
 
-function report(main: string, errors: readonly CompileError[]): string {
-    return [...errors.map(({ file, code, message, range }) => `${file}:${range.start.line + 1} ${code} ${message}`), "", `${EDITED_FILE}:`, main].join("\n");
+function report(editedFile: string, main: string, errors: readonly CompileError[]): string {
+    return [...errors.map(({ file, code, message, range }) => `${file}:${range.start.line + 1} ${code} ${message}`), "", `${editedFile}:`, main].join("\n");
 }
