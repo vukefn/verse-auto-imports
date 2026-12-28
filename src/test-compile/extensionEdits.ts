@@ -3,6 +3,7 @@ import * as vscode from "vscode";
 import { CommandsDependencies, CommandsHandler } from "../commands/CommandsHandler";
 import { DiagnosticsHandler } from "../diagnostics/DiagnosticsHandler";
 import { ImportCodeActionProvider, ImportHandler } from "../imports";
+import { QualifiedNameReplacement } from "../types";
 import { CompileError } from "./verseCompiler";
 
 /** Runs one of the extension's edits on a file, given the compiler's errors in it, and returns the new text. */
@@ -34,16 +35,21 @@ export const optimizeImports: ExtensionEdit = (text, errors) =>
 /** The first replacement that the quick fixes offer for each error. */
 export const replaceWithQualifiedName: ExtensionEdit = (text, errors) =>
     withOpenDocument(text, errors, async (document) => {
-        const provider = new ImportCodeActionProvider(outputChannel(), newImportHandler());
+        const importHandler = newImportHandler();
+        const provider = new ImportCodeActionProvider(outputChannel(), importHandler);
+        // The command reads no other collaborator.
+        const commands = new CommandsHandler({ importHandler } as CommandsDependencies);
         const token = { isCancellationRequested: false } as vscode.CancellationToken;
-        const replacements = new vscode.WorkspaceEdit();
-        for (const diagnostic of vscode.languages.getDiagnostics(document.uri)) {
+        // The last one first, so that no replacement moves the range of one still to come.
+        const diagnostics = [...vscode.languages.getDiagnostics(document.uri)].sort(({ range: { start: a } }, { range: { start: b } }) => b.line - a.line || b.character - a.character);
+        for (const diagnostic of diagnostics) {
             const actions = await provider.provideCodeActions(document, diagnostic.range, { diagnostics: [diagnostic] } as unknown as vscode.CodeActionContext, token);
-            for (const [uri, edits] of actions?.find((action) => action.edit)?.edit?.entries() ?? []) {
-                edits.forEach(({ range, newText }) => replacements.replace(uri, range, newText));
+            const command = actions?.map((action) => action.command).find((candidate) => candidate?.command === "verseAutoImports.replaceWithQualifiedName");
+            if (command) {
+                const [, replacement] = command.arguments as [vscode.TextDocument, QualifiedNameReplacement];
+                await commands.replaceWithQualifiedName(document, replacement);
             }
         }
-        await vscode.workspace.applyEdit(replacements);
     });
 
 interface OpenDocument {
@@ -80,6 +86,7 @@ async function withOpenDocument(text: string, errors: readonly CompileError[], e
                 const offset = offsetsIn(state.text);
                 return range ? state.text.slice(offset(range.start), offset(range.end)) : state.text;
             },
+            lineAt: (line: number) => ({ text: state.text.split(/\r?\n/)[line] }),
         } as vscode.TextDocument);
         return state.text;
     } finally {

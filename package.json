@@ -75,6 +75,11 @@
         "category": "Verse Auto Imports"
       },
       {
+        "command": "verseAutoImports.replaceWithQualifiedName",
+        "title": "Replace with Qualified Name",
+        "category": "Verse Auto Imports"
+      },
+      {
         "command": "verseAutoImports.toggleAutoImport",
         "title": "Toggle Auto Import",
         "category": "Verse Auto Imports"
@@ -172,6 +177,10 @@
         },
         {
           "command": "verseAutoImports.moveImportUp",
+          "when": "false"
+        },
+        {
+          "command": "verseAutoImports.replaceWithQualifiedName",
           "when": "false"
         },
         {
