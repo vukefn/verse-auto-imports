@@ -201,7 +201,7 @@ describe("CommandsHandler.addMissingImportsInProject", () => {
         expect(importNow).not.toHaveBeenCalled();
 
         expect(await run({ "a.verse": {} }, [])).not.toHaveBeenCalled();
-        expect(statusMessages()).toEqual(["No missing imports found", "No missing imports found"]);
+        expect(statusMessages()).toEqual(["No missing imports reported by the Verse compiler", "No missing imports reported by the Verse compiler"]);
     });
 
     it("goes on after a failure and gives one warning for each reason", async () => {
@@ -218,6 +218,12 @@ describe("CommandsHandler.addMissingImportsInProject", () => {
         await run({ "a.verse": { needsChoice: true } });
 
         expect(statusMessages()).toEqual(["Multiple import options available - use quick fixes (Ctrl+.)"]);
+    });
+
+    it("points to the quick fixes also when it added other imports", async () => {
+        await run({ "a.verse": { written: 1 }, "b.verse": { needsChoice: true } });
+
+        expect(statusMessages()).toEqual(["Added 1 import to 1 file. Multiple import options available - use quick fixes (Ctrl+.)"]);
     });
 });
 

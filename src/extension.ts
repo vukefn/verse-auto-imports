@@ -76,7 +76,7 @@ export function activate(context: vscode.ExtensionContext) {
 
     const importHandler = new ImportHandler(outputChannel, assetsDigestParser, context);
     const statusBarHandler = new StatusBarHandler(outputChannel);
-    const diagnosticsHandler = new DiagnosticsHandler(outputChannel, importHandler, () => statusBarHandler.isSnoozeActive());
+    const diagnosticsHandler = new DiagnosticsHandler(outputChannel, importHandler, (uri) => statusBarHandler.isSnoozeActive() || !DiagnosticsHandler.isStillEditable(uri));
     const importPathConverter = new ImportPathConverter(outputChannel, projectPathCache);
     const importCodeLensProvider = new ImportCodeLensProvider(outputChannel);
     const moduleVisibilityWriter = new ModuleVisibilityWriter(outputChannel, projectPathHandler);
@@ -259,21 +259,7 @@ export function activate(context: vscode.ExtensionContext) {
             const config = settingsFor();
             const scope = config.get<string>("general.autoImportScope", "openFiles");
             const autoImportEnabled = config.get<boolean>("general.autoImport", true);
-            const visibility = !DiagnosticsHandler.scopeRestrictsDocuments(scope)
-                ? { openUris: [] }
-                : {
-                      // Open tabs, never workspace.textDocuments - see
-                      // DiagnosticsHandler.isUriInScope for why that list
-                      // cannot answer this question.
-                      //
-                      // Snapshotted when the diagnostics arrived, not per uri:
-                      // that is the moment the scope describes, and the loop
-                      // awaits, so a per-uri read would drift.
-                      openUris: vscode.window.tabGroups.all.flatMap((group) =>
-                          group.tabs.filter((tab): tab is vscode.Tab & { input: vscode.TabInputText } => tab.input instanceof vscode.TabInputText).map((tab) => tab.input.uri.toString()),
-                      ),
-                      activeUri: vscode.window.activeTextEditor?.document.uri.toString(),
-                  };
+            const visibility = !DiagnosticsHandler.scopeRestrictsDocuments(scope) ? { openUris: [] } : DiagnosticsHandler.openFiles();
 
             for (const uri of e.uris) {
                 if (!DiagnosticsHandler.shouldProcessUri(uri)) {

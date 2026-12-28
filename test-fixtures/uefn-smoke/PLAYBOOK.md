@@ -239,10 +239,8 @@ match the open tabs, nor whether re-entering scope ever republishes them.
        import must land in T5. A failure here means the tab uri does not match
        the uri the LSP publishes on, which no automated layer can catch.
 4. [ ] Still openFiles, with T5 closed and left broken from case 2: now open
-       T5. Record whether the import lands on open, or only after an edit
-       republishes the diagnostic. This decides whether openFiles means
-       "deferred until you look at it" or "never fixed until you retype";
-       file an issue with the verbatim outcome either way.
+       T5. The server publishes its diagnostics again on open, so the import
+       must land without an edit.
 5. [ ] Set the scope to activeFile. With T1 focused, T5 open but unfocused
        must not be edited; T1 itself still imports normally.
 6. [ ] Still activeFile: trigger a diagnostic in T1, then switch to T5 within

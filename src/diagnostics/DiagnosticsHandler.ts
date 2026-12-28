@@ -41,11 +41,12 @@ export class DiagnosticsHandler {
         private outputChannel: vscode.OutputChannel,
         importHandler: ImportHandler,
         // Consulted when a debounce timer fires, not when it is scheduled, so
-        // a snooze started while a timer is already pending still suppresses
-        // that import. Returns false when nothing is suppressing auto-import.
+        // a snooze started, or a file closed, while a timer is already pending
+        // still suppresses that import. Returns false when nothing is
+        // suppressing auto-import for the document.
         // Required rather than defaulted: a call site that forgot it would
         // lose suppression silently at runtime instead of failing the build.
-        private isAutoImportSuppressed: () => boolean,
+        private isAutoImportSuppressed: (uri: vscode.Uri) => boolean,
     ) {
         // Injected rather than constructed so the auto-import path resolves
         // through the same handler as quick fixes; one built here would carry
@@ -101,12 +102,11 @@ export class DiagnosticsHandler {
         if (scope === "activeFile") {
             return visibility.activeUri === target;
         }
-        // The active document counts as open even when no text tab reports it,
-        // which keeps activeFile a strict subset of openFiles. A .verse file
-        // focused in a diff editor is the case that needs it: it has an active
-        // editor, but its tab is a TabInputTextDiff and so never reaches
-        // openUris. Without this, tightening the setting one level would let
-        // through an edit the looser level blocked.
+        // The active document counts as open even when no tab reports it, which
+        // keeps activeFile a strict subset of openFiles: the API gives no input
+        // for some kinds of tab, so openUris can miss the focused file. Without
+        // this, tightening the setting one level would let through an edit the
+        // looser level blocked.
         return visibility.activeUri === target || visibility.openUris.includes(target);
     }
 
@@ -120,6 +120,34 @@ export class DiagnosticsHandler {
      */
     static scopeRestrictsDocuments(scope: string): boolean {
         return scope !== "allFiles";
+    }
+
+    /**
+     * The files the user has in an editor at this moment, as the `visibility`
+     * that isUriInScope reads. Both sides of a diff editor count.
+     */
+    static openFiles(): { openUris: string[]; activeUri?: string } {
+        const openUris = vscode.window.tabGroups.all
+            .flatMap((group) => group.tabs)
+            .flatMap(({ input }) => {
+                if (input instanceof vscode.TabInputText) {
+                    return [input.uri.toString()];
+                }
+                return input instanceof vscode.TabInputTextDiff ? [input.original.toString(), input.modified.toString()] : [];
+            });
+        return { openUris, activeUri: vscode.window.activeTextEditor?.document.uri.toString() };
+    }
+
+    /**
+     * Whether a document that was in scope when its diagnostics arrived may
+     * still be edited, asked when the debounce timer fires. Every scope but
+     * "allFiles" needs it to be open still. Under "activeFile" it need not have
+     * the focus still, because that scope means the file the user was in when
+     * the compiler reported the error.
+     */
+    static isStillEditable(uri: vscode.Uri): boolean {
+        const scope = settingsFor().get<string>("general.autoImportScope", "openFiles");
+        return !DiagnosticsHandler.scopeRestrictsDocuments(scope) || DiagnosticsHandler.isUriInScope(uri, "openFiles", DiagnosticsHandler.openFiles());
     }
 
     /**
@@ -164,7 +192,7 @@ export class DiagnosticsHandler {
             try {
                 // Read when the timer fires, so that a toggle or a snooze that
                 // came after the diagnostic still applies.
-                const autoImportEnabled = settingsFor(document.uri).get<boolean>("general.autoImport", true) && !this.isAutoImportSuppressed();
+                const autoImportEnabled = settingsFor(document.uri).get<boolean>("general.autoImport", true) && !this.isAutoImportSuppressed(document.uri);
                 const { requested, written, needsChoice } = await this.runPass(document, autoImportEnabled);
 
                 if (typeof written !== "number") {

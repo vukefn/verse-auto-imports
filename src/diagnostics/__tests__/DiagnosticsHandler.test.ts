@@ -78,13 +78,13 @@ describe("DiagnosticsHandler.isUriInScope", () => {
         expect(DiagnosticsHandler.isUriInScope(active, "activeFile", noFocus)).toBe(false);
     });
 
-    it("under openFiles admits the active document even when no text tab reports it", () => {
-        // A .verse file focused in a diff editor has an active editor but a
-        // TabInputTextDiff tab, so it never reaches openUris. openFiles is the
-        // looser setting; it must never reject what activeFile would accept.
-        const inDiffEditor = { openUris: [], activeUri: active.toString() };
-        expect(DiagnosticsHandler.isUriInScope(active, "openFiles", inDiffEditor)).toBe(true);
-        expect(DiagnosticsHandler.isUriInScope(active, "activeFile", inDiffEditor)).toBe(true);
+    it("under openFiles admits the active document even when no tab reports it", () => {
+        // The API gives no input for some kinds of tab, so openUris can miss
+        // the focused file. openFiles is the looser setting; it must never
+        // reject what activeFile would accept.
+        const inUnknownTab = { openUris: [], activeUri: active.toString() };
+        expect(DiagnosticsHandler.isUriInScope(active, "openFiles", inUnknownTab)).toBe(true);
+        expect(DiagnosticsHandler.isUriInScope(active, "activeFile", inUnknownTab)).toBe(true);
     });
 
     it("keeps activeFile a strict subset of openFiles", () => {
@@ -140,6 +140,37 @@ function makeImportHandler(): ImportHandler {
 function makeDocument(fsPath = "/Project/Content/device.verse"): vscode.TextDocument {
     return { uri: vscode.Uri.file(fsPath), languageId: "verse" } as unknown as vscode.TextDocument;
 }
+
+describe("DiagnosticsHandler open files", () => {
+    const uri = (name: string) => vscode.Uri.file(`/Project/Content/${name}`);
+    const openTabs = (...inputs: unknown[]) => {
+        (vscode.window.tabGroups as unknown as { all: unknown }).all = [{ tabs: inputs.map((input) => ({ input })) }];
+    };
+    const useScope = (scope: string) => (vscode.workspace.getConfiguration as jest.Mock).mockReturnValueOnce({ get: () => scope });
+
+    afterEach(() => openTabs());
+
+    it("collects the text tabs and both sides of a diff editor", () => {
+        openTabs(new vscode.TabInputText(uri("a.verse")), new vscode.TabInputTextDiff(uri("old.verse"), uri("new.verse")), undefined);
+
+        expect(DiagnosticsHandler.openFiles()).toEqual({ openUris: ["a.verse", "old.verse", "new.verse"].map((name) => uri(name).toString()), activeUri: undefined });
+    });
+
+    it.each([
+        ["openFiles", false],
+        ["activeFile", false],
+        ["allFiles", true],
+    ])("under %s, a file that was closed is still editable: %s", (scope, editable) => {
+        useScope(scope);
+        expect(DiagnosticsHandler.isStillEditable(uri("a.verse"))).toBe(editable);
+    });
+
+    it.each(["openFiles", "activeFile"])("under %s, an open file without the focus is still editable", (scope) => {
+        openTabs(new vscode.TabInputText(uri("a.verse")));
+        useScope(scope);
+        expect(DiagnosticsHandler.isStillEditable(uri("a.verse"))).toBe(true);
+    });
+});
 
 describe("DiagnosticsHandler auto-import suppression", () => {
     beforeEach(() => {

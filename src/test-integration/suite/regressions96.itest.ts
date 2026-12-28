@@ -126,6 +126,21 @@ describe("auto-import scope (issue #96)", () => {
         assert.strictEqual(hasTab(closed), false, "the default scope must not open a file");
     });
 
+    it("does not import into a file that closed before the debounce ended (#536)", async () => {
+        await settings.set("general.autoImportDebounceDelay", 1000);
+        const document = await openFixture("r536_closed_early.verse");
+
+        injector.inject(document, [corpusMessage("unknown-with-suggestion-class-context")], "button_device");
+        // Long enough for the diagnostic to arrive while the tab is open.
+        await sleep(300);
+        assert.ok(hasTab(document.uri), "the file must be open when the diagnostic arrives");
+        await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
+        assert.strictEqual(hasTab(document.uri), false, "the file must be closed before the debounce ends");
+        await sleep(PAST_DEBOUNCE_MS);
+
+        assert.ok(!(await textAfterTheFact(document.uri)).includes(IMPORT), "a closed file must not be edited");
+    });
+
     it("Add Missing Imports in Project imports into open and unopened files (#536)", async () => {
         // Off, so that only the command can make the edits.
         await settings.set("general.autoImport", false);

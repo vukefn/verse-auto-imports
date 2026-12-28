@@ -360,7 +360,20 @@ const workspace = {
     }),
 };
 
+class TabInputText {
+    constructor(readonly uri: unknown) {}
+}
+
+class TabInputTextDiff {
+    constructor(
+        readonly original: unknown,
+        readonly modified: unknown,
+    ) {}
+}
+
 const window = {
+    // Settable: a test that needs open tabs assigns the groups.
+    tabGroups: { all: [] as { tabs: { input: unknown }[] }[] },
     createOutputChannel: jest.fn().mockReturnValue({
         appendLine: jest.fn(),
         show: jest.fn(),
@@ -498,6 +511,8 @@ export {
     version,
     workspace,
     window,
+    TabInputText,
+    TabInputTextDiff,
     languages,
     commands,
     DiagnosticSeverity,

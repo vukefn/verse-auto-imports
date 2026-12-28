@@ -219,13 +219,19 @@ export class CommandsHandler {
             vscode.window.showWarningMessage(`Could not add imports to ${target}. ${editFailureReason(failure)}`);
         }
 
+        // Joined into one message, because a second one would hide the first.
+        const outcomes: string[] = [];
         if (importsAdded > 0) {
-            const target = filesChanged === 1 ? "1 file" : `${filesChanged} files`;
-            vscode.window.setStatusBarMessage(`Added ${importCount(importsAdded)} to ${target}`, CommandsHandler.STATUS_MESSAGE_DURATION_MS);
-        } else if (needsChoice) {
-            vscode.window.setStatusBarMessage("Multiple import options available - use quick fixes (Ctrl+.)", CommandsHandler.STATUS_MESSAGE_DURATION_MS);
-        } else if (failedFiles.size === 0) {
-            vscode.window.setStatusBarMessage("No missing imports found", CommandsHandler.STATUS_MESSAGE_DURATION_MS);
+            outcomes.push(`Added ${importCount(importsAdded)} to ${filesChanged === 1 ? "1 file" : `${filesChanged} files`}`);
+        }
+        if (needsChoice) {
+            outcomes.push("Multiple import options available - use quick fixes (Ctrl+.)");
+        }
+        if (outcomes.length === 0 && failedFiles.size === 0) {
+            outcomes.push("No missing imports reported by the Verse compiler");
+        }
+        if (outcomes.length > 0) {
+            vscode.window.setStatusBarMessage(outcomes.join(". "), CommandsHandler.STATUS_MESSAGE_DURATION_MS);
         }
     }
 
