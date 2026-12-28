@@ -14,6 +14,14 @@ updates:
       # and an automerged bump here would undo the guard unnoticed.
       - dependency-name: "@types/vscode"
 
+  # The locked vsce of the publish job. A person merges these updates.
+  - package-ecosystem: "npm"
+    directory: "/.github/publish"
+    schedule:
+      interval: "weekly"
+    commit-message:
+      prefix: "deps"
+
   # GitHub Actions
   - package-ecosystem: "github-actions"
     directory: "/"

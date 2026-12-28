@@ -18,10 +18,21 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       # Patch and minor updates merge automatically once required checks pass.
-      # Major updates stay open for the maintainer.
+      # Major updates stay open for the maintainer. So does each update that
+      # contains @vscode/vsce or changes .github/publish, because that code
+      # receives the Marketplace token.
       - name: Enable auto-merge for patch and minor updates
-        if: steps.metadata.outputs.update-type != 'version-update:semver-major'
-        run: gh pr merge --auto --squash "$PR_URL"
+        if: >-
+          steps.metadata.outputs.update-type != 'version-update:semver-major' &&
+          !contains(steps.metadata.outputs.dependency-names, '@vscode/vsce')
+        run: |
+          # An assignment of its own, so that a failed call stops the step.
+          files=$(gh pr diff "$PR_URL" --name-only)
+          if grep -q '^\.github/publish/' <<< "$files"; then
+            echo "This update changes the publish tool, so a person merges it."
+            exit 0
+          fi
+          gh pr merge --auto --squash "$PR_URL"
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

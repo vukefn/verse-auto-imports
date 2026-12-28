@@ -4,11 +4,16 @@ on:
   release:
     types: [published]
 
+# The build runs code from npm, so it gets no secret and no write token. The
+# publish job holds the Marketplace token and only handles the finished file.
 permissions:
-  contents: write
+  contents: read
+
+env:
+  VSIX: verse-auto-imports-${{ github.event.release.tag_name }}.vsix
 
 jobs:
-  publish:
+  package:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -26,15 +31,55 @@ jobs:
         run: npm run compile
 
       - name: Package extension
-        run: npx vsce package --out verse-auto-imports-${{ github.event.release.tag_name }}.vsix
+        run: npx vsce package --out "$VSIX"
+
+      - name: Hand the VSIX to the publish job
+        uses: actions/upload-artifact@v7
+        with:
+          name: vsix
+          path: ${{ env.VSIX }}
+          if-no-files-found: error
+          # A run again of all jobs replaces the file of the earlier attempt.
+          overwrite: true
+
+  publish:
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      # Only for .github/publish, which locks vsce apart from the build packages.
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+
+      - name: Install vsce without running install scripts
+        run: npm ci --prefix .github/publish --ignore-scripts
+
+      # The build controls what the artifact holds, so it stays out of the
+      # workspace, where it could replace the installed vsce.
+      - name: Download the VSIX
+        uses: actions/download-artifact@v8
+        with:
+          name: vsix
+          path: ${{ runner.temp }}/vsix
 
       - name: Upload VSIX to release
-        run: gh release upload ${{ github.event.release.tag_name }} verse-auto-imports-${{ github.event.release.tag_name }}.vsix --clobber
+        run: gh release upload "$RELEASE_TAG" "$RUNNER_TEMP/vsix/$VSIX" --clobber
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
 
+      # By file path, because any package can claim the command name vsce.
       - name: Publish to VS Code Marketplace
-        run: npx vsce publish -p ${{ secrets.VSCE_PAT }}
+        run: node .github/publish/node_modules/@vscode/vsce/vsce publish --packagePath "$RUNNER_TEMP/vsix/$VSIX"
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
 
       - name: Announce to Discord
         if: success()
