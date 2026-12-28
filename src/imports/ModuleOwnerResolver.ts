@@ -3,7 +3,7 @@ import * as vscode from "vscode";
 import { logger } from "../utils";
 import { findExplicitModuleDeclarations } from "../visibility/moduleDeclarations";
 import { declarationOf, findModuleBody } from "./moduleBody";
-import { SymbolLookup, withinLimit } from "./SymbolLookup";
+import { SymbolLookup } from "./SymbolLookup";
 
 /** The document a compiler message was reported on. */
 export type MessageDocument = Pick<vscode.TextDocument, "uri" | "getText">;
@@ -116,7 +116,7 @@ async function relativePath(target: string[], importingModule: string[], content
     }
 
     const firstName = target[parentLength];
-    const [owners, folders] = await Promise.all([symbols.ownersOf(firstName), foldersNamed(firstName)]);
+    const [owners, folders] = await Promise.all([symbols.ownersOf(firstName), symbols.foldersNamed(firstName)]);
     if (!owners || !folders) {
         return undefined;
     }
@@ -124,15 +124,6 @@ async function relativePath(target: string[], importingModule: string[], content
     const ownFolder = path.join(contentFolder, ...target.slice(PROJECT_PATH_LENGTH, parentLength + 1));
     const hasOneMeaning = owners.every((owner) => owner === parent) && folders.every((folder) => path.relative(folder, ownFolder) === "");
     return hasOneMeaning ? target.slice(parentLength).join(".") : undefined;
-}
-
-/** The workspace folders called `name` that hold Verse files, at any depth. Undefined when the search takes too long. */
-async function foldersNamed(name: string): Promise<string[] | undefined> {
-    const files = await withinLimit(vscode.workspace.findFiles(`**/${name}/**/*.verse`), `the folders called ${name}`);
-    return files?.flatMap(({ fsPath }) => {
-        const names = path.dirname(fsPath).split(path.sep);
-        return names.flatMap((folder, index) => (folder === name ? [names.slice(0, index + 1).join(path.sep)] : []));
-    });
 }
 
 /** Undefined when the message does not name the scope of the error. */

@@ -184,6 +184,18 @@ describe("SymbolLookup", () => {
         expect(executeCommand).toHaveBeenCalledTimes(1);
     });
 
+    it("searches the folders of a module one time for all the names from it", async () => {
+        defineOwners({ shop_a: ["/ShopUI"], shop_b: ["/ShopUI"] });
+        defineFiles("ShopUI/panel.verse", "main.verse");
+        const extractor = new ImportSuggestionExtractor(new ImportFormatter());
+        const symbols = new SymbolLookup();
+
+        const results = await Promise.all(["shop_a", "shop_b"].map((name) => extractor.extractImportSuggestions(message(name, "/F", `ShopUI.${name}`), documentAt("main.verse"), symbols)));
+
+        expect(results.map(([{ importStatement }]) => importStatement)).toEqual(["using { ShopUI }", "using { ShopUI }"]);
+        expect(findFiles).toHaveBeenCalledTimes(1);
+    });
+
     it("gives a name more time while the server answers the names before it", async () => {
         jest.useFakeTimers();
         const answers: Record<string, () => void> = {};

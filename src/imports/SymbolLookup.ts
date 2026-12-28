@@ -1,3 +1,4 @@
+import * as path from "path";
 import * as vscode from "vscode";
 import { logger } from "../utils";
 
@@ -20,11 +21,13 @@ const openRequests = new Map<string, Promise<string[]>>();
 let answerCount = 0;
 
 /**
- * Finds the definitions of a name with Epic's language server. One instance
- * serves one pass over a document's diagnostics, and asks for each name once.
+ * Finds the definitions of a name with Epic's language server, and the folders
+ * of that name, which are modules too. One instance serves one pass over a
+ * document's diagnostics, and asks for each name once.
  */
 export class SymbolLookup {
-    private readonly answers = new Map<string, Promise<string[] | undefined>>();
+    private readonly owners = new Map<string, Promise<string[] | undefined>>();
+    private readonly folders = new Map<string, Promise<string[] | undefined>>();
 
     /**
      * The Verse paths of the scopes that define exactly `name`, without
@@ -34,17 +37,26 @@ export class SymbolLookup {
      * nothing defines the name, or Epic's extension does not run.
      */
     ownersOf(name: string): Promise<string[] | undefined> {
-        let answer = this.answers.get(name);
-        if (!answer) {
-            answer = withinLimit(requestOwners(name), `the owners of ${name}`);
-            this.answers.set(name, answer);
-        }
-        return answer;
+        return askOnce(this.owners, name, () => withinLimit(requestOwners(name), `the owners of ${name}`));
+    }
+
+    /** The workspace folders called `name` that hold Verse files, at any depth. Undefined when the search takes too long. */
+    foldersNamed(name: string): Promise<string[] | undefined> {
+        return askOnce(this.folders, name, () => withinLimit(findFolders(name), `the folders called ${name}`));
     }
 }
 
+function askOnce<T>(answers: Map<string, Promise<T>>, name: string, ask: () => Promise<T>): Promise<T> {
+    let answer = answers.get(name);
+    if (!answer) {
+        answer = ask();
+        answers.set(name, answer);
+    }
+    return answer;
+}
+
 /** The result of `request`, or undefined when it fails or reaches LOOKUP_LIMIT_MS. */
-export async function withinLimit<T>(request: PromiseLike<T>, subject: string): Promise<T | undefined> {
+async function withinLimit<T>(request: PromiseLike<T>, subject: string): Promise<T | undefined> {
     let timer: NodeJS.Timeout | undefined;
     const limit = new Promise<undefined>((resolve) => {
         const waitForPeriod = (): void => {
@@ -68,6 +80,14 @@ export async function withinLimit<T>(request: PromiseLike<T>, subject: string): 
     } finally {
         clearTimeout(timer);
     }
+}
+
+async function findFolders(name: string): Promise<string[]> {
+    const files = await vscode.workspace.findFiles(`**/${name}/**/*.verse`);
+    return files.flatMap(({ fsPath }) => {
+        const names = path.dirname(fsPath).split(path.sep);
+        return names.flatMap((folder, index) => (folder === name ? [names.slice(0, index + 1).join(path.sep)] : []));
+    });
 }
 
 function requestOwners(name: string): Promise<string[]> {
