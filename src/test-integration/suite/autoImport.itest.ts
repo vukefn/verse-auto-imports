@@ -77,9 +77,23 @@ describe("auto-import pipeline (playbook T1/T2/T3)", () => {
         assert.ok(!actions.some((action) => action.title.includes("Add import")), "both modules are already imported");
 
         const verseType = replacements.find((action) => action.title.includes("/Verse.org/"));
-        assert.ok(verseType?.edit, "the quick fix must carry its edit");
-        assert.ok(await vscode.workspace.applyEdit(verseType.edit));
-        assert.ok(docText(document).includes("Position:(/Verse.org/SpatialMath:)vector3"), docText(document));
+        assert.ok(verseType?.command && !verseType.edit, "the quick fix must make its edit when it is picked");
+        const { command, arguments: commandArguments = [] } = verseType.command;
+
+        // A line added above, as an auto-import adds it while the menu is open.
+        const original = docText(document);
+        const insertion = new vscode.WorkspaceEdit();
+        insertion.insert(document.uri, new vscode.Position(0, 0), "\n");
+        assert.ok(await vscode.workspace.applyEdit(insertion));
+        const shifted = docText(document);
+        await vscode.commands.executeCommand(command, ...commandArguments);
+        assert.strictEqual(docText(document), shifted, "a stale quick fix must change nothing");
+
+        const deletion = new vscode.WorkspaceEdit();
+        deletion.delete(document.uri, new vscode.Range(0, 0, 1, 0));
+        assert.ok(await vscode.workspace.applyEdit(deletion));
+        await vscode.commands.executeCommand(command, ...commandArguments);
+        assert.strictEqual(docText(document), original.replace("Position:vector3", "Position:(/Verse.org/SpatialMath:)vector3"));
     });
 
     it("T2: quick fixes offer every candidate of a multi-option diagnostic", async () => {
