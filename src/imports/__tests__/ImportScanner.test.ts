@@ -451,6 +451,15 @@ describe("scanModuleImports", () => {
         expect(clause.spanColumns).toEqual({ start: 16, end: 8 });
     });
 
+    // An interpolated string leaves one brace in the code text and none in the
+    // masked text.
+    it.each([
+        { lines: ["using {", "    Economy.Shop", '}; Msg:string = "Score: {Count}"'], columns: { start: 0, end: 1 } },
+        { lines: ['Msg:string = "Score: {Count}"; using {', "    Economy.Shop", "}"], columns: { start: 31, end: 1 } },
+    ])("measures a braced clause beside an interpolated string (#558): $lines", ({ lines, columns }) => {
+        expect(scanModuleImports(lines)[0].spanColumns).toEqual(columns);
+    });
+
     it("leaves a braced clause unmeasured when a comment splits its keyword (#558)", () => {
         const [clause] = scanModuleImports(["us<# #>ing {", "    Economy.Shop", "}; Y := 2"]);
         expect(clause).toMatchObject({ path: "Economy.Shop", endLine: 2 });

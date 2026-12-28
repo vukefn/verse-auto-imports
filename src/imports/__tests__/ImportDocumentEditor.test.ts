@@ -2402,6 +2402,27 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             expect(appliedText(input)).toBe(above ? `using { Features }\n${clause}code()` : `${clause}using { Features }\ncode()`);
         });
 
+        // The new import goes below the whole definition: inside the braces it
+        // would be a statement of the class body.
+        it.each([
+            { name: "after a multi-line clause", head: ["using {", "    Economy.Shop", "}; thing := class(base) {"], line: 2, character: 18 },
+            { name: "after a one-line clause", head: ["using { Economy.Shop }; thing := class(base) {"], line: 0, character: 39 },
+            { name: "with its brace on the next line", head: ["using { Economy.Shop }; thing := class(base)", "{"], line: 0, character: 39 },
+        ])("leaves a new import below a braced class body $name (#558)", async ({ head, line, character }) => {
+            mockConfig({
+                "behavior.preserveImportLocations": true,
+                "behavior.importGrouping": "none",
+                "behavior.sortImportsAlphabetically": true,
+            });
+            const definition = [...head, "    X:int = 1", "", "}"].join("\n");
+            const input = `${definition}\ncode()`;
+
+            const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"], reportedOn("using { Features }", line, character));
+
+            expect(written).toBe(1);
+            expect(appliedText(input)).toBe(`${definition}\nusing { Features }\ncode()`);
+        });
+
         // The compiler reports an unresolved path on the path line, so an import
         // is diagnosed over its whole span and not only on its first line.
         it("writes above the pair when the diagnostic is on its second line", async () => {

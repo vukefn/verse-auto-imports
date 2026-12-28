@@ -122,6 +122,11 @@ const CASES: ImportEditCase[] = [
         },
     },
     {
+        name: "error in a braced class that starts on the closing line of a using clause",
+        main: lines("using {", "    player_ui", "}; test_device := class(creative_device) {", "    Bar:health_bar = health_bar{}", "}"),
+        otherFiles: PLAYER_UI,
+    },
+    {
         name: "asset in a folder and asset in a folder below it",
         main: lines("using { /Verse.org/Assets }", "", "reward := class:", "    First():texture = coin", "    Second():texture = trophy"),
         assetsDigest: ASSETS_DIGEST,

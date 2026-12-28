@@ -6,7 +6,9 @@ import { ImportFormatter } from "./ImportFormatter";
 import { verifyOrganizedRewrite } from "./ImportRewriteGuard";
 import {
     allUsingPaths,
+    braceLeftOpen,
     classifyLines,
+    closingBrace,
     indentedBodyLine,
     indentedPairPathLine,
     LINE_SPLIT,
@@ -274,13 +276,14 @@ function attachedCommentStart(importStartLine: number, classifications: LineClas
 
 /**
  * The last line an import owns: its own statement, the body of any comment it
- * opens, the path line of an indented `using:` pair, and the lines indented
- * under a block opener on its line. A new import written at column 0 inside
- * that span would land in a comment or cut a body off from its opener.
+ * opens, the path line of an indented `using:` pair, and the body of a
+ * definition on its line, indented or in braces. A new import written at
+ * column 0 inside that span would land in a comment or cut a body off from its
+ * opener.
  *
  * The rules alternate because each can extend a span that another then extends
- * again. The pair rule goes first: only the opener line carries the `using:`,
- * so a comment hop taken before it would step past the opener.
+ * again. The pair and brace rules go first: only the opener line carries the
+ * `using:` or the `{`, so another rule taken before them would step past it.
  */
 function importSpanEnd(imp: ScannedImport, classifications: LineClassification[]): number {
     let end = imp.endLine;
@@ -288,6 +291,12 @@ function importSpanEnd(imp: ScannedImport, classifications: LineClassification[]
         const pathLine = indentedPairPathLine(classifications, end);
         if (pathLine > end) {
             end = pathLine;
+            continue;
+        }
+        const open = braceLeftOpen(classifications, end, "masked");
+        const close = open && closingBrace(classifications, open, "masked");
+        if (close) {
+            end = close.line;
             continue;
         }
         if (end + 1 < classifications.length && classifications[end + 1].continuesCommentAbove) {
