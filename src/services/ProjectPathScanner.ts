@@ -14,16 +14,13 @@ const SCAN_CONCURRENCY = 8;
  * A module head does not reach here: it opens a body this cannot bound, so the
  * scan takes it in its own branch beforehand.
  *
- * A receiver-style extension method is a function declared in this module, and
- * is indexed here where the two digest parsers deliberately skip it.
+ * A receiver-style extension method is a function declared in this module.
  *
- * An unclosed `(` is declined rather than guessed at. In a digest it can only
- * be a signature wrapping to the next line, which is why the digest parser
- * reads it as a function; this scan reads project source, where the same shape
- * is far more often a call wrapping inside a function body, and recording those
- * would fill the index with statements. The cost is a genuine module-scope
- * signature that wraps across lines, which is lost here - as it was by the
- * patterns this replaced, which needed a closing `)` and a `:` on one line.
+ * An unclosed `(` is declined rather than guessed at. In project source it is
+ * far more often a call wrapping inside a function body than a signature
+ * wrapping to the next line, and recording those would fill the index with
+ * statements. The cost is a genuine module-scope signature that wraps across
+ * lines, which is lost here.
  */
 function declarationType(head: DeclarationHead): ProjectPathNode["type"] | null {
     if (head.keyword) {

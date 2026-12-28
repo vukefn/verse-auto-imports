@@ -9,7 +9,6 @@ VS Code extension that auto-manages `using` imports in `.verse` files for UEFN, 
 - `npm test` — jest suite; `npx jest path/to.test.ts` for one file
 - `npm run test:compile` — runs auto-import and Optimize Imports on small Verse projects and compiles each result with the language server of the installed Epic Verse extension, or the one that `VERSE_LSP_PATH` names. Local only: CI has no server.
 - `npm run test:integration` — the extension from source in a real VS Code; `npm run test:integration:vsix` tests a packaged .vsix (`-- <path>`). Add `-- minimum` to the first one to use the oldest VS Code that `engines.vscode` permits
-- `npm run parse-digest` — regenerate the precompiled digest data
 - `npx vsce package` — build the .vsix with the locked `vsce`
 
 No lint script. For what no test covers, smoke-test manually with F5 (Extension Development Host).
@@ -20,9 +19,8 @@ Read the code for structure. These are the things reading one file won't tell yo
 
 - Run `npm run test:compile` before you change import code (`src/imports/`, `src/diagnostics/`) and again after: unit tests check the text of an edit, and only this command shows that the result compiles. A case marked with an issue number in `src/test-compile/importEdits.compile.ts` is known to fail; when your change makes it pass, the command fails until you remove the mark.
 - Go through the `ImportHandler` facade, never its internals (`ImportSuggestionExtractor`, `ImportFormatter`, `ImportDocumentEditor`).
-- In `ImportSuggestionExtractor`, pattern-match order is load-bearing: the `behavior.ambiguousImports` mapping (unless the message lists paths and none can be it), then multi-option before single-option before digest lookup. "Could be one of many types" stands outside that order: its modules are already imported, so it yields qualified names and no import. A new pattern must not shadow an existing one.
+- In `ImportSuggestionExtractor`, pattern-match order is load-bearing: the `behavior.ambiguousImports` mapping (unless the message lists paths and none can be it), then multi-option before single-option. "Could be one of many types" stands outside that order: its modules are already imported, so it yields qualified names and no import. A new pattern must not shadow an existing one.
 - `using` has two meanings: module imports (path starts with `/` or contains `.`) vs local-scope using (bare identifiers). `ImportFormatter.isModuleImport()` decides by content, and the indented `using:` style needs the next line to classify. Getting this wrong has caused real bugs.
-- `npm run parse-digest` reads `src/utils/*.digest.verse` and writes `src/data/*.digest.json`. The `.verse` files are the checked-in input, copied in from a UEFN build or from `vz-creates/uefn` — replacing them by hand is how the bundled API surface is refreshed. The `.json` files are the generated output; never hand-edit those.
 
 ## Code style
 

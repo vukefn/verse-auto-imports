@@ -50,7 +50,7 @@ body:
     id: uefn-version
     attributes:
       label: UEFN / Fortnite version
-      description: The UEFN build the project is on, from UEFN Help -> About or the Epic Games Launcher. The digest format changes between builds, so this matters for triage.
+      description: The UEFN build the project is on, from UEFN Help -> About or the Epic Games Launcher. The compiler's messages change between builds, so this matters for triage.
       placeholder: e.g. 41.10
     validations:
       required: true

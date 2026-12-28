@@ -65,14 +65,10 @@ describe("extension activation", () => {
         assert.ok(openedProjectFiles.includes("r538_scan/declares.verse"), "the conversion did not scan the project");
     });
 
-    it("activates even though the project's Assets.digest.verse cannot exist", async () => {
-        // The fixture .uefnproject title is VerseAutoImportsIntegrationHarness,
-        // so the %LOCALAPPDATA% UnrealEditorFortnite digest path resolves to a
-        // directory no UEFN install has. Activation must have degraded
-        // gracefully; auto-import still working is asserted by the auto-import
-        // suite against the same workspace.
-        const extension = vscode.extensions.getExtension(EXTENSION_ID);
-        assert.ok(extension, `${EXTENSION_ID} not found in the test host`);
-        assert.strictEqual(extension.isActive, true, "extension should be active despite the missing assets digest");
+    it("activates with a value for the removed useDigestFiles setting", () => {
+        const setting = vscode.workspace.getConfiguration("verseAutoImports").inspect("experimental.useDigestFiles");
+        assert.strictEqual(setting?.workspaceValue, true, "the fixture workspace should still set the removed setting");
+        assert.strictEqual(setting?.defaultValue, undefined, "the extension should no longer register the setting");
+        assert.strictEqual(vscode.extensions.getExtension(EXTENSION_ID)?.isActive, true);
     });
 });

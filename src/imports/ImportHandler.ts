@@ -1,6 +1,5 @@
 import * as vscode from "vscode";
 import { DiagnosticPosition, DiagnosticPositionsByPath, DiagnosticPositionsByStatement, ImportSuggestion, MissingImports, QualifiedNameReplacement, QualifiedNameSuggestion } from "../types";
-import { AssetsDigestParser } from "../services";
 import { EditFailure, EditOutcome } from "./EditOutcome";
 import { ImportFormatter } from "./ImportFormatter";
 import { ImportSuggestionExtractor } from "./ImportSuggestionExtractor";
@@ -10,23 +9,17 @@ import { ImportDocumentEditor } from "./ImportDocumentEditor";
  * The way in to import handling: suggestion extraction, document editing and
  * formatting behind one object.
  *
- * Go through this rather than around it. It is the only place the extension
- * context and the assets digest parser are threaded into
- * ImportSuggestionExtractor, so an extractor built directly gets whichever of
- * the two the caller remembered to pass.
+ * Go through this rather than around it: the parts read and write one syntax
+ * because they share the formatter that this builds.
  */
 export class ImportHandler {
     private formatter: ImportFormatter;
     private suggestionExtractor: ImportSuggestionExtractor;
     private documentEditor: ImportDocumentEditor;
 
-    constructor(
-        private outputChannel: vscode.OutputChannel,
-        assetsDigestParser?: AssetsDigestParser,
-        extensionContext?: vscode.ExtensionContext,
-    ) {
+    constructor(private outputChannel: vscode.OutputChannel) {
         this.formatter = new ImportFormatter();
-        this.suggestionExtractor = new ImportSuggestionExtractor(outputChannel, this.formatter, assetsDigestParser, extensionContext);
+        this.suggestionExtractor = new ImportSuggestionExtractor(this.formatter);
         this.documentEditor = new ImportDocumentEditor(outputChannel, this.formatter);
     }
 

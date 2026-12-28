@@ -22,7 +22,6 @@ describe("commands and snooze (playbook T7/T8)", () => {
             "verseAutoImports.toggleAutoImport",
             "verseAutoImports.togglePreserveLocations",
             "verseAutoImports.toggleImportSyntax",
-            "verseAutoImports.toggleDigestFiles",
             "verseAutoImports.toggleFullPathCodeLens",
             "verseAutoImports.snoozeAutoImport",
             "verseAutoImports.cancelSnooze",

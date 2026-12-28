@@ -2,18 +2,19 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import { pathToFileURL } from "url";
-import { BUNDLED_DIGEST_NAMES, digestSourceFile } from "../services/digestManifest";
 
 /** The folder with Epic's built-in digests that every test project compiles against. */
-const DIGEST_FOLDER = path.join(__dirname, "..", "utils");
+const DIGEST_FOLDER = path.join(__dirname, "..", "..", "test-fixtures", "digests");
+
+const DIGEST_NAMES = ["Fortnite", "Verse", "UnrealEngine"] as const;
 
 /** The Verse path of the test project, which its `Content` folder answers to. */
-const PROJECT_VERSE_PATH = "/vukefn@fortnite.com/CompileTest";
+export const PROJECT_VERSE_PATH = "/vukefn@fortnite.com/CompileTest";
 
 const PROJECT_NAME = "CompileTest";
 
 /** The packages each built-in digest compiles against. */
-const DIGEST_DEPENDENCIES: Record<(typeof BUNDLED_DIGEST_NAMES)[number], string[]> = {
+const DIGEST_DEPENDENCIES: Record<(typeof DIGEST_NAMES)[number], string[]> = {
     Verse: [],
     UnrealEngine: ["Verse"],
     Fortnite: ["UnrealEngine", "Verse"],
@@ -29,20 +30,24 @@ export interface VerseProject {
     workspaceFolders: { name: string; uri: string }[];
 }
 
-/** Writes a project with `sources` to a temp folder, and removes it after `use`. */
-export async function withVerseProject<T>(sources: VerseSources, use: (project: VerseProject) => Promise<T>): Promise<T> {
+/**
+ * Writes a project with `sources` to a temp folder, and removes it after `use`.
+ *
+ * @param assetsDigest What UEFN generates for the project's assets.
+ */
+export async function withVerseProject<T>(sources: VerseSources, assetsDigest: string, use: (project: VerseProject) => Promise<T>): Promise<T> {
     // Resolved, because the temp folder can be a short (8.3) name on Windows,
     // and the server publishes diagnostics under the long one.
     const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "verse-compile-test-")));
     try {
-        return await use(writeProject(root, sources));
+        return await use(writeProject(root, sources, assetsDigest));
     } finally {
         // Retried: Windows keeps the server's handles for a moment after it ends.
         fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
 }
 
-function writeProject(root: string, sources: VerseSources): VerseProject {
+function writeProject(root: string, sources: VerseSources, assetsDigest: string): VerseProject {
     const contentFolder = path.join(root, "Content");
     const assetsFolder = path.join(root, "Digests", `${PROJECT_NAME}-Assets`);
     const digestFolder = path.join(root, "Digests", "BuiltIn");
@@ -55,20 +60,21 @@ function writeProject(root: string, sources: VerseSources): VerseProject {
         fs.writeFileSync(file, text);
     }
 
+    fs.writeFileSync(path.join(assetsFolder, `${PROJECT_NAME}-Assets.digest.verse`), assetsDigest);
+
     // A package is a folder, and a file found twice declares everything twice,
     // so each digest gets a folder of its own.
-    for (const name of BUNDLED_DIGEST_NAMES) {
+    for (const name of DIGEST_NAMES) {
         fs.mkdirSync(path.join(digestFolder, name), { recursive: true });
-        fs.copyFileSync(path.join(DIGEST_FOLDER, digestSourceFile(name)), path.join(digestFolder, name, digestSourceFile(name)));
+        const file = `${name}.digest.verse`;
+        fs.copyFileSync(path.join(DIGEST_FOLDER, file), path.join(digestFolder, name, file));
     }
 
     const assetsPackage = `${PROJECT_NAME}/Assets`;
     const packages = [
-        versePackage(PROJECT_NAME, contentFolder, PROJECT_VERSE_PATH, "PublicUser", [assetsPackage, ...BUNDLED_DIGEST_NAMES], { role: "Source", verseVersion: 1 }),
-        versePackage(assetsPackage, assetsFolder, PROJECT_VERSE_PATH, "InternalUser", [...BUNDLED_DIGEST_NAMES], { verseVersion: 1, treatModulesAsImplicit: true }),
-        ...BUNDLED_DIGEST_NAMES.map((name) =>
-            versePackage(name, path.join(digestFolder, name), `/${name}.${name === "Verse" ? "org" : "com"}`, "PublicAPI", DIGEST_DEPENDENCIES[name], { vniDestDir: name }),
-        ),
+        versePackage(PROJECT_NAME, contentFolder, PROJECT_VERSE_PATH, "PublicUser", [assetsPackage, ...DIGEST_NAMES], { role: "Source", verseVersion: 1 }),
+        versePackage(assetsPackage, assetsFolder, PROJECT_VERSE_PATH, "InternalUser", [...DIGEST_NAMES], { verseVersion: 1, treatModulesAsImplicit: true }),
+        ...DIGEST_NAMES.map((name) => versePackage(name, path.join(digestFolder, name), `/${name}.${name === "Verse" ? "org" : "com"}`, "PublicAPI", DIGEST_DEPENDENCIES[name], { vniDestDir: name })),
     ];
     fs.writeFileSync(path.join(projectFolder, `${PROJECT_NAME}.vproject`), JSON.stringify({ packages, maxNumPersistentVars: 6 }, null, 4));
 

@@ -48,9 +48,6 @@ export class DiagnosticsHandler {
         // lose suppression silently at runtime instead of failing the build.
         private isAutoImportSuppressed: (uri: vscode.Uri) => boolean,
     ) {
-        // Injected rather than constructed so the auto-import path resolves
-        // through the same handler as quick fixes; one built here would carry
-        // neither the extension context nor the assets digest parser.
         this.importHandler = importHandler;
         logger.debug("DiagnosticsHandler", `Initialized with ${this.delayMs}ms delay`);
     }

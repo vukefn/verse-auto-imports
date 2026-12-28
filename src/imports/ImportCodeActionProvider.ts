@@ -46,9 +46,9 @@ export class ImportCodeActionProvider implements vscode.CodeActionProvider {
 
         for (const diagnostic of context.diagnostics) {
             // Every cursor move near a diagnostic re-requests code actions, so
-            // the extraction below - which can reach the digest lookup - runs
-            // once per diagnostic for requests already superseded. Stop before
-            // paying it for a result the editor will discard.
+            // the extraction below runs once per diagnostic for requests already
+            // superseded. Stop before paying it for a result the editor will
+            // discard.
             if (token.isCancellationRequested) {
                 return undefined;
             }

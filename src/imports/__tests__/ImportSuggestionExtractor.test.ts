@@ -5,7 +5,6 @@ import * as vscode from "vscode";
 describe("ImportSuggestionExtractor", () => {
     let extractor: ImportSuggestionExtractor;
     let formatter: ImportFormatter;
-    let outputChannel: vscode.OutputChannel;
 
     /**
      * A diagnostic carries a range in the real API, and extraction reads its
@@ -16,9 +15,8 @@ describe("ImportSuggestionExtractor", () => {
         ({ message, range: new vscode.Range(new vscode.Position(line, character), new vscode.Position(line, character + 1)) }) as vscode.Diagnostic;
 
     beforeEach(() => {
-        outputChannel = vscode.window.createOutputChannel("test");
         formatter = new ImportFormatter();
-        extractor = new ImportSuggestionExtractor(outputChannel, formatter);
+        extractor = new ImportSuggestionExtractor(formatter);
     });
 
     describe("extractImportSuggestions", () => {

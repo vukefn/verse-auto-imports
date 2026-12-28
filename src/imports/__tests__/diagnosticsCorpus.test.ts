@@ -49,8 +49,7 @@ describe("diagnostics corpus", () => {
             let extractor: ImportSuggestionExtractor;
 
             beforeEach(() => {
-                const outputChannel = vscode.window.createOutputChannel("test");
-                extractor = new ImportSuggestionExtractor(outputChannel, new ImportFormatter());
+                extractor = new ImportSuggestionExtractor(new ImportFormatter());
             });
 
             it.each(corpus.entries.map((entry) => [entry.id, entry] as const))("%s: suggestion extraction", async (_id, entry) => {

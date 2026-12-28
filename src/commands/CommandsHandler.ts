@@ -340,7 +340,6 @@ export class CommandsHandler {
             ["verseAutoImports.toggleAutoImport", this.toggleAutoImport.bind(this)],
             ["verseAutoImports.togglePreserveLocations", this.togglePreserveLocations.bind(this)],
             ["verseAutoImports.toggleImportSyntax", this.toggleImportSyntax.bind(this)],
-            ["verseAutoImports.toggleDigestFiles", this.toggleDigestFiles.bind(this)],
             ["verseAutoImports.toggleFullPathCodeLens", this.toggleFullPathCodeLens.bind(this)],
         ];
     }
@@ -350,7 +349,7 @@ export class CommandsHandler {
      * already overrides it, then refreshes the status bar.
      *
      * Reports its own failures and swallows what it reports, so none of the
-     * five toggle commands built on it rejects. The refresh is inside that
+     * four toggle commands built on it rejects. The refresh is inside that
      * guard too, which means a failure it reports may be one where the setting
      * was written and only the status bar did not follow.
      *
@@ -384,10 +383,6 @@ export class CommandsHandler {
 
     async toggleImportSyntax(): Promise<void> {
         await this.toggleConfig<string>("behavior.importSyntax", (current) => (current === "curly" ? "dot" : "curly"));
-    }
-
-    async toggleDigestFiles(): Promise<void> {
-        await this.toggleConfig<boolean>("experimental.useDigestFiles");
     }
 
     async toggleFullPathCodeLens(): Promise<void> {

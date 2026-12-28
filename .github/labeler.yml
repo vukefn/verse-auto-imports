@@ -23,27 +23,14 @@
       - any-glob-to-any-file:
           - "src/diagnostics/**"
 
-"area/digest":
-  - changed-files:
-      - any-glob-to-any-file:
-          - "src/services/DigestParser.ts"
-          - "src/services/AssetsDigestParser.ts"
-          - "src/services/PrecompiledDigestLoader.ts"
-          - "src/services/moduleLocationLookup.ts"
-          - "src/services/__tests__/DigestParser*"
-          - "src/services/__tests__/AssetsDigestParser*"
-          - "src/services/__tests__/PrecompiledDigestLoader*"
-          - "src/services/__tests__/moduleLocationLookup*"
-          - "src/data/**"
-          - "src/scripts/**"
-          - "src/utils/*.digest.verse"
-
 "area/project-detection":
   - changed-files:
       - any-glob-to-any-file:
           - "src/project/**"
           - "src/services/ProjectPath*.ts"
+          - "src/services/moduleLocationLookup.ts"
           - "src/services/__tests__/ProjectPath*"
+          - "src/services/__tests__/moduleLocationLookup*"
           - "src/types/projectCache.ts"
 
 # "area/config" is for issues only, set by hand. It has no entry here because

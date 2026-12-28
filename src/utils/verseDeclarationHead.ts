@@ -17,8 +17,7 @@
  *
  * **Comments and literals are the caller's problem.** This takes a trimmed line
  * and reads every character of it as code, so a caller whose input may hold a
- * comment or a string must mask first - `ProjectPathScanner` does, and the two
- * digest parsers read through `readDigestStatements`, which does. The cost
+ * comment or a string must mask first, as `ProjectPathScanner` does. The cost
  * of not masking is a paren or a keyword inside a string literal on the head
  * line being read as structure.
  *
@@ -37,7 +36,7 @@
  * - **A parameter list holds general expressions and nests to any depth**, so it
  *   is walked for its matching `)` rather than matched by a regex: `Paren :=
  *   '(' List ')' Space`, and a parameter may itself be an invocation carrying
- *   another paren group. Any fixed depth would hold only until a digest refresh
+ *   another paren group. Any fixed depth would hold only until a declaration
  *   exceeded it. `GetComponent<public>(component_type:castable_subtype(component))<transacts>:`
  *   is the shape that breaks a `\([^)]*\)`.
  * - **A macro body opens in any of the three styles Verse gives a macro**, so a
@@ -88,12 +87,6 @@ export interface DeclarationHead {
     params: string | null;
     /** What follows the head: `:=` declares, `:` types, `(` is an unclosed parameter list. */
     operator: ":=" | ":" | "(";
-    /**
-     * The index just past {@link DeclarationHead.operator}, so a caller can read
-     * the declaration's right-hand side without re-deriving where the head
-     * ended.
-     */
-    end: number;
     /** The declaration keyword after `:=`, or null where none follows one. */
     keyword: DeclarationKeyword | null;
     /** The specifier groups written on the keyword, verbatim, or "". */
@@ -107,8 +100,7 @@ export interface DeclarationHead {
     /**
      * The receiver of a receiver-style extension method, with its parentheses
      * (`(Prop:creative_prop)`), or null. Whether such a head declares an
-     * importable name is the caller's policy, and the two digest parsers and the
-     * project scan deliberately answer it differently.
+     * importable name is the caller's policy.
      */
     receiver: string | null;
 }
@@ -171,7 +163,7 @@ export function matchDeclarationHead(line: string): DeclarationHead | null {
     const specifiers = nameHead[2];
     cursor += nameHead[0].length;
 
-    const head = (rest: Partial<DeclarationHead> & Pick<DeclarationHead, "operator" | "end">): DeclarationHead => ({
+    const head = (rest: Partial<DeclarationHead> & Pick<DeclarationHead, "operator">): DeclarationHead => ({
         name,
         specifiers,
         params: null,
@@ -190,7 +182,7 @@ export function matchDeclarationHead(line: string): DeclarationHead | null {
             // An unclosed list is a signature continuing on the line below. The
             // head is still a declaration, and reporting the bare `(` is what
             // lets a caller record it as a function rather than lose it.
-            return head({ operator: "(", end: cursor + 1 });
+            return head({ operator: "(" });
         }
         params = line.slice(cursor, afterParams);
         cursor = afterParams;
@@ -214,15 +206,14 @@ export function matchDeclarationHead(line: string): DeclarationHead | null {
         return null;
     }
 
-    const end = cursor;
     if (operator !== ":=") {
-        return head({ params, operator, end });
+        return head({ params, operator });
     }
 
     cursor = skipSpace(line, cursor);
     const keywordMatch = line.slice(cursor).match(KEYWORD_RE);
     if (!keywordMatch) {
-        return head({ params, operator, end });
+        return head({ params, operator });
     }
     const keyword = keywordMatch[1] as DeclarationKeyword;
     let afterKeyword = cursor + keywordMatch[0].length;
@@ -236,21 +227,21 @@ export function matchDeclarationHead(line: string): DeclarationHead | null {
     if (line[afterKeyword] === "(") {
         const afterSuper = skipParenGroup(line, afterKeyword);
         if (afterSuper === -1) {
-            return head({ params, operator, end });
+            return head({ params, operator });
         }
         afterKeyword = afterSuper;
     }
 
     afterKeyword = skipSpace(line, afterKeyword);
     if (afterKeyword === line.length) {
-        return head({ params, operator, end, keyword, keywordSpecifiers, bodyTerminator: null });
+        return head({ params, operator, keyword, keywordSpecifiers, bodyTerminator: null });
     }
     if (!BODY_TERMINATORS.has(line[afterKeyword])) {
         // The keyword opens no body here, so the line declares no type of that
         // kind - it is an ordinary declaration whose value happens to start with
         // the word. Falling through rather than matching is what keeps
         // `Items := classify_items(X)` from recording a class.
-        return head({ params, operator, end });
+        return head({ params, operator });
     }
-    return head({ params, operator, end, keyword, keywordSpecifiers, bodyTerminator: line[afterKeyword] });
+    return head({ params, operator, keyword, keywordSpecifiers, bodyTerminator: line[afterKeyword] });
 }

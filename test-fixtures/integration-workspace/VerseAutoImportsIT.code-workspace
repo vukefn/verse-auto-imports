@@ -22,6 +22,8 @@
         // the intended resolution order (issue #76 regression coverage relies
         // on autoImportDebounceDelay governing the debounce on its own).
         "verseAutoImports.general.autoImportDebounceDelay": 100,
+        // A setting of earlier versions, which must not stop activation.
+        "verseAutoImports.experimental.useDigestFiles": true,
         "files.autoSave": "off",
     },
 }

@@ -1,7 +1,6 @@
 import * as vscode from "vscode";
 import { logger, settingsFor } from "../utils";
 import { DiagnosticPosition, ImportSuggestion, ImportSuggestionSource, ImportConfidence, MissingImports, QualifiedNameSuggestion } from "../types";
-import { DigestParser, AssetsDigestParser } from "../services";
 import { ImportFormatter } from "./ImportFormatter";
 
 // Each entry is documented by the compiler text it matches, since the message
@@ -83,15 +82,7 @@ type DiagnosticClassification =
  * menu and Optimize Imports.
  */
 export class ImportSuggestionExtractor {
-    private readonly digestParser: DigestParser;
-    private readonly formatter: ImportFormatter;
-    private readonly assetsDigestParser: AssetsDigestParser | null;
-
-    constructor(outputChannel: vscode.OutputChannel, formatter: ImportFormatter, assetsDigestParser?: AssetsDigestParser, extensionContext?: vscode.ExtensionContext) {
-        this.digestParser = new DigestParser(outputChannel, extensionContext);
-        this.formatter = formatter;
-        this.assetsDigestParser = assetsDigestParser || null;
-    }
+    constructor(private readonly formatter: ImportFormatter) {}
 
     /** Every path written as `using { /Path }` in the text. */
     private extractUsingPaths(text: string): string[] {
@@ -131,14 +122,13 @@ export class ImportSuggestionExtractor {
     }
 
     /**
-     * The split normally falls before the last segment. An intermediate segment
-     * that names a known asset class moves it earlier, since everything from
-     * that class onward addresses members rather than modules.
+     * The split falls before the last segment, which is always the identifier
+     * being referenced and never a module.
      *
      * Null when the name is not a dotted identifier chain, or carries no module
      * part at all.
      *
-     * @param fullName e.g. "MyGame.UI.UI_Widget.ClassName"
+     * @param fullName e.g. "MyGame.UI.ClassName"
      */
     private splitModulePathAndClass(fullName: string): { modulePath: string; className: string } | null {
         // "Did you mean" captures raw sentence text, so trailing punctuation
@@ -150,29 +140,10 @@ export class ImportSuggestionExtractor {
             return null;
         }
 
-        const parts = fullName.split(".");
-        if (parts.length < 2) {
+        const lastDotIndex = fullName.lastIndexOf(".");
+        if (lastDotIndex === -1) {
             return null;
         }
-
-        // Backwards from the second-to-last segment: the last is always taken to
-        // be the identifier being referenced, never a module.
-        for (let i = parts.length - 2; i > 0; i--) {
-            const segment = parts[i];
-
-            if (this.assetsDigestParser?.isAssetClassName(segment)) {
-                const modulePath = parts.slice(0, i).join(".");
-                const className = parts[parts.length - 1];
-
-                logger.debug("ImportSuggestionExtractor", `Found asset class '${segment}' in path '${fullName}'. Module: ${modulePath}, Class: ${className}`);
-
-                return { modulePath, className };
-            }
-        }
-
-        // No asset class in between: the last segment is the class and
-        // everything before it the module.
-        const lastDotIndex = fullName.lastIndexOf(".");
         return {
             modulePath: fullName.substring(0, lastDotIndex),
             className: fullName.substring(lastDotIndex + 1),
@@ -197,8 +168,7 @@ export class ImportSuggestionExtractor {
                 candidates.push({ path: option, description: `Import from ${option}` });
                 continue;
             }
-            // A fully qualified name, "Module.ClassName" or
-            // "Module.AssetClass.Member".
+            // A qualified name, "Module.ClassName".
             const result = this.splitModulePathAndClass(option);
             if (result && result.modulePath) {
                 candidates.push({ path: result.modulePath, description: `${result.className} from ${result.modulePath}` });
@@ -350,8 +320,7 @@ export class ImportSuggestionExtractor {
         }
 
         // An unknown identifier with no inline path. The consumer decides how to
-        // resolve it: configured mapping, digest lookup, or the inferred
-        // "Did you mean" path.
+        // resolve it: configured mapping, or the inferred "Did you mean" path.
         const unknownMatch = errorMessage.match(PATTERNS.UNKNOWN_IDENTIFIER);
         if (unknownMatch) {
             const inferred = this.inferFromDidYouMean(errorMessage);
@@ -430,57 +399,14 @@ export class ImportSuggestionExtractor {
     }
 
     /**
-     * The import suggestions the digest files offer for an identifier. Empty
-     * unless `experimental.useDigestFiles` is on, and empty rather than
-     * throwing when the lookup fails.
-     *
-     * Always high confidence: the lookup matches the identifier exactly, so an
-     * entry it returns declares the name the compiler could not resolve.
-     */
-    private async lookupIdentifierInDigest(identifier: string, resource?: vscode.Uri): Promise<ImportSuggestion[]> {
-        const config = settingsFor(resource);
-        const useDigestFiles = config.get<boolean>("experimental.useDigestFiles", false);
-        const preferDotSyntax = config.get<string>("behavior.importSyntax", "curly") === "dot";
-
-        if (!useDigestFiles) {
-            return [];
-        }
-
-        try {
-            const digestEntries = await this.digestParser.lookupIdentifier(identifier);
-            const suggestions: ImportSuggestion[] = [];
-
-            for (const entry of digestEntries) {
-                if (!entry.modulePath) {
-                    continue;
-                }
-
-                const importStatement = this.formatter.formatImportStatement(entry.modulePath, preferDotSyntax);
-                const description = `${entry.type} from ${entry.modulePath}`;
-
-                suggestions.push(this.createImportSuggestion(importStatement, "digest_lookup", "high", description));
-            }
-
-            if (suggestions.length > 0) {
-                logger.debug("ImportSuggestionExtractor", `Found ${suggestions.length} digest-based suggestions for: ${identifier}`);
-            }
-
-            return suggestions;
-        } catch (error) {
-            logger.error("ImportSuggestionExtractor", `Error looking up identifier in digest`, error);
-            return [];
-        }
-    }
-
-    /**
      * Every import suggestion a single compiler message supports, ambiguous
      * ones included - the quick-fix menu is where the user picks between them.
      *
      * An unknown identifier is resolved in a fixed order: a configured
      * ambiguous mapping first, then the paths the message states, then the
-     * digest lookup, then the path inferred from a "Did you mean". A mapping
-     * that the message rules out is skipped, and one that applies comes first,
-     * marked `isConfigured`, with the other stated paths behind it.
+     * path inferred from a "Did you mean". A mapping that the message rules out
+     * is skipped, and one that applies comes first, marked `isConfigured`, with
+     * the other stated paths behind it.
      *
      * Empty for an identifier that several imported modules declare, which
      * extractQualifiedNameSuggestions answers instead.
@@ -525,13 +451,7 @@ export class ImportSuggestionExtractor {
                 logger.debug("ImportSuggestionExtractor", `Found single import path: ${classification.candidate.path}`);
                 return [this.suggestCandidate(classification.candidate, preferDotSyntax)];
 
-            case "identifier": {
-                const digestSuggestions = await this.lookupIdentifierInDigest(classification.identifier, resource);
-                if (digestSuggestions.length > 0) {
-                    logger.debug("ImportSuggestionExtractor", `Found digest-based suggestions for unknown identifier: ${classification.identifier}`);
-                    return digestSuggestions;
-                }
-
+            case "identifier":
                 if (classification.inferred) {
                     logger.debug("ImportSuggestionExtractor", `Inferred import path: ${classification.inferred.path}`);
                     return [this.suggestCandidate(classification.inferred, preferDotSyntax)];
@@ -539,7 +459,6 @@ export class ImportSuggestionExtractor {
 
                 logger.debug("ImportSuggestionExtractor", "No import suggestions found in error message");
                 return [];
-            }
 
             default: {
                 const exhaustive: never = classification;

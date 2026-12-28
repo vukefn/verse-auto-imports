@@ -1,13 +1,13 @@
 import * as fs from "fs";
 import * as vscode from "vscode";
 import { ProjectPathHandler } from "../project";
-import { AssetsDigestParser, ProjectPathCache } from "../services";
+import { ProjectPathCache } from "../services";
 
 /**
  * Regression test for issue #376 at the wiring the extension activates: in the
  * UEFN-generated multi-root workspace the `.uefnproject` sits outside every
  * workspace folder, and a mid-session change to it - a rename, UEFN rewriting
- * bindings - must still reach all three identity consumers. Before the fix
+ * bindings - must still reach every identity consumer. Before the fix
  * each component watched `**\/*.uefnproject` with its own string glob, which
  * reports nothing outside the workspace folders, so the change was never
  * observed and the stale identity was served for the rest of the session.
@@ -46,8 +46,6 @@ describe("project identity change in the UEFN multi-root shape", () => {
 
     /** The title the `.uefnproject` currently carries; the test renames it. */
     let projectTitle: string;
-    /** Digest paths the parser has read, so a re-resolve can be asserted. */
-    let digestReads: string[];
 
     const forwardSlashed = (fsPath: string) => fsPath.replace(/\\/g, "/").replace(/\/+$/, "");
 
@@ -58,10 +56,9 @@ describe("project identity change in the UEFN multi-root shape", () => {
         (vscode.workspace as unknown as { workspaceFolders: unknown }).workspaceFolders = undefined;
     });
 
-    it("a .uefnproject rename outside the workspace folders reaches identity, cache and digest", async () => {
+    it("a .uefnproject rename outside the workspace folders reaches identity and cache", async () => {
         jest.useFakeTimers();
         projectTitle = "MyGame";
-        digestReads = [];
 
         (vscode.workspace as unknown as { workspaceFolders: unknown }).workspaceFolders = [{ uri: vscode.Uri.file(CONTENT_ROOT), name: "Content", index: 0 }];
 
@@ -72,34 +69,27 @@ describe("project identity change in the UEFN multi-root shape", () => {
             return forwardSlashed(target.fsPath) === PROJECT_ROOT ? [["Project.uefnproject", vscode.FileType.File]] : [];
         });
 
-        jest.spyOn(fs, "existsSync").mockImplementation((target) => String(target).endsWith("Assets.digest.verse") && String(target).includes(projectTitle));
         jest.spyOn(fs, "readFileSync").mockImplementation(((target: string): string => {
-            const requested = forwardSlashed(String(target));
-            if (requested === PROJECT_FILE) {
-                return JSON.stringify({ title: projectTitle, bindings: { projectVersePath: `/mygame@fortnite.com/${projectTitle.toLowerCase()}` } });
+            if (forwardSlashed(String(target)) !== PROJECT_FILE) {
+                throw new Error(`Unexpected read: ${target}`);
             }
-            digestReads.push(requested);
-            return "SomeAsset := class(material):";
+            return JSON.stringify({ title: projectTitle, bindings: { projectVersePath: `/mygame@fortnite.com/${projectTitle.toLowerCase()}` } });
         }) as unknown as typeof fs.readFileSync);
 
         const outputChannel = vscode.window.createOutputChannel("test");
         const handler = new ProjectPathHandler(outputChannel);
-        const parser = new AssetsDigestParser(outputChannel, handler);
         const cache = new ProjectPathCache({ workspaceState: new FakeMemento() } as unknown as CacheParams[0], outputChannel as unknown as CacheParams[1], handler);
 
-        // Activation order: both caches start loading off the activation path,
-        // then the watcher wiring runs, as in extension.ts. The path cache
-        // scans at the first lookup.
-        const populated = parser.ensureCachePopulated();
+        // Activation order: the cache starts loading off the activation path,
+        // then the watcher wiring runs, as in extension.ts. The cache scans at
+        // the first lookup.
         const initialized = cache.initialize();
-        const subscriptions = [handler.setupFileWatcher(), parser.setupFileWatcher(), cache.setupFileWatchers()];
-        await populated;
+        const subscriptions = [handler.setupFileWatcher(), cache.setupFileWatchers()];
         await initialized;
         await cache.lookupModuleLocations("Inventory");
 
         expect(cache.getStats().loaded).toBe(true);
         expect(cache.getStats().projectName).toBe("MyGame");
-        expect(digestReads.some((read) => read.includes("MyGame"))).toBe(true);
 
         // The handler anchored a watcher to the project's own directory; the
         // string-glob watchers cannot fire for it.
@@ -110,14 +100,12 @@ describe("project identity change in the UEFN multi-root shape", () => {
 
         // UEFN rewrites the project file mid-session: a rename.
         projectTitle = "RenamedGame";
-        digestReads = [];
         anchored[0].fireChange(PROJECT_FILE);
         await jest.advanceTimersByTimeAsync(1000);
 
         expect(await handler.getProjectName()).toBe("RenamedGame");
         await cache.lookupModuleLocations("Inventory");
         expect(cache.getStats().projectName).toBe("RenamedGame");
-        expect(digestReads.some((read) => read.includes("RenamedGame"))).toBe(true);
 
         subscriptions.forEach((subscription) => subscription.dispose());
     });
