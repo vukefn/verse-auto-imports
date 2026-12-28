@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 import { DiagnosticPosition, DiagnosticPositionsByPath, DiagnosticPositionsByStatement, ImportSuggestion, MissingImports, QualifiedNameSuggestion } from "../types";
 import { AssetsDigestParser } from "../services";
+import { EditFailure, EditOutcome } from "./EditOutcome";
 import { ImportFormatter } from "./ImportFormatter";
 import { ImportSuggestionExtractor } from "./ImportSuggestionExtractor";
 import { ImportDocumentEditor } from "./ImportDocumentEditor";
@@ -43,8 +44,8 @@ export class ImportHandler {
         return this.suggestionExtractor.extractQualifiedNameSuggestions(errorMessage, resource);
     }
 
-    /** @returns The number of imports written, 0 when none was missing, or null when the edit was refused. */
-    async addImportsToDocument(document: vscode.TextDocument, importStatements: string[], diagnosticPositionsByStatement?: DiagnosticPositionsByStatement): Promise<number | null> {
+    /** @returns The number of imports written, 0 when none was missing, or why the document was left unchanged. */
+    async addImportsToDocument(document: vscode.TextDocument, importStatements: string[], diagnosticPositionsByStatement?: DiagnosticPositionsByStatement): Promise<number | EditFailure> {
         return this.documentEditor.addImportsToDocument(document, importStatements, diagnosticPositionsByStatement);
     }
 
@@ -59,7 +60,7 @@ export class ImportHandler {
      *   resolves, and an added path can land below the statement it was added
      *   for.
      */
-    async organizeImports(document: vscode.TextDocument, additionalPaths: string[], diagnosticPositionsByPath?: DiagnosticPositionsByPath): Promise<boolean> {
+    async organizeImports(document: vscode.TextDocument, additionalPaths: string[], diagnosticPositionsByPath?: DiagnosticPositionsByPath): Promise<EditOutcome> {
         return this.documentEditor.organizeImports(document, additionalPaths, diagnosticPositionsByPath);
     }
 
@@ -73,9 +74,9 @@ export class ImportHandler {
 
     /**
      * Moves an import of the file directly above the import that the diagnostic
-     * reports on. False when the document did not change.
+     * reports on. Rejected also when the document no longer has a move to make.
      */
-    async moveImportUp(document: vscode.TextDocument, importStatement: string, diagnosticPosition: DiagnosticPosition): Promise<boolean> {
+    async moveImportUp(document: vscode.TextDocument, importStatement: string, diagnosticPosition: DiagnosticPosition): Promise<EditOutcome> {
         return this.documentEditor.moveImportUp(document, importStatement, diagnosticPosition);
     }
 

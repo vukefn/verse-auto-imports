@@ -29,7 +29,7 @@ function setActiveEditor(editor: vscode.TextEditor | undefined): void {
 function makeHandler(importHandlerOverrides: Partial<ImportHandler>): CommandsHandler {
     const importHandler = {
         addImportsToDocument: jest.fn().mockResolvedValue(1),
-        organizeImports: jest.fn().mockResolvedValue(true),
+        organizeImports: jest.fn().mockResolvedValue("applied"),
         extractImportsFromDiagnostics: jest.fn().mockReturnValue({ paths: [], diagnosticPositionsByPath: new Map() }),
         ...importHandlerOverrides,
     } as unknown as ImportHandler;
@@ -106,9 +106,36 @@ describe("CommandsHandler.registerAll", () => {
     });
 });
 
+describe("CommandsHandler failed-edit reasons (#485)", () => {
+    const position = { line: 0, character: 8 };
+    const REASONS = [
+        ["refused", "The edit failed a safety check in Verse Auto Imports. Please report this bug."],
+        ["rejected", "The document may have changed or be read-only."],
+    ] as const;
+
+    it.each(REASONS)("names a %s edit in each warning", async (failure, reason) => {
+        const handler = makeHandler({
+            addImportsToDocument: jest.fn().mockResolvedValue(failure),
+            moveImportUp: jest.fn().mockResolvedValue(failure),
+            organizeImports: jest.fn().mockResolvedValue(failure),
+        });
+
+        await handler.addSingleImport(makeDocument(), IMPORT_STATEMENT);
+        await handler.moveImportUp(makeDocument(), IMPORT_STATEMENT, position);
+        await expect(handler.organizeImportsInDocument(makeDocument())).resolves.toBe(false);
+
+        expect((vscode.window.showWarningMessage as jest.Mock).mock.calls).toEqual([
+            [`Could not add import: ${IMPORT_STATEMENT}. ${reason}`],
+            [`Could not move import: ${IMPORT_STATEMENT}. ${reason}`],
+            [`Could not optimize imports. ${reason}`],
+        ]);
+        expect(vscode.window.setStatusBarMessage).not.toHaveBeenCalled();
+    });
+});
+
 describe("CommandsHandler.addSingleImport", () => {
     it("warns and reports no success when the edit is rejected", async () => {
-        const handler = makeHandler({ addImportsToDocument: jest.fn().mockResolvedValue(null) });
+        const handler = makeHandler({ addImportsToDocument: jest.fn().mockResolvedValue("rejected") });
 
         await handler.addSingleImport(makeDocument(), IMPORT_STATEMENT);
 
@@ -141,7 +168,7 @@ describe("CommandsHandler.moveImportUp", () => {
     const position = { line: 0, character: 8 };
 
     it("warns and reports no success when nothing moved", async () => {
-        const handler = makeHandler({ moveImportUp: jest.fn().mockResolvedValue(false) });
+        const handler = makeHandler({ moveImportUp: jest.fn().mockResolvedValue("rejected") });
 
         await handler.moveImportUp(makeDocument(), IMPORT_STATEMENT, position);
 
@@ -150,7 +177,7 @@ describe("CommandsHandler.moveImportUp", () => {
     });
 
     it("reports success when the import moved", async () => {
-        const handler = makeHandler({ moveImportUp: jest.fn().mockResolvedValue(true) });
+        const handler = makeHandler({ moveImportUp: jest.fn().mockResolvedValue("applied") });
 
         await handler.moveImportUp(makeDocument(), IMPORT_STATEMENT, position);
 
@@ -168,7 +195,7 @@ describe("CommandsHandler.optimizeImports", () => {
 
     it("warns, does not save, and reports no success when the edit is rejected", async () => {
         const document = activateVerseDocument();
-        const handler = makeHandler({ organizeImports: jest.fn().mockResolvedValue(false) });
+        const handler = makeHandler({ organizeImports: jest.fn().mockResolvedValue("rejected") });
 
         await handler.optimizeImports();
 
@@ -181,7 +208,7 @@ describe("CommandsHandler.optimizeImports", () => {
 
     it("saves and reports success in the status bar when the edit applies", async () => {
         const document = activateVerseDocument();
-        const handler = makeHandler({ organizeImports: jest.fn().mockResolvedValue(true) });
+        const handler = makeHandler({ organizeImports: jest.fn().mockResolvedValue("applied") });
 
         await handler.optimizeImports();
 
@@ -203,7 +230,7 @@ describe("CommandsHandler.optimizeImports", () => {
     it("hands the organizer the positions the diagnostics were reported at", async () => {
         activateVerseDocument();
         const diagnosticPositionsByPath = new Map([["Features", [{ line: 4, character: 2 }]]]);
-        const organizeImports = jest.fn().mockResolvedValue(true);
+        const organizeImports = jest.fn().mockResolvedValue("applied");
         const handler = makeHandler({
             organizeImports,
             extractImportsFromDiagnostics: jest.fn().mockReturnValue({ paths: ["Features"], diagnosticPositionsByPath }),
@@ -224,7 +251,7 @@ describe("CommandsHandler.optimizeImports", () => {
 describe("CommandsHandler.organizeImportsInDocument", () => {
     it("organizes the document it is given, with the paths the diagnostics report missing", async () => {
         const document = makeDocument();
-        const organizeImports = jest.fn().mockResolvedValue(true);
+        const organizeImports = jest.fn().mockResolvedValue("applied");
         const diagnosticPositionsByPath = new Map([["/Fortnite.com/Devices", [{ line: 3, character: 0 }]]]);
         const handler = makeHandler({
             organizeImports,
@@ -241,7 +268,7 @@ describe("CommandsHandler.organizeImportsInDocument", () => {
         const active = makeDocument("C:\\Project\\Content\\other.verse");
         setActiveEditor({ document: active } as unknown as vscode.TextEditor);
         const document = makeDocument();
-        const organizeImports = jest.fn().mockResolvedValue(true);
+        const organizeImports = jest.fn().mockResolvedValue("applied");
         const handler = makeHandler({ organizeImports });
 
         await handler.organizeImportsInDocument(document);
@@ -254,7 +281,7 @@ describe("CommandsHandler.organizeImportsInDocument", () => {
     // VS Code discards what the command returns, so a bare false reaching it is
     // the silence #387 was filed about, arriving at the new entry point.
     it("warns the user when the edit does not apply", async () => {
-        const handler = makeHandler({ organizeImports: jest.fn().mockResolvedValue(false) });
+        const handler = makeHandler({ organizeImports: jest.fn().mockResolvedValue("rejected") });
 
         await expect(handler.organizeImportsInDocument(makeDocument())).resolves.toBe(false);
 
@@ -274,7 +301,7 @@ describe("CommandsHandler.organizeImportsInDocument", () => {
     });
 
     it("says nothing when the organize succeeds", async () => {
-        const handler = makeHandler({ organizeImports: jest.fn().mockResolvedValue(true) });
+        const handler = makeHandler({ organizeImports: jest.fn().mockResolvedValue("applied") });
 
         await handler.organizeImportsInDocument(makeDocument());
 

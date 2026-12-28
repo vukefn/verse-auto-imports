@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 import { logger, settingsFor } from "../utils";
 import { DiagnosticPosition, DiagnosticPositionsByPath, DiagnosticPositionsByStatement } from "../types";
+import { EditFailure, EditOutcome } from "./EditOutcome";
 import { ImportFormatter } from "./ImportFormatter";
 import { verifyOrganizedRewrite } from "./ImportRewriteGuard";
 import {
@@ -567,16 +568,16 @@ export class ImportDocumentEditor {
 
     /**
      * Moves the import that `importStatement` names directly above the import
-     * that `diagnosticPosition` reports on. False when the edit is refused or
-     * rejected, and when the document no longer has a move to make.
+     * that `diagnosticPosition` reports on. Rejected also when the document no
+     * longer has a move to make.
      */
-    async moveImportUp(document: vscode.TextDocument, importStatement: string, diagnosticPosition: DiagnosticPosition): Promise<boolean> {
+    async moveImportUp(document: vscode.TextDocument, importStatement: string, diagnosticPosition: DiagnosticPosition): Promise<EditOutcome> {
         return this.serialize(document, async () => {
             const text = document.getText();
             const target = this.textWithImportMovedUp(document, text, importStatement, diagnosticPosition);
             if (target === text) {
                 logger.debug("ImportDocumentEditor", "No import to move up");
-                return false;
+                return "rejected";
             }
 
             return this.applyRebuiltText(document, text, target, [], {
@@ -658,14 +659,14 @@ export class ImportDocumentEditor {
      *   that asked for each statement, keyed on the statement as it appears in
      *   `importStatements`.
      * @returns The number of imports written, 0 when the document already has
-     *   them all, or null when the edit was refused and nothing changed.
+     *   them all, or why the document was left unchanged.
      */
-    async addImportsToDocument(document: vscode.TextDocument, importStatements: string[], diagnosticPositionsByStatement?: DiagnosticPositionsByStatement): Promise<number | null> {
+    async addImportsToDocument(document: vscode.TextDocument, importStatements: string[], diagnosticPositionsByStatement?: DiagnosticPositionsByStatement): Promise<number | EditFailure> {
         return this.serialize(document, () => this.applyImports(document, importStatements, diagnosticPositionsByStatement));
     }
 
     /** addImportsToDocument, without the wait for the writes ahead of it. */
-    private async applyImports(document: vscode.TextDocument, importStatements: string[], diagnosticPositionsByStatement?: DiagnosticPositionsByStatement): Promise<number | null> {
+    private async applyImports(document: vscode.TextDocument, importStatements: string[], diagnosticPositionsByStatement?: DiagnosticPositionsByStatement): Promise<number | EditFailure> {
         logger.info("ImportDocumentEditor", `Adding ${importStatements.length} import statements to document`);
 
         const config = settingsFor(document.uri);
@@ -720,23 +721,22 @@ export class ImportDocumentEditor {
         // colliding splices rather than "nothing to do".
         if (target === null) {
             logger.error("ImportDocumentEditor", "Refusing to update imports: the rebuilt text could not be composed");
-            return null;
+            return "refused";
         }
 
-        const applied = await this.applyRebuiltText(document, text, target, requestedPaths, {
+        const outcome = await this.applyRebuiltText(document, text, target, requestedPaths, {
             unchanged: "No import changes needed, skipping update",
             refuse: "Refusing to update imports",
             applied: "Successfully updated imports in document",
             failed: "Failed to update imports in document",
             errored: "Error updating imports",
         });
-        return applied ? requestedPaths.length : null;
+        return outcome === "applied" ? requestedPaths.length : outcome;
     }
 
     /**
      * Applies a rebuilt document text as one minimal, line-aligned edit, after
-     * the rewrite guard has read the whole text back. True when the target
-     * already matches the document.
+     * the rewrite guard has read the whole text back.
      *
      * `text` must be the exact string the rebuild read: the splice's offsets
      * are coordinates in it, and reading the document again here would hand
@@ -748,16 +748,16 @@ export class ImportDocumentEditor {
         target: string,
         requestedPaths: readonly string[],
         messages: { unchanged: string; refuse: string; applied: string; failed: string; errored: string },
-    ): Promise<boolean> {
+    ): Promise<EditOutcome> {
         if (target === text) {
             logger.debug("ImportDocumentEditor", messages.unchanged);
-            return true;
+            return "applied";
         }
 
         const refusal = verifyOrganizedRewrite(text, target, requestedPaths);
         if (refusal) {
             logger.error("ImportDocumentEditor", `${messages.refuse}: ${refusal}`);
-            return false;
+            return "refused";
         }
 
         // Null only for equal texts, which the skip above already answered.
@@ -773,10 +773,10 @@ export class ImportDocumentEditor {
                 await this.applyEmptyLinesAfterImports(document);
             }
 
-            return success;
+            return success ? "applied" : "rejected";
         } catch (error) {
             logger.error("ImportDocumentEditor", `${messages.errored}: ${error}`, error);
-            return false;
+            return "rejected";
         }
     }
 
@@ -1057,12 +1057,12 @@ export class ImportDocumentEditor {
      * and written in the preferred syntax at the top of the file. Unlike
      * addImportsToDocument this reorganizes even when nothing new is added.
      */
-    async organizeImports(document: vscode.TextDocument, additionalPaths: string[], diagnosticPositionsByPath: DiagnosticPositionsByPath = NO_DIAGNOSTIC_POSITIONS): Promise<boolean> {
+    async organizeImports(document: vscode.TextDocument, additionalPaths: string[], diagnosticPositionsByPath: DiagnosticPositionsByPath = NO_DIAGNOSTIC_POSITIONS): Promise<EditOutcome> {
         return this.serialize(document, () => this.applyOrganizedImports(document, additionalPaths, diagnosticPositionsByPath));
     }
 
     /** organizeImports, without the wait for the writes ahead of it. */
-    private async applyOrganizedImports(document: vscode.TextDocument, additionalPaths: string[], diagnosticPositionsByPath: DiagnosticPositionsByPath): Promise<boolean> {
+    private async applyOrganizedImports(document: vscode.TextDocument, additionalPaths: string[], diagnosticPositionsByPath: DiagnosticPositionsByPath): Promise<EditOutcome> {
         const config = settingsFor(document.uri);
         const preferDotSyntax = config.get<string>("behavior.importSyntax", "curly") === "dot";
         const sortAlphabetically = config.get<boolean>("behavior.sortImportsAlphabetically", true);
@@ -1083,7 +1083,7 @@ export class ImportDocumentEditor {
 
         if (organized === null) {
             logger.debug("ImportDocumentEditor", "No import changes needed by organize");
-            return true;
+            return "applied";
         }
 
         return this.applyRebuiltText(document, text, organized, additionalPaths, {
