@@ -275,6 +275,7 @@ class LiveDocument {
     static readonly FILE = "C:/Project/Content/Systems/Economy/Feature.verse";
 
     private compiled: string[];
+    private exception?: { path: string; meaning: Meaning; applies: (compiled: string[]) => boolean };
     readonly document: vscode.TextDocument;
 
     constructor(
@@ -293,8 +294,9 @@ class LiveDocument {
                 setTimeout(() => (this.compiled = written), LiveDocument.COMPILE_MS);
                 return true;
             });
-        (vscode.commands.executeCommand as jest.Mock).mockImplementation(async (_command: string, _uri: unknown, { line }: vscode.Position) => {
-            const path = this.meaningOf(line)?.path;
+        (vscode.commands.executeCommand as jest.Mock).mockImplementation(async (_command: string, _uri: unknown, { line, character }: vscode.Position) => {
+            // Beyond the end of the text that it compiled, the server has no answer.
+            const path = character < (this.compiled[line] ?? "").length ? this.meaningOf(line)?.path : undefined;
             return path ? [{ contents: [{ value: `\`\`\`verse\n${path.replace(/^(.*)\/([^/]+)$/, "($1:)$2")}\n\`\`\`` }] }] : [];
         });
         (vscode.languages.getDiagnostics as jest.Mock).mockImplementation(() =>
@@ -311,8 +313,14 @@ class LiveDocument {
         setTimeout(() => (this.compiled = written), LiveDocument.COMPILE_MS);
     }
 
+    /** Gives one path another meaning in each compiled text that `applies` accepts. */
+    changeMeaningWhile(path: string, meaning: Meaning, applies: (compiled: string[]) => boolean): void {
+        this.exception = { path, meaning, applies };
+    }
+
     private meaningOf(line: number): Meaning | undefined {
         const path = /using(?: \{ |\. )([^ }]+)/.exec(this.compiled[line] ?? "")?.[1];
+        if (path !== undefined && path === this.exception?.path && this.exception.applies(this.compiled)) return this.exception.meaning;
         return path === undefined ? undefined : this.meanings[path];
     }
 }
@@ -408,6 +416,12 @@ describe("ImportPathConverter with the compiler's answers", () => {
         });
     });
 
+    it("asks the user to confirm a module of another name", async () => {
+        const live = new LiveDocument(["using { Gfx }"], { Gfx: { path: `${PROJECT}/Graphics` } });
+
+        expect((await toAbsolute(live)).conversions).toMatchObject([{ convertedImport: "", isAmbiguous: true, possiblePaths: [`${PROJECT}/Graphics`] }]);
+    });
+
     describe("convertToRelativePath", () => {
         const absolute = (path: string) => `using { ${PROJECT}/${path} }`;
 
@@ -452,6 +466,31 @@ describe("ImportPathConverter with the compiler's answers", () => {
             expect(live.lines).toEqual(["using { Bank }", wrong, "using { Vault }"]);
             expect(report.conversions).toHaveLength(2);
             expect(report.declined).toHaveLength(1);
+        });
+
+        it("reads the other imports again after it put one back", async () => {
+            const [wrong, right] = [absolute("Shop"), absolute("Bank")];
+            const live = new LiveDocument([wrong, right], { Shop: { path: `${PROJECT}/Systems/Shop` }, Bank: { path: `${PROJECT}/Bank` } });
+            // Bank means another module for as long as the wrong import is there.
+            const bank = { path: `${PROJECT}/Systems/Bank` };
+            live.changeMeaningWhile("Bank", bank, (compiled) => compiled[0] === "using { Shop }");
+
+            const report = await toRelative(live);
+
+            expect(live.lines).toEqual([wrong, "using { Bank }"]);
+            expect(report.declined).toHaveLength(1);
+        });
+
+        it("says that it checks a document until the compiler confirmed it", async () => {
+            const live = new LiveDocument([absolute("Shop")], { Shop: { path: `${PROJECT}/Shop` } });
+            const converter = converterFor(PROJECT);
+
+            const conversion = converter.convertToRelativePath(live.document);
+            await jest.advanceTimersByTimeAsync(300);
+            expect(converter.isChecking(live.document.uri)).toBe(true);
+
+            await settle(conversion);
+            expect(converter.isChecking(live.document.uri)).toBe(false);
         });
 
         it("puts everything back when the server does not answer", async () => {

@@ -22,6 +22,13 @@ describe("path segments", () => {
         expect(pathSegments(`${PROJECT}/Zone'a/b'/Shop`)).toEqual(["mygame@fortnite.com", "mygame", "Zone'a/b'", "Shop"]);
     });
 
+    it("leaves out the spaces around a dot", () => {
+        expect(referenceSegments("HUD . Textures")).toEqual([
+            { text: "HUD", offset: 0 },
+            { text: "Textures", offset: 6 },
+        ]);
+    });
+
     it("names the last segment", () => {
         expect(nameInPath(`${PROJECT}/Shop`)).toBe("Shop");
         expect(nameInPath("/")).toBe("");

@@ -47,9 +47,9 @@ export function nameInPath(versePath: string): string {
     return pathSegments(versePath).slice(-1)[0] ?? "";
 }
 
-/** The segments of a dotted reference, each with its offset in the reference. */
+/** The segments of a dotted reference without the spaces around them, each with its offset in the reference. */
 export function referenceSegments(reference: string): { text: string; offset: number }[] {
-    return splitOutsideQuotes(reference, ".");
+    return splitOutsideQuotes(reference, ".").map(({ text, offset }) => ({ text: text.trim(), offset: offset + text.search(/\S|$/) }));
 }
 
 /**

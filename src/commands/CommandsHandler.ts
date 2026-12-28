@@ -542,7 +542,7 @@ export class CommandsHandler {
 
         const selected = await vscode.window.showQuickPick(items, {
             placeHolder: `Select the absolute path for '${result.moduleName}'`,
-            title: "Multiple locations found",
+            title: items.length > 1 ? "Multiple locations found" : undefined,
         });
 
         return selected?.path;

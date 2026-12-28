@@ -13,7 +13,7 @@ export interface ImportConversionResult {
     /** The statement to write in place of `originalImport`. Empty while `isAmbiguous`. */
     convertedImport: string;
     moduleName: string;
-    /** Whether the user must pick one of `possiblePaths` before anything can be written. */
+    /** Whether the user must confirm one of `possiblePaths` before anything can be written. */
     isAmbiguous: boolean;
     possiblePaths?: string[];
     /**
@@ -44,6 +44,14 @@ interface LineReplacement {
     from: string;
     to: string;
     line?: number;
+}
+
+/** An import whose module name the compiler is asked about. */
+interface AskedImport {
+    statement: string;
+    line?: number;
+    /** Another text of the same line, to ask at the column where that one has its name. */
+    nameColumnOf?: string;
 }
 
 /** Epic's modules, which live outside every project. */
@@ -77,11 +85,22 @@ const NO_ANSWER = "The Verse language server gave no answer for this import. Fix
 export class ImportPathConverter {
     private readonly formatter = new ImportFormatter();
 
+    /** The documents that hold relative imports which the compiler has not confirmed yet. */
+    private readonly unconfirmed = new Set<string>();
+
     constructor(private readonly projectPathHandler: ProjectPathHandler) {}
 
     /** Whether Epic's Verse extension is there to ask. No conversion works without it. */
     isAvailable(): boolean {
         return isCompilerAvailable();
+    }
+
+    /**
+     * Whether a document holds relative imports that can still be put back. The
+     * compiler's errors are then about text that the user never chose.
+     */
+    isChecking(uri: vscode.Uri): boolean {
+        return this.unconfirmed.has(uri.toString());
     }
 
     private extractPathFromImport(importStatement: string): string {
@@ -122,7 +141,8 @@ export class ImportPathConverter {
      * Finds the absolute form of relative imports, and writes nothing.
      *
      * A name that the compiler calls ambiguous comes back `isAmbiguous`, with
-     * the modules it could be in `possiblePaths`.
+     * the modules it could be in `possiblePaths`. So does one that resolves to a
+     * module of another name.
      *
      * @param imports The imports to convert; every one of the document when omitted.
      */
@@ -135,8 +155,8 @@ export class ImportPathConverter {
         let { answers } = await askCompiler(document, positions, (all) => all.every(isDecided), ABSOLUTE_LOOKUP_TIMEOUT_MS);
 
         // The text can be newer than the compile, and the answer is then the one
-        // for another name. An alias gives another name too, so ask again rather
-        // than refuse.
+        // for another name. An alias gives another name too. A second look cannot
+        // always tell them apart, so the user has to confirm what is left.
         const isOtherName = ({ path }: CompilerAnswer, i: number) => path !== null && nameInPath(path) !== this.lastSegmentOf(relative[i].statement);
         if (answers.some(isOtherName)) {
             await delay(SECOND_LOOK_DELAY_MS);
@@ -150,7 +170,8 @@ export class ImportPathConverter {
                 report.declined.push({ originalImport, reason: outcome.reason });
                 return;
             }
-            const { paths, isAmbiguous } = outcome;
+            const { paths } = outcome;
+            const isAmbiguous = outcome.isAmbiguous || isOtherName(answers[i], i);
             report.conversions.push({
                 originalImport,
                 convertedImport: isAmbiguous ? "" : this.restate(originalImport, paths[0]),
@@ -248,6 +269,22 @@ export class ImportPathConverter {
             }
         }
 
+        this.unconfirmed.add(document.uri.toString());
+        try {
+            report.conversions = await this.writeConfirmed(document, candidates, projectVersePath, decline);
+        } finally {
+            this.unconfirmed.delete(document.uri.toString());
+        }
+        return report;
+    }
+
+    /** Writes relative imports, puts back the wrong ones with a call to `decline`, and returns the ones that stay. */
+    private async writeConfirmed(
+        document: vscode.TextDocument,
+        candidates: readonly ImportConversionResult[],
+        projectVersePath: string,
+        decline: (originalImport: string, reason: string) => void,
+    ): Promise<ImportConversionResult[]> {
         const replacements = candidates.map(toLineReplacement);
         const written = await this.write(document, replacements);
         let pending = candidates.filter((_, i) => written.includes(replacements[i]));
@@ -257,13 +294,14 @@ export class ImportPathConverter {
         // decides what the names below it mean, so those have to be read again.
         let restored: ImportConversionResult | undefined;
         while (pending.length > 0) {
-            const asked = pending.map((conversion) => ({ statement: toLineReplacement(conversion).to, line: conversion.line }));
-            if (restored) asked.push({ statement: restored.originalImport, line: restored.line });
+            const asked: AskedImport[] = pending.map((conversion) => ({ statement: toLineReplacement(conversion).to, line: conversion.line }));
+            if (restored) asked.push({ statement: restored.originalImport, line: restored.line, nameColumnOf: toLineReplacement(restored).to });
             const { answers, complete } = await askCompiler(
                 document,
                 () => this.positionsOf(document, asked),
-                // An absolute path never gets an answer. So the restored line
-                // shows whether the server has read the text without it.
+                // An absolute path never gets an answer. So the restored line,
+                // asked where its relative name stood, shows whether the server
+                // has read the text without it.
                 (all) => all.slice(0, pending.length).every(isDecided) && all.slice(pending.length).every((answer) => !isDecided(answer)),
                 RELATIVE_CHECK_TIMEOUT_MS,
             );
@@ -283,8 +321,7 @@ export class ImportPathConverter {
             restored = wrong[0];
         }
 
-        report.conversions = pending;
-        return report;
+        return pending;
     }
 
     /** What is wrong with a relative import that is in the document, or null when it names the module it came from. */
@@ -332,17 +369,18 @@ export class ImportPathConverter {
     }
 
     /** Where the module name of each import stands, which is the segment that the compiler has to be asked about. */
-    private positionsOf(document: vscode.TextDocument, imports: readonly { statement: string; line?: number }[]): (vscode.Position | undefined)[] {
+    private positionsOf(document: vscode.TextDocument, imports: readonly AskedImport[]): (vscode.Position | undefined)[] {
         const lines = linesOf(document);
-        return imports.map(({ statement, line: recordedLine }) => {
+        return imports.map(({ statement, line: recordedLine, nameColumnOf = statement }) => {
             const line = findImportLine(lines, statement, recordedLine);
-            if (line === -1) return undefined;
-
-            const path = this.extractPathFromImport(statement);
-            const nameOffset = path.startsWith("/") ? path.length - this.lastSegmentOf(statement).length : (referenceSegments(path).slice(-1)[0]?.offset ?? 0);
-            const keywordEnd = lines[line].indexOf("using") + "using".length;
-            return new vscode.Position(line, lines[line].indexOf(path, keywordEnd) + nameOffset);
+            return line === -1 ? undefined : new vscode.Position(line, lines[line].search(/\S/) + this.nameColumn(nameColumnOf));
         });
+    }
+
+    private nameColumn(statement: string): number {
+        const path = this.extractPathFromImport(statement);
+        const nameOffset = path.startsWith("/") ? path.length - this.lastSegmentOf(statement).length : (referenceSegments(path).slice(-1)[0]?.offset ?? 0);
+        return statement.indexOf(path, "using".length) + nameOffset;
     }
 
     /**

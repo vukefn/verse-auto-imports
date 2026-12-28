@@ -10,7 +10,7 @@ import { CompileError, VerseServer, withVerseServer } from "./verseServer";
 export interface FileConversion {
     file: string;
     to: "absolute" | "relative";
-    /** The path to take for an import that the compiler calls ambiguous. */
+    /** The path to take for an import that the compiler calls ambiguous. A single offered path needs none. */
     pick?: string;
 }
 
@@ -54,7 +54,7 @@ export async function convertFiles(serverPath: string, sources: VerseSources, co
                     } else {
                         report = await converter.convertToFullPath(document);
                         for (const conversion of report.conversions) {
-                            await converter.applyConversion(document, conversion, pick);
+                            await converter.applyConversion(document, conversion, pick ?? (conversion.possiblePaths?.length === 1 ? conversion.possiblePaths[0] : undefined));
                         }
                     }
                     converted.set(file, { text: texts.get(file)!, report });

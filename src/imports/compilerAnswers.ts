@@ -66,16 +66,17 @@ export async function askCompiler(
     let answers = await askOnce(document, positions(), FIRST_ANSWER_TIMEOUT_MS);
     const deadline = Date.now() + timeoutMs;
 
-    while (!isComplete(answers)) {
-        if (Date.now() >= deadline) {
-            return { answers, complete: false };
-        }
-        await delay(POLL_INTERVAL_MS);
+    // Complete twice in a row, because an edit in the grace period can take the
+    // answers away again.
+    for (let wasComplete = false; ;) {
+        const complete = isComplete(answers);
+        if (complete && wasComplete) return { answers, complete };
+        if (!complete && Date.now() >= deadline) return { answers, complete };
+
+        wasComplete = complete;
+        await delay(complete ? ERRORS_GRACE_MS : POLL_INTERVAL_MS);
         answers = await askOnce(document, positions(), Math.max(deadline - Date.now(), POLL_INTERVAL_MS));
     }
-
-    await delay(ERRORS_GRACE_MS);
-    return { answers: await askOnce(document, positions(), timeoutMs), complete: true };
 }
 
 async function askOnce(document: vscode.TextDocument, positions: readonly (vscode.Position | undefined)[], timeoutMs: number): Promise<CompilerAnswer[]> {

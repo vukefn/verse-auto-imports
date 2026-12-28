@@ -59,6 +59,12 @@ describe("askCompiler", () => {
         expect(await ask(1_000)).toEqual({ complete: true, answers: [{ path: "/Verse.org/Shop", errors: [] }] });
     });
 
+    it("does not return answers that an edit took away in the grace period", async () => {
+        hover().mockResolvedValueOnce(shopHover).mockResolvedValueOnce([]).mockResolvedValue(shopHover);
+
+        expect(await ask(1_000)).toMatchObject({ complete: true, answers: [{ path: "/Verse.org/Shop" }] });
+    });
+
     it("gives up on answers that stay incomplete", async () => {
         hover().mockResolvedValue([]);
 

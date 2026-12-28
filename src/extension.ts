@@ -58,8 +58,12 @@ export function activate(context: vscode.ExtensionContext) {
     const projectPathHandler = new ProjectPathHandler(outputChannel);
     const importHandler = new ImportHandler(outputChannel);
     const statusBarHandler = new StatusBarHandler(outputChannel);
-    const diagnosticsHandler = new DiagnosticsHandler(outputChannel, importHandler, (uri) => statusBarHandler.isSnoozeActive() || !DiagnosticsHandler.isStillEditable(uri));
     const importPathConverter = new ImportPathConverter(projectPathHandler);
+    const diagnosticsHandler = new DiagnosticsHandler(
+        outputChannel,
+        importHandler,
+        (uri) => statusBarHandler.isSnoozeActive() || !DiagnosticsHandler.isStillEditable(uri) || importPathConverter.isChecking(uri),
+    );
     const importCodeLensProvider = new ImportCodeLensProvider(importPathConverter);
     const moduleVisibilityWriter = new ModuleVisibilityWriter(outputChannel, projectPathHandler);
 
