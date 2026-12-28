@@ -44,8 +44,8 @@ interface PublishedDiagnostics {
  * the project holds. Throws when the server ends early or gives no answer, so
  * a compile that did not happen can never read as one without errors.
  */
-export async function compileVerse(serverPath: string, sources: VerseSources): Promise<CompileError[]> {
-    return withVerseProject({ ...sources, [CANARY_FILE]: CANARY_TEXT }, async ({ contentFolder, workspaceFolders }) => {
+export async function compileVerse(serverPath: string, sources: VerseSources, assetsDigest = ""): Promise<CompileError[]> {
+    return withVerseProject({ ...sources, [CANARY_FILE]: CANARY_TEXT }, assetsDigest, async ({ contentFolder, workspaceFolders }) => {
         const contentUri = comparableUri(pathToFileURL(contentFolder).href) + "/";
         const fileOf = new Map([...Object.keys(sources), CANARY_FILE].map((file) => [contentUri + comparableUri(encodeURI(file)), file]));
         const published = new Map<string, CompileError[]>();

@@ -1,4 +1,4 @@
-import { countBraces, lineIndentWidth, maskCommentsAndStrings, popClosedBlocks, readDigestStatements, scanBraces } from "../verseText";
+import { countBraces, maskCommentsAndStrings, scanBraces } from "../verseText";
 
 /**
  * The masker's contract, rather than its lexing: which Verse constructs it
@@ -70,87 +70,5 @@ describe("scanBraces", () => {
         // real is the lexer's, so text that reached this unlexed is counted
         // exactly as written.
         expect(countBraces("A'{'B", 0, 5, 0)).toBe(1);
-    });
-});
-
-/**
- * The line-based indentation pair both digest parsers track block bodies with.
- * Each parser reads only the aggregate result, so these pin the boundaries -
- * tab width, and which blocks a given dedent closes - directly.
- */
-describe("lineIndentWidth", () => {
-    it("counts spaces", () => {
-        expect(lineIndentWidth("Foo := class:")).toBe(0);
-        expect(lineIndentWidth("    Field:int = 1")).toBe(4);
-    });
-
-    it("counts a tab as four spaces, so mixed indentation compares", () => {
-        expect(lineIndentWidth("\tField:int = 1")).toBe(4);
-        expect(lineIndentWidth("\t\tField:int = 1")).toBe(8);
-        expect(lineIndentWidth("  \tField:int = 1")).toBe(6);
-    });
-
-    it("stops at the first non-whitespace character", () => {
-        expect(lineIndentWidth("    Foo := class: # trailing")).toBe(4);
-    });
-
-    it("reads a whitespace-only line as its full width", () => {
-        expect(lineIndentWidth("    ")).toBe(4);
-        expect(lineIndentWidth("")).toBe(0);
-    });
-
-    it("does not count a CRLF carriage return as indentation", () => {
-        expect(lineIndentWidth("  Foo := class:\r")).toBe(2);
-    });
-});
-
-describe("popClosedBlocks", () => {
-    it("leaves a deeper line inside every open block", () => {
-        const open = [0, 4];
-        popClosedBlocks(open, 8);
-        expect(open).toEqual([0, 4]);
-    });
-
-    it("closes a block the line has returned to the indent of", () => {
-        const open = [0, 4];
-        popClosedBlocks(open, 4);
-        expect(open).toEqual([0]);
-    });
-
-    it("closes every block a dedent has left, not just the innermost", () => {
-        const open = [0, 4, 8];
-        popClosedBlocks(open, 0);
-        expect(open).toEqual([]);
-    });
-
-    it("is a no-op on an empty stack", () => {
-        const open: number[] = [];
-        popClosedBlocks(open, 0);
-        expect(open).toEqual([]);
-    });
-});
-
-describe("readDigestStatements", () => {
-    it("joins a head whose parent list spans lines into one statement at the head's indent", () => {
-        const statements = readDigestStatements(["  entity<public> := class(", "    has_tags,", "    origin", "  ) {", "    Field<public>: int = external {}", "  }"].join("\n"));
-
-        expect(statements).toEqual([
-            { code: "entity<public> := class( has_tags, origin ) {", indent: 2, lineComment: null },
-            { code: "Field<public>: int = external {}", indent: 4, lineComment: null },
-            { code: "}", indent: 2, lineComment: null },
-        ]);
-    });
-
-    it("reports a whole-line # comment, and nothing inside a block comment", () => {
-        const statements = readDigestStatements(["<#", "# Module import path: /Hidden", "Ghost := module {", "#>", "  # Module import path: /Shown"].join("\n"));
-
-        expect(statements.filter((statement) => statement.code !== "")).toEqual([]);
-        expect(statements.map((statement) => statement.lineComment).filter((comment) => comment !== null)).toEqual(["# Module import path: /Shown"]);
-    });
-
-    it("strips a trailing comment and does not count a paren inside it", () => {
-        const statements = readDigestStatements(["Foo<public>: int = external {} # (open", "Bar<public>: int = external {}"].join("\n"));
-
-        expect(statements.map((statement) => statement.code)).toEqual(["Foo<public>: int = external {}", "Bar<public>: int = external {}"]);
     });
 });

@@ -126,13 +126,12 @@ describe("ImportCodeActionProvider quick fix titles", () => {
  * `isPreferred` is what the editor applies on Ctrl+. Enter, so whichever
  * suggestion leads the list is the one a user takes without reading the rest.
  * The suggestions are stubbed here, so this pins only that the lead is what
- * gets preferred - which module leads is settled upstream, in the digest
- * manifest, and pinned by digestCollisionOrder.test.ts.
+ * gets preferred.
  */
 describe("ImportCodeActionProvider preferred action", () => {
     const suggestion = (importStatement: string): ImportSuggestion => ({
         importStatement,
-        source: "digest_lookup",
+        source: "error_message",
         confidence: "high",
         description: `class from ${importStatement}`,
     });

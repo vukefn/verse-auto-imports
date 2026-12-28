@@ -67,7 +67,7 @@ describe("writeTargetFor", () => {
     it("never picks the workspace folder for a window-scoped setting, which update also rejects", () => {
         const config = stubConfiguration({ workspaceFolderValue: true, workspaceValue: true });
 
-        expect(writeTargetFor(config, "experimental.useDigestFiles", true)).toBe(vscode.ConfigurationTarget.Workspace);
+        expect(writeTargetFor(config, "cache.enableProjectCache", true)).toBe(vscode.ConfigurationTarget.Workspace);
     });
 
     it("falls back to user settings when a window-scoped setting has only a folder value", () => {

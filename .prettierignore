@@ -4,12 +4,6 @@ out/
 # Dependencies
 node_modules/
 
-# Generated digest data (written by npm run parse-digest; never hand-format)
-src/data/
-
-# Checked-in digest sources copied from a UEFN build; not ours to reformat
-src/utils/*.digest.verse
-
 # Managed by npm
 package.json
 package-lock.json

@@ -58,7 +58,6 @@ const REGISTERED_COMMANDS: Array<[string, string]> = [
     ["verseAutoImports.toggleAutoImport", "toggleAutoImport"],
     ["verseAutoImports.togglePreserveLocations", "togglePreserveLocations"],
     ["verseAutoImports.toggleImportSyntax", "toggleImportSyntax"],
-    ["verseAutoImports.toggleDigestFiles", "toggleDigestFiles"],
     ["verseAutoImports.toggleFullPathCodeLens", "toggleFullPathCodeLens"],
     ["verseAutoImports.snoozeAutoImport", "snoozeAutoImport"],
     ["verseAutoImports.cancelSnooze", "cancelSnooze"],
@@ -697,7 +696,6 @@ describe("CommandsHandler failure logging", () => {
         ["toggleAutoImport", (handler) => handler.toggleAutoImport()],
         ["togglePreserveLocations", (handler) => handler.togglePreserveLocations()],
         ["toggleImportSyntax", (handler) => handler.toggleImportSyntax()],
-        ["toggleDigestFiles", (handler) => handler.toggleDigestFiles()],
         ["toggleFullPathCodeLens", (handler) => handler.toggleFullPathCodeLens()],
     ];
 

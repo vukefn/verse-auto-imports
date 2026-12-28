@@ -100,11 +100,6 @@
         "category": "Verse Auto Imports"
       },
       {
-        "command": "verseAutoImports.toggleDigestFiles",
-        "title": "Toggle Digest Files",
-        "category": "Verse Auto Imports"
-      },
-      {
         "command": "verseAutoImports.toggleFullPathCodeLens",
         "title": "Toggle Path Conversion Helper",
         "category": "Verse Auto Imports"
@@ -375,13 +370,6 @@
           "description": "Name of the file at the Content root that the 'Make Module Public' quick fix writes <public> module declarations into. Existing declarations elsewhere in the project are edited in place instead, whatever this is set to.",
           "order": 35
         },
-        "verseAutoImports.experimental.useDigestFiles": {
-          "scope": "window",
-          "type": "boolean",
-          "default": false,
-          "description": "⚠️ Enable lookup of unknown identifiers in Verse digest files for intelligent import suggestions",
-          "order": 40
-        },
         "verseAutoImports.cache.enableProjectCache": {
           "scope": "window",
           "type": "boolean",
@@ -409,11 +397,10 @@
     }
   },
   "scripts": {
-    "vscode:prepublish": "npm run parse-digest && npm run build",
+    "vscode:prepublish": "npm run build",
     "build": "node -e \"fs.rmSync('out', { recursive: true, force: true })\" && tsc -p tsconfig.build.json",
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
-    "parse-digest": "ts-node src/scripts/parseDigestFiles.ts",
     "test": "jest --verbose",
     "test:compile": "jest --verbose --globalSetup=./src/test-compile/globalSetup.ts --maxConcurrency=4 --testTimeout=130000 --testMatch=**/*.compile.ts",
     "test:integration": "npm run compile && tsc -p tsconfig.integration.json && node out-integration/test-integration/runTests.js",

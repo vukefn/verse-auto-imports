@@ -1,7 +1,7 @@
 import { findEpicServer } from "./epicServer";
 import { autoImport, ExtensionEdit, optimizeImports, replaceWithQualifiedName } from "./extensionEdits";
 import { CompileError, compileVerse } from "./verseCompiler";
-import { VerseSources } from "./verseProject";
+import { PROJECT_VERSE_PATH, VerseSources } from "./verseProject";
 
 const EDITED_FILE = "main.verse";
 
@@ -20,6 +20,8 @@ interface ImportEditCase {
     name: string;
     main: string;
     otherFiles?: VerseSources;
+    /** What UEFN generates for the project's assets. */
+    assetsDigest?: string;
     /** IMPORT_EDITS unless given: auto-import does nothing in a file that compiles. */
     edits?: EditName[];
     /**
@@ -34,6 +36,15 @@ const PLAYER_UI: VerseSources = { "player_ui/health_bar.verse": lines("health_ba
 
 const DEVICE = ["", "test_device := class(creative_device):", "    Roll():float = GetRandomFloat(0.0, 1.0)"];
 const DEVICE_WITH_BAR = [...DEVICE, "    Bar:health_bar = health_bar{}"];
+
+/** A texture one folder deep and one two folders deep, as UEFN declares them. */
+const ASSETS_DIGEST = lines(
+    "using { /Verse.org/Assets }",
+    `Icons<scoped {${PROJECT_VERSE_PATH}}> := module:`,
+    `    coin<scoped {${PROJECT_VERSE_PATH}}>:texture = external {}`,
+    `    Large<scoped {${PROJECT_VERSE_PATH}}> := module:`,
+    `        trophy<scoped {${PROJECT_VERSE_PATH}}>:texture = external {}`,
+);
 
 const CASES: ImportEditCase[] = [
     {
@@ -103,6 +114,11 @@ const CASES: ImportEditCase[] = [
         edits: ["Optimize Imports"],
     },
     {
+        name: "asset in a folder and asset in a folder below it",
+        main: lines("using { /Verse.org/Assets }", "", "reward := class:", "    First():texture = coin", "    Second():texture = trophy"),
+        assetsDigest: ASSETS_DIGEST,
+    },
+    {
         name: "type that two imported modules declare",
         main: lines("using { /Verse.org/SpatialMath }", "using { /UnrealEngine.com/Temporary/SpatialMath }", "", "marker := class:", "    Position:vector3 = vector3{}"),
         edits: ["Replace with"],
@@ -111,8 +127,8 @@ const CASES: ImportEditCase[] = [
 
 const server = findEpicServer();
 
-const TESTS = CASES.flatMap(({ name, main, otherFiles, edits = IMPORT_EDITS, knownFailures = {} }) => {
-    const compile = (text: string): Promise<CompileError[]> => compileVerse(server, { ...otherFiles, [EDITED_FILE]: text });
+const TESTS = CASES.flatMap(({ name, main, otherFiles, assetsDigest, edits = IMPORT_EDITS, knownFailures = {} }) => {
+    const compile = (text: string): Promise<CompileError[]> => compileVerse(server, { ...otherFiles, [EDITED_FILE]: text }, assetsDigest);
     let before: Promise<CompileError[]> | undefined;
     const compileBefore = (): Promise<CompileError[]> => (before ??= compile(main));
     return edits.map((edit) => ({ name, edit, main, compile, compileBefore, issue: knownFailures[edit] }));
@@ -125,7 +141,7 @@ const TESTS = CASES.flatMap(({ name, main, otherFiles, edits = IMPORT_EDITS, kno
 // and in one list, because jest runs `describe` blocks one after another.
 test.concurrent.each(TESTS)("$name: $edit", async ({ edit, main, compile, compileBefore, issue }) => {
     const before = await compileBefore();
-    const invalid = before.filter(({ message }) => !/Did you forget to specify|could be one of many types/.test(message));
+    const invalid = before.filter(({ message }) => !/Did you forget to specify|Did you mean \w+\.|could be one of many types/.test(message));
     if (invalid.length > 0) {
         throw new Error(`The case is wrong: before the edit it has errors that the extension does not read\n${report(main, invalid)}`);
     }

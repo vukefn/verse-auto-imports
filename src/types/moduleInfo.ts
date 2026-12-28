@@ -1,5 +1,5 @@
 /** Which of the extractor's routes produced a suggestion. */
-export type ImportSuggestionSource = "error_message" | "digest_lookup" | "inference";
+export type ImportSuggestionSource = "error_message" | "inference";
 
 /**
  * How far a suggestion can be trusted. Anything below "high" is labelled in

@@ -1,4 +1,4 @@
-# T3: asset reference handling against the live 41.10 Assets.digest.verse.
+# T3: asset reference handling against the live compiler.
 # Requires PLAYBOOK Phase A (assets created in UEFN) to be complete.
 #
 # Expected for each unqualified asset reference below: the compiler reports an
@@ -7,12 +7,7 @@
 # itself (e.g. "using { Folder1.image2 }" is wrong; "using { Folder1 }" is
 # acceptable). Record the exact error text and what the extension did.
 #
-# Confirmed on live 41.10 (see the generated Assets.digest.verse): instances
-# are "name<scoped {...}>:texture = external {}" and class-generating assets
-# (materials, mesh components, VFX components) use "<scoped {...}>" visibility,
-# so AssetsDigestParser parses 0 names. The leaf-stripping below still works
-# because the extractor strips the suggestion segment matching the unknown
-# identifier - it does not need the digest for this error shape.
+# The extractor drops the last segment of the suggestion, which is the asset.
 
 t3_probe := class:
     # texture instance one folder deep (Folder1/image2)
@@ -22,7 +17,7 @@ t3_probe := class:
     GetInnerImage():texture = image3
 
 # Materials are the only asset type generating a CLASS whose fields matter.
-# Live 41.10 digest name is the asset's own name (TestMaterial - no _material
+# The Verse name is the asset's own name (TestMaterial - no _material
 # suffix, contrary to the Epic doc example). Expected: compiler suggests
 # Materials.TestMaterial; extension imports using { Materials }, never
 # using { Materials.TestMaterial }.

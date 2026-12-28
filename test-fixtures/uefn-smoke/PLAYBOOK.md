@@ -1,7 +1,7 @@
 # UEFN Smoke Test Playbook
 
 Manual pre-release verification of the extension against a real UEFN project,
-real Verse LSP diagnostics, and real 41.10 digest files. Run this before every
+and real Verse LSP diagnostics. Run this before every
 release; it is the gate the automated Jest suite cannot provide (that suite
 mocks the entire VS Code and UEFN environment).
 
@@ -16,12 +16,11 @@ reality.
 ## Phase A: UEFN content setup (once per project)
 
 Asset reflection exposes exactly four asset types to Verse (meshes, textures,
-materials, Niagara VFX). Materials are the only type that generates a CLASS in
-`Assets.digest.verse`; the rest generate instances. We want every type, at
-more than one folder depth, so the digest exercises every declaration shape.
+materials, Niagara VFX). Materials are the only type that generates a CLASS;
+the rest generate instances. We want every type, at more than one folder depth,
+so the compiler suggests every kind of asset.
 
-In UEFN, create (names matter -- fixtures and expected digest entries use
-them):
+In UEFN, create (names matter -- fixtures use them):
 
 - [ ] Existing textures kept: `image1` (Content root), `Folder1/image2`,
       `Folder1/InnerFolder/image3`
@@ -32,12 +31,8 @@ them):
 - [ ] `VFX/TestVFX` -- any Niagara particle system
 - [ ] `Mixed/Deep/TestDeepTexture` -- any texture two folders deep
 
-Then push Verse changes (or Build Verse Code) in UEFN so
-`Assets.digest.verse` regenerates, and hand the digest to Claude to record
-the exact declaration syntax for all four types. This decides whether
-`AssetsDigestParser` still matches the live format (suspected dead against
-41.10: it only accepts `Name<public|internal|private> := class/struct`, the
-live digest emits `<scoped {...}>` specifiers and instance declarations).
+Then push Verse changes (or Build Verse Code) in UEFN, so that the compiler
+knows the assets.
 
 ## Phase B: rig setup (each run)
 
@@ -89,7 +84,7 @@ live digest emits `<scoped {...}>` specifiers and instance declarations).
        action each.
 4. [ ] Applying one resolves the error; applied import is syntactically valid.
 
-### T3 -- asset references + digest watcher (fixture: Scripts/T3_assets.verse)
+### T3 -- asset references (fixture: Scripts/T3_assets.verse)
 
 1. [ ] Errors for `image2`/`image3` (and `texture`): record exact message
        text including any "Did you mean ..." suggestion.
@@ -97,16 +92,7 @@ live digest emits `<scoped {...}>` specifiers and instance declarations).
        import must NOT embed the asset name (`using { Folder1.image2 }` =
        FAIL; `using { Folder1 }` or no action = acceptable).
 3. [ ] After Phase A, uncomment the material probe block and repeat for the
-       material class -- this is the code path AssetsDigestParser was built
-       for.
-4. [ ] Watcher (#43): with VS Code open, rename any texture in UEFN (or add
-       one) so Assets.digest.verse regenerates. Expected within seconds in
-       the Debug channel: "Assets.digest.verse changed" + cache clear, WITHOUT
-       reloading VS Code and without waiting for a TTL expiry.
-5. [ ] Secondary (single-root mode): open ONLY the Content folder in VS Code
-       (not the workspace file) and repeat step 4 -- this is the case the
-       RelativePattern fix in #43 specifically targets (digest lives outside
-       the workspace).
+       material class.
 
 ### T4 -- path conversion (fixture: Scripts/T4_path_conversion.verse + support folders)
 

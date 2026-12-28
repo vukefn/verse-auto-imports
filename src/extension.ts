@@ -5,7 +5,7 @@ import { ImportHandler, ImportPathConverter, ImportCodeActionProvider, ImportOrg
 import { CommandsHandler, CommandsDependencies } from "./commands";
 import { StatusBarHandler } from "./ui";
 import { ProjectPathHandler } from "./project";
-import { AssetsDigestParser, ProjectPathCache } from "./services";
+import { ProjectPathCache } from "./services";
 import { ModuleVisibilityCodeActionProvider, ModuleVisibilityWriter } from "./visibility";
 
 /**
@@ -37,7 +37,7 @@ function getConfiguredDebounceDelay(config: vscode.WorkspaceConfiguration): numb
 
 /**
  * Builds the handlers, registers every provider, watcher, command and listener
- * on the extension context, and starts loading the two caches.
+ * on the extension context, and starts loading the project path cache.
  *
  * Whether the project path cache exists at all is decided once, here, from the
  * setting as it reads at activation. Nothing downstream can turn it on later.
@@ -66,7 +66,6 @@ export function activate(context: vscode.ExtensionContext) {
 
     logger.debug("Extension", "Creating handlers");
     const projectPathHandler = new ProjectPathHandler(outputChannel);
-    const assetsDigestParser = new AssetsDigestParser(outputChannel, projectPathHandler);
     // Left undefined when the setting is off, so the dependency is absent in
     // fact and not only in type. Handing the cache to its consumers anyway is
     // what let the cache commands run with the feature disabled: they would
@@ -74,7 +73,7 @@ export function activate(context: vscode.ExtensionContext) {
     // so it is stale from the moment it is stored.
     const projectPathCache = cacheEnabled ? new ProjectPathCache(context, outputChannel, projectPathHandler) : undefined;
 
-    const importHandler = new ImportHandler(outputChannel, assetsDigestParser, context);
+    const importHandler = new ImportHandler(outputChannel);
     const statusBarHandler = new StatusBarHandler(outputChannel);
     const diagnosticsHandler = new DiagnosticsHandler(outputChannel, importHandler, (uri) => statusBarHandler.isSnoozeActive() || !DiagnosticsHandler.isStillEditable(uri));
     const importPathConverter = new ImportPathConverter(outputChannel, projectPathCache);
@@ -92,13 +91,9 @@ export function activate(context: vscode.ExtensionContext) {
     };
     const commandsHandler = new CommandsHandler(commandsDeps);
 
-    // Both caches load off the activation path: awaiting them here would delay
-    // every other registration below.
-    assetsDigestParser.ensureCachePopulated().catch((err) => {
-        logger.warn("Extension", `Failed to initialize assets digest cache: ${err}`);
-    });
-
     if (projectPathCache) {
+        // Loads off the activation path: awaiting it here would delay every
+        // other registration below.
         projectPathCache.initialize().catch((err) => {
             logger.warn("Extension", `Failed to initialize project path cache: ${err}`);
         });
@@ -148,7 +143,6 @@ export function activate(context: vscode.ExtensionContext) {
     context.subscriptions.push(diagnosticsHandler);
 
     context.subscriptions.push(projectPathHandler.setupFileWatcher());
-    context.subscriptions.push(assetsDigestParser.setupFileWatcher());
     if (projectPathCache) {
         context.subscriptions.push(projectPathCache.setupFileWatchers());
     }

@@ -112,7 +112,6 @@ export class StatusBarHandler {
         const config = settingsFor(resource);
         const autoImportEnabled = config.get<boolean>("general.autoImport", true);
         const preserveLocations = config.get<boolean>("behavior.preserveImportLocations", true);
-        const useDigestFiles = config.get<boolean>("experimental.useDigestFiles", false);
         const importSyntax = config.get<string>("behavior.importSyntax", "curly");
         const showCodeLens = config.get<boolean>("pathConversion.enableCodeLens", true);
         const codeLensVisibility = config.get<string>("pathConversion.codeLensVisibility", "hover");
@@ -268,19 +267,6 @@ export class StatusBarHandler {
             description: "When to show path conversion options",
             action: async () => {
                 await this.showCodeLensVisibilityMenu();
-            },
-        });
-
-        items.push({
-            label: "Experimental",
-            kind: vscode.QuickPickItemKind.Separator,
-        });
-
-        items.push({
-            label: toggleIcon(useDigestFiles, "Use Digest Files"),
-            description: useDigestFiles ? "Enabled" : "Disabled",
-            action: async () => {
-                await vscode.commands.executeCommand("verseAutoImports.toggleDigestFiles");
             },
         });
 

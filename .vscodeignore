@@ -1,6 +1,5 @@
 # Source files (nothing here matches out/, so the compiled output is included)
 src/**
-!src/data/**
 **/*.ts
 
 # Development files
