@@ -47,7 +47,7 @@ describe("askCompiler", () => {
             document,
             () => positions,
             ([{ path }]) => path !== null,
-            timeoutMs,
+            () => timeoutMs,
         );
         await jest.advanceTimersByTimeAsync(60_000);
         return answer;

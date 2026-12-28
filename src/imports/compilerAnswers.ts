@@ -48,11 +48,13 @@ export function isCompilerAvailable(): boolean {
 /**
  * Asks the compiler about the names at `positions` until `isComplete` accepts
  * the answers, and returns the last ones. `complete` is false when that did not
- * happen within `timeoutMs` of the first answers.
+ * happen within `timeoutMs()` of the first answers.
  *
  * The answers right after an edit still describe the text before it, because
  * the server compiles later. So `isComplete` must tell the two apart.
  *
+ * @param timeoutMs Read again for each question, because how long to wait can
+ *   depend on what the server has said since.
  * @param positions Read again for each question, because the user can edit the
  *   document meanwhile. Undefined for a name that is no longer there, which
  *   gets an empty answer.
@@ -61,21 +63,22 @@ export async function askCompiler(
     document: vscode.TextDocument,
     positions: () => readonly (vscode.Position | undefined)[],
     isComplete: (answers: readonly CompilerAnswer[]) => boolean,
-    timeoutMs: number,
+    timeoutMs: () => number,
 ): Promise<{ answers: CompilerAnswer[]; complete: boolean }> {
     let answers = await askOnce(document, positions(), FIRST_ANSWER_TIMEOUT_MS);
-    const deadline = Date.now() + timeoutMs;
+    const start = Date.now();
+    const timeLeft = () => start + timeoutMs() - Date.now();
 
     // Complete twice in a row, because an edit in the grace period can take the
     // answers away again.
     for (let wasComplete = false; ;) {
         const complete = isComplete(answers);
         if (complete && wasComplete) return { answers, complete };
-        if (!complete && Date.now() >= deadline) return { answers, complete };
+        if (!complete && timeLeft() <= 0) return { answers, complete };
 
         wasComplete = complete;
         await delay(complete ? ERRORS_GRACE_MS : POLL_INTERVAL_MS);
-        answers = await askOnce(document, positions(), Math.max(deadline - Date.now(), POLL_INTERVAL_MS));
+        answers = await askOnce(document, positions(), Math.max(timeLeft(), POLL_INTERVAL_MS));
     }
 }
 

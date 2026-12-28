@@ -414,12 +414,27 @@ describe("ImportPathConverter with the compiler's answers", () => {
 
             expect((await toAbsolute(live)).conversions).toMatchObject([{ convertedImport: `using { ${PROJECT}/Shop }` }]);
         });
-    });
 
-    it("asks the user to confirm a module of another name", async () => {
-        const live = new LiveDocument(["using { Gfx }"], { Gfx: { path: `${PROJECT}/Graphics` } });
+        it("does not take an old answer with the same last name", async () => {
+            const live = new LiveDocument(["using { A.Shop }"], { "A.Shop": { path: `${PROJECT}/A/Shop` }, "B.Shop": { path: `${PROJECT}/B/Shop` } });
+            live.typeUncompiled(["using { B.Shop }"]);
 
-        expect((await toAbsolute(live)).conversions).toMatchObject([{ convertedImport: "", isAmbiguous: true, possiblePaths: [`${PROJECT}/Graphics`] }]);
+            expect((await toAbsolute(live)).conversions).toMatchObject([{ convertedImport: `using { ${PROJECT}/B/Shop }` }]);
+        });
+
+        it("waits for a server that is still starting", async () => {
+            const live = new LiveDocument([], { Shop: { path: `${PROJECT}/Shop` } });
+            live.lines = ["using { Shop }"];
+            setTimeout(() => live.typeUncompiled(live.lines), 8_000);
+
+            expect((await toAbsolute(live)).conversions).toHaveLength(1);
+        });
+
+        it("asks the user to confirm a module of another name", async () => {
+            const live = new LiveDocument(["using { Gfx }"], { Gfx: { path: `${PROJECT}/Graphics` } });
+
+            expect((await toAbsolute(live)).conversions).toMatchObject([{ convertedImport: "", isAmbiguous: true, possiblePaths: [`${PROJECT}/Graphics`] }]);
+        });
     });
 
     describe("convertToRelativePath", () => {
@@ -493,15 +508,41 @@ describe("ImportPathConverter with the compiler's answers", () => {
             expect(converter.isChecking(live.document.uri)).toBe(false);
         });
 
-        it("puts everything back when the server does not answer", async () => {
-            const originals = [absolute("Bank"), absolute("Shop")];
-            const live = new LiveDocument([...originals], { Bank: { path: `${PROJECT}/Bank` } });
+        it("puts back only the import that gets no answer", async () => {
+            const unanswered = absolute("Shop");
+            const live = new LiveDocument([absolute("Bank"), unanswered], { Bank: { path: `${PROJECT}/Bank` } });
 
             const report = await toRelative(live);
 
-            expect(live.lines).toEqual(originals);
-            expect(report.conversions).toEqual([]);
-            expect(report.declined.map(({ reason }) => reason)).toEqual([expect.stringMatching(/gave no answer/), expect.stringMatching(/gave no answer/)]);
+            expect(live.lines).toEqual(["using { Bank }", unanswered]);
+            expect(report.conversions).toHaveLength(1);
+            expect(report.declined).toEqual([{ originalImport: unanswered, reason: expect.stringMatching(/gave no answer/) }]);
+        });
+
+        it("still checks until the server has read the import that was put back", async () => {
+            const live = new LiveDocument([absolute("Shop")], { Shop: { path: `${PROJECT}/Systems/Shop` } });
+            const converter = converterFor(PROJECT);
+            const conversion = converter.convertToRelativePath(live.document);
+
+            while (live.lines[0] === absolute("Shop")) await jest.advanceTimersByTimeAsync(50);
+            while (live.lines[0] !== absolute("Shop")) await jest.advanceTimersByTimeAsync(50);
+            await jest.advanceTimersByTimeAsync(LiveDocument.COMPILE_MS - 100);
+            expect(converter.isChecking(live.document.uri)).toBe(true);
+
+            await settle(conversion);
+            expect(converter.isChecking(live.document.uri)).toBe(false);
+        });
+
+        it("runs two conversions of one document one after the other", async () => {
+            const live = new LiveDocument([absolute("Shop"), absolute("Bank")], { Shop: { path: `${PROJECT}/Shop` }, Bank: { path: `${PROJECT}/Bank` } });
+            const converter = converterFor(PROJECT);
+            const [shop, bank] = live.lines.map((statement, line) => converter.convertToRelativePath(live.document, [{ statement, line }]));
+
+            await jest.advanceTimersByTimeAsync(300);
+            expect(live.lines).toEqual(["using { Shop }", absolute("Bank")]);
+
+            expect([await settle(shop), await settle(bank)]).toMatchObject([{ declined: [] }, { declined: [] }]);
+            expect(live.lines).toEqual(["using { Shop }", "using { Bank }"]);
         });
 
         it("says so when the document changed and the absolute path cannot go back", async () => {

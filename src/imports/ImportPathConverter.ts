@@ -64,10 +64,13 @@ const ERROR_NOT_A_MODULE = "3614";
 const ERROR_INACCESSIBLE = "3593";
 
 /** How long a relative import may stay in place without an answer of a new compile. */
-const RELATIVE_CHECK_TIMEOUT_MS = 10_000;
+const RELATIVE_CHECK_TIMEOUT_MS = 30_000;
 
 /** How long an import may stay unanswered in a document that the server already compiled. */
 const ABSOLUTE_LOOKUP_TIMEOUT_MS = 3_000;
+
+/** The same for a document that it may not have compiled yet, as after the start of VS Code. */
+const FIRST_COMPILE_TIMEOUT_MS = 30_000;
 
 /** Longer than the server takes to start on a changed document. */
 const SECOND_LOOK_DELAY_MS = 1_500;
@@ -88,6 +91,9 @@ export class ImportPathConverter {
     /** The documents that hold relative imports which the compiler has not confirmed yet. */
     private readonly unconfirmed = new Set<string>();
 
+    /** The last conversion of each document, for the next one to wait on. */
+    private readonly lastConversions = new Map<string, Promise<unknown>>();
+
     constructor(private readonly projectPathHandler: ProjectPathHandler) {}
 
     /** Whether Epic's Verse extension is there to ask. No conversion works without it. */
@@ -101,6 +107,19 @@ export class ImportPathConverter {
      */
     isChecking(uri: vscode.Uri): boolean {
         return this.unconfirmed.has(uri.toString());
+    }
+
+    /** Runs the conversions of one document one after another, because each one reads what the others write. */
+    private async inTurn(document: vscode.TextDocument, convert: () => Promise<ConversionReport>): Promise<ConversionReport> {
+        const key = document.uri.toString();
+        const conversion = (this.lastConversions.get(key) ?? Promise.resolve()).then(convert);
+        const settled = conversion.catch(() => undefined);
+        this.lastConversions.set(key, settled);
+        try {
+            return await conversion;
+        } finally {
+            if (this.lastConversions.get(key) === settled) this.lastConversions.delete(key);
+        }
     }
 
     private extractPathFromImport(importStatement: string): string {
@@ -146,21 +165,29 @@ export class ImportPathConverter {
      *
      * @param imports The imports to convert; every one of the document when omitted.
      */
-    async convertToFullPath(document: vscode.TextDocument, imports: readonly ConvertibleImport[] = scanConvertibleImports(linesOf(document))): Promise<ConversionReport> {
+    async convertToFullPath(document: vscode.TextDocument, imports?: readonly ConvertibleImport[]): Promise<ConversionReport> {
+        return this.inTurn(document, () => this.findFullPaths(document, imports ?? scanConvertibleImports(linesOf(document))));
+    }
+
+    private async findFullPaths(document: vscode.TextDocument, imports: readonly ConvertibleImport[]): Promise<ConversionReport> {
         const relative = imports.filter(({ statement }) => !this.isFullPathImport(statement));
         const report: ConversionReport = { conversions: [], unchanged: imports.length - relative.length, declined: [] };
         if (relative.length === 0) return report;
 
         const positions = () => this.positionsOf(document, relative);
-        let { answers } = await askCompiler(document, positions, (all) => all.every(isDecided), ABSOLUTE_LOOKUP_TIMEOUT_MS);
+        // A name that reaches nothing has an error, so silence without any error
+        // means that the server is still starting.
+        const timeoutMs = () => (compilerErrors(document.uri).length > 0 ? ABSOLUTE_LOOKUP_TIMEOUT_MS : FIRST_COMPILE_TIMEOUT_MS);
+        const ask = () => askCompiler(document, positions, (all) => all.every(isDecided), timeoutMs);
+        let { answers } = await ask();
 
         // The text can be newer than the compile, and the answer is then the one
         // for another name. An alias gives another name too. A second look cannot
         // always tell them apart, so the user has to confirm what is left.
-        const isOtherName = ({ path }: CompilerAnswer, i: number) => path !== null && nameInPath(path) !== this.lastSegmentOf(relative[i].statement);
+        const isOtherName = ({ path }: CompilerAnswer, i: number) => path !== null && !this.endsInReference(path, relative[i].statement);
         if (answers.some(isOtherName)) {
             await delay(SECOND_LOOK_DELAY_MS);
-            ({ answers } = await askCompiler(document, positions, (all) => all.every(isDecided), ABSOLUTE_LOOKUP_TIMEOUT_MS));
+            ({ answers } = await ask());
         }
 
         relative.forEach(({ statement: originalImport, line }, i) => {
@@ -182,6 +209,13 @@ export class ImportPathConverter {
             });
         });
         return report;
+    }
+
+    /** Whether the last segments of an absolute path are the ones that a relative import names. */
+    private endsInReference(path: string, importStatement: string): boolean {
+        const names = referenceSegments(this.extractPathFromImport(importStatement)).map(({ text }) => text);
+        const tail = pathSegments(path).slice(-names.length);
+        return names.length === tail.length && names.every((name, i) => name === tail[i]);
     }
 
     /**
@@ -228,7 +262,11 @@ export class ImportPathConverter {
      *
      * @param imports The imports to convert; every one of the document when omitted.
      */
-    async convertToRelativePath(document: vscode.TextDocument, imports: readonly ConvertibleImport[] = scanConvertibleImports(linesOf(document))): Promise<ConversionReport> {
+    async convertToRelativePath(document: vscode.TextDocument, imports?: readonly ConvertibleImport[]): Promise<ConversionReport> {
+        return this.inTurn(document, () => this.tryRelativePaths(document, imports ?? scanConvertibleImports(linesOf(document))));
+    }
+
+    private async tryRelativePaths(document: vscode.TextDocument, imports: readonly ConvertibleImport[]): Promise<ConversionReport> {
         const absolute = imports.filter(({ statement }) => this.isFullPathImport(statement));
         const report: ConversionReport = { conversions: [], unchanged: imports.length - absolute.length, declined: [] };
         const targets = absolute.filter(({ statement }) => !this.isBuiltinModule(statement));
@@ -292,8 +330,9 @@ export class ImportPathConverter {
 
         // One import is put back for each compile, the first wrong one: an import
         // decides what the names below it mean, so those have to be read again.
+        // The last round only waits until the server has read the restored text.
         let restored: ImportConversionResult | undefined;
-        while (pending.length > 0) {
+        while (pending.length > 0 || restored) {
             const asked: AskedImport[] = pending.map((conversion) => ({ statement: toLineReplacement(conversion).to, line: conversion.line }));
             if (restored) asked.push({ statement: restored.originalImport, line: restored.line, nameColumnOf: toLineReplacement(restored).to });
             const { answers, complete } = await askCompiler(
@@ -303,14 +342,17 @@ export class ImportPathConverter {
                 // asked where its relative name stood, shows whether the server
                 // has read the text without it.
                 (all) => all.slice(0, pending.length).every(isDecided) && all.slice(pending.length).every((answer) => !isDecided(answer)),
-                RELATIVE_CHECK_TIMEOUT_MS,
+                () => RELATIVE_CHECK_TIMEOUT_MS,
             );
 
             const faults = pending.map((conversion, i) => (complete ? this.relativeFormFault(conversion, answers[i], projectVersePath) : NO_ANSWER));
             const firstWrong = faults.findIndex((fault) => fault !== null);
             if (firstWrong === -1) break;
 
-            const wrong = complete ? [pending[firstWrong]] : pending;
+            // Without an answer to each import, the ones that have one are read
+            // again after the others are gone. When all have one, it is an old one.
+            const unanswered = pending.filter((_, i) => !isDecided(answers[i]));
+            const wrong = complete ? [pending[firstWrong]] : unanswered.length > 0 ? unanswered : pending;
             const reversals = wrong.map((conversion) => ({ from: toLineReplacement(conversion).to, to: conversion.originalImport, line: conversion.line }));
             const putBack = await this.write(document, reversals);
             wrong.forEach((conversion, i) => {
