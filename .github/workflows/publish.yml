@@ -5,7 +5,7 @@ on:
     types: [published]
 
 # The build runs code from npm, so it gets no secret and no write token. The
-# publish job holds the Marketplace token and only handles the finished file.
+# publish job can sign in to the Marketplace and only handles the finished file.
 permissions:
   contents: read
 
@@ -45,10 +45,15 @@ jobs:
   publish:
     needs: package
     runs-on: ubuntu-latest
-    # The place of VSCE_PAT. It accepts only v* tags, such as the tag of a release.
+    # The trusted publishing policy of the Marketplace publisher names this
+    # environment and the file name publish.yml. Change one only together with
+    # the policy, or the sign-in fails. The environment accepts only v* tags,
+    # such as the tag of a release.
     environment: marketplace
     permissions:
       contents: write
+      # Lets vsce get the GitHub token that it signs in to the Marketplace with.
+      id-token: write
     steps:
       # Only for .github/publish, which locks vsce apart from the build packages.
       - uses: actions/checkout@v7
@@ -79,9 +84,7 @@ jobs:
 
       # By file path, because any package can claim the command name vsce.
       - name: Publish to VS Code Marketplace
-        run: node .github/publish/node_modules/@vscode/vsce/vsce publish --packagePath "$RUNNER_TEMP/vsix/$VSIX"
-        env:
-          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+        run: node .github/publish/node_modules/@vscode/vsce/vsce publish --oidc --packagePath "$RUNNER_TEMP/vsix/$VSIX"
 
       - name: Announce to Discord
         if: success()
