@@ -1,4 +1,4 @@
-# Path-based module/area labels for pull requests (actions/labeler).
+# Path-based area labels for pull requests (actions/labeler).
 # Issues get the same labels by hand.
 
 "area/imports":
