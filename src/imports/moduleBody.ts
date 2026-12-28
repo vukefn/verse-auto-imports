@@ -42,9 +42,24 @@ export function findModuleBody(text: string, chain: readonly string[]): ModuleBo
         return undefined;
     }
     const end = classifications.findIndex(({ kind }, line) => line > firstMember && kind === "code" && indentAt(lines[line]).length < indent.length);
-    // A module inside this one has its own imports, on deeper lines.
-    const members = lines.slice(firstMember, end === -1 ? undefined : end).filter((line) => indentAt(line) === indent);
-    return { firstLine, indent, importedPaths: new Set(allUsingPaths(members)) };
+    const body = lines.slice(firstMember, end === -1 ? undefined : end);
+    return { firstLine, indent, importedPaths: new Set(allUsingPaths(ownLines(body, indent))) };
+}
+
+/**
+ * The lines of a body without the deeper ones, which can hold the imports of a
+ * module inside it. A `using` keeps its deeper lines, because its path can
+ * stand there.
+ */
+function ownLines(body: string[], indent: string): string[] {
+    let isUsing = false;
+    return body.filter((line) => {
+        const isMember = indentAt(line) === indent;
+        if (isMember && !line.trimStart().startsWith("{")) {
+            isUsing = /^using\b/.test(line.trimStart());
+        }
+        return isMember || isUsing;
+    });
 }
 
 function indentAt(line: string): string {

@@ -3322,6 +3322,11 @@ describe("ImportDocumentEditor.addImportToModule", () => {
     it.each([
         ["a colon body", "Outer := module:\n    Inner := module:\n", "Outer := module:\n    using { Inner }\n    Inner := module:\n"],
         ["a braced body", "Outer := module\n{\n    Inner := module{}\n}\n", "Outer := module\n{\n    using { Inner }\n    Inner := module{}\n}\n"],
+        [
+            "the same import in a module inside it",
+            "Outer := module:\n    B := module:\n        using { Inner }\n",
+            "Outer := module:\n    using { Inner }\n    B := module:\n        using { Inner }\n",
+        ],
         ["CRLF line ends", "Outer := module:\r\n  # Parts\r\n  Inner := module:\r\n", "Outer := module:\r\n  using { Inner }\r\n  # Parts\r\n  Inner := module:\r\n"],
         [
             "the same import in another module",
@@ -3340,8 +3345,12 @@ describe("ImportDocumentEditor.addImportToModule", () => {
         expect(appliedText(text)).toBe(text.replace("        X", "        using { Inner }\n        X"));
     });
 
-    it("writes nothing when the body already has the import", async () => {
-        expect(await add("Outer := module:\n    using. Inner\n    Inner := module:\n")).toBe(0);
+    it.each([
+        ["the dot style", "    using. Inner\n"],
+        ["the indented style", "    using:\n        Inner\n"],
+        ["braces on more than one line", "    using\n    {\n        Inner\n    }\n"],
+    ])("writes nothing when the body already has the import, in %s", async (_case, existing) => {
+        expect(await add(`Outer := module:\n${existing}    Inner := module:\n`)).toBe(0);
         expect(applyEditMock()).not.toHaveBeenCalled();
     });
 
