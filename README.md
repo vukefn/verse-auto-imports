@@ -94,6 +94,6 @@ Found a bug or want to contribute? We welcome issues and pull requests!
 
 ## License
 
-Released under the [MIT License](LICENSE.md). It grants no rights to the VukeFN name or logo.
+Released under the [MIT License](LICENSE.md). It grants no rights to the VukeFN name or logo, or to the extension icon.
 
 The repository also contains test data from Epic Games that the MIT License does not cover: the [Verse digests](test-fixtures/digests/README.md) and the [compiler messages](test-fixtures/corpus/README.md#license).
