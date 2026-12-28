@@ -333,7 +333,7 @@ describe("DiagnosticsHandler.importNow", () => {
         const importHandler = makeImportHandler();
         const handler = new DiagnosticsHandler(vscode.window.createOutputChannel("test"), importHandler, () => true);
 
-        await expect(handler.importNow(makeDocument())).resolves.toEqual({ requested: 1, written: 1, needsChoice: false });
+        await expect(handler.importNow(makeDocument())).resolves.toEqual({ written: 1, needsChoice: false });
 
         expect(vscode.window.setStatusBarMessage).not.toHaveBeenCalled();
     });
@@ -346,7 +346,50 @@ describe("DiagnosticsHandler.importNow", () => {
         ]);
         const handler = new DiagnosticsHandler(vscode.window.createOutputChannel("test"), importHandler, () => false);
 
-        await expect(handler.importNow(makeDocument())).resolves.toEqual({ requested: 0, written: 0, needsChoice: true });
+        await expect(handler.importNow(makeDocument())).resolves.toEqual({ written: 0, needsChoice: true });
+    });
+
+    it.each([
+        ["auto_first", true],
+        ["disabled", false],
+    ])("imports none of several owners under the strategy %s, and points to the choice: %s", async (strategy, needsChoice) => {
+        const importHandler = makeImportHandler();
+        (importHandler.extractImportSuggestions as jest.Mock).mockResolvedValue([
+            { importStatement: "using { ShopUI }", source: "error_message", confidence: "high", isOneOfSeveralOwners: true },
+            { importStatement: "using { GameUI }", source: "error_message", confidence: "high", isOneOfSeveralOwners: true },
+        ]);
+        (vscode.workspace.getConfiguration as jest.Mock).mockReturnValueOnce({ get: () => strategy });
+        const handler = new DiagnosticsHandler(vscode.window.createOutputChannel("test"), importHandler, () => false);
+
+        await expect(handler.importNow(makeDocument())).resolves.toEqual({ written: 0, needsChoice });
+        expect(importHandler.addImportsToDocument).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        [1, { written: 1 }],
+        ["rejected", { written: 0, failed: { count: 1, reason: "rejected" } }],
+    ])("writes an import into a module one time, and reports %s", async (outcome, result) => {
+        const addImportToModule = jest.fn().mockResolvedValue(outcome);
+        const importHandler = { ...makeImportHandler(), addImportToModule } as unknown as ImportHandler;
+        const moduleImport = { importStatement: "using { Inner }", moduleChain: ["Outer"] };
+        (importHandler.extractImportSuggestions as jest.Mock).mockResolvedValue([{ ...moduleImport, source: "error_message", confidence: "high" }]);
+        (vscode.languages.getDiagnostics as jest.Mock).mockReturnValueOnce(["A", "B"].map((name) => ({ message: `Unknown identifier \`${name}\`.`, range: { start: { line: 7 } } })));
+        const handler = new DiagnosticsHandler(vscode.window.createOutputChannel("test"), importHandler, () => false);
+        const document = makeDocument();
+
+        await expect(handler.importNow(document)).resolves.toEqual({ ...result, needsChoice: false });
+        expect(addImportToModule.mock.calls).toEqual([[document, moduleImport]]);
+        expect(importHandler.addImportsToDocument).not.toHaveBeenCalled();
+    });
+
+    it("counts the imports that were written when another one fails", async () => {
+        const importHandler = { ...makeImportHandler(), addImportToModule: jest.fn().mockResolvedValueOnce("rejected").mockResolvedValueOnce(1) } as unknown as ImportHandler;
+        const suggestions = [{ importStatement: "using { A }" }, { importStatement: "using { B }", moduleChain: ["M"] }, { importStatement: "using { C }", moduleChain: ["M"] }];
+        suggestions.forEach((suggestion) => (importHandler.extractImportSuggestions as jest.Mock).mockResolvedValueOnce([{ ...suggestion, source: "error_message", confidence: "high" }]));
+        (vscode.languages.getDiagnostics as jest.Mock).mockReturnValueOnce(suggestions.map(() => ({ message: "Unknown identifier `x`.", range: { start: { line: 7 } } })));
+        const handler = new DiagnosticsHandler(vscode.window.createOutputChannel("test"), importHandler, () => false);
+
+        await expect(handler.importNow(makeDocument())).resolves.toEqual({ written: 2, failed: { count: 1, reason: "rejected" }, needsChoice: false });
     });
 
     it("replaces the armed timer of the document", async () => {
@@ -380,6 +423,61 @@ describe("DiagnosticsHandler.importNow", () => {
         releaseFirstImport();
         await Promise.all([first, second]);
         expect(importHandler.addImportsToDocument).toHaveBeenCalledTimes(2);
+    });
+});
+
+describe("DiagnosticsHandler, a change while the language server is asked", () => {
+    const suggestion = { importStatement: "using { /Fortnite.com/Devices }", source: "error_message", confidence: "high" };
+    let answer: () => void;
+    let importHandler: ImportHandler;
+    let isSuppressed: boolean;
+    let handler: DiagnosticsHandler;
+
+    beforeEach(() => {
+        jest.useFakeTimers();
+        (vscode.languages.getDiagnostics as jest.Mock).mockReturnValue([{ message: "Unknown identifier `button_device`.", range: { start: { line: 7 } } }]);
+        importHandler = makeImportHandler();
+        (importHandler.extractImportSuggestions as jest.Mock).mockImplementationOnce(() => new Promise((resolve) => (answer = () => resolve([suggestion]))));
+        isSuppressed = false;
+        handler = new DiagnosticsHandler(vscode.window.createOutputChannel("test"), importHandler, () => isSuppressed);
+        handler.setDelay(DELAY_MS);
+    });
+
+    afterEach(() => {
+        jest.clearAllTimers();
+        jest.useRealTimers();
+        jest.clearAllMocks();
+    });
+
+    it("runs again for diagnostics that arrive during a pass", async () => {
+        await handler.handle(makeDocument());
+        await jest.advanceTimersByTimeAsync(DELAY_MS);
+        await handler.handle(makeDocument());
+        answer();
+        await jest.advanceTimersByTimeAsync(DELAY_MS);
+
+        expect(importHandler.addImportsToDocument).toHaveBeenCalledTimes(2);
+    });
+
+    it("reads the diagnostics again when the document changed", async () => {
+        const document = { ...makeDocument(), version: 1 };
+        const pass = handler.importNow(document as unknown as vscode.TextDocument);
+        (vscode.languages.getDiagnostics as jest.Mock).mockReturnValue([]);
+        document.version = 2;
+        answer();
+
+        await expect(pass).resolves.toEqual({ written: 0, needsChoice: false });
+        expect(importHandler.addImportsToDocument).not.toHaveBeenCalled();
+    });
+
+    it("writes nothing when automatic imports are suppressed meanwhile", async () => {
+        await handler.handle(makeDocument());
+        await jest.advanceTimersByTimeAsync(DELAY_MS);
+        isSuppressed = true;
+        answer();
+        await jest.advanceTimersByTimeAsync(0);
+
+        expect(importHandler.addImportsToDocument).not.toHaveBeenCalled();
     });
 });
 

@@ -2,6 +2,7 @@ import * as vscode from "vscode";
 import { logger, settingsFor } from "../utils";
 import { DiagnosticPosition, ImportSuggestion, QualifiedNameReplacement, QualifiedNameSuggestion } from "../types";
 import { ImportHandler } from "./ImportHandler";
+import { SymbolLookup } from "./SymbolLookup";
 
 /**
  * Turns the imports a Verse diagnostic suggests into quick fixes, and the types
@@ -33,7 +34,8 @@ export class ImportCodeActionProvider implements vscode.CodeActionProvider {
      * undefined when they suggest nothing.
      *
      * The first import of each diagnostic is marked preferred, so which
-     * suggestion the editor offers first depends on the sort.
+     * suggestion the editor offers first depends on the sort. None is marked
+     * when several modules fit the compiler's text and no mapping names one.
      */
     async provideCodeActions(document: vscode.TextDocument, range: vscode.Range, context: vscode.CodeActionContext, token: vscode.CancellationToken): Promise<vscode.CodeAction[] | undefined> {
         const codeActions: vscode.CodeAction[] = [];
@@ -44,25 +46,33 @@ export class ImportCodeActionProvider implements vscode.CodeActionProvider {
         // otherwise, and package.json registers false.
         const showDescriptions = config.get<boolean>("quickFix.showDescriptions", false);
 
-        for (const diagnostic of context.diagnostics) {
-            // Every cursor move near a diagnostic re-requests code actions, so
-            // the extraction below runs once per diagnostic for requests already
-            // superseded. Stop before paying it for a result the editor will
-            // discard.
-            if (token.isCancellationRequested) {
-                return undefined;
-            }
+        // Every cursor move near a diagnostic re-requests code actions. Stop
+        // before the extraction for a result the editor will discard.
+        if (token.isCancellationRequested) {
+            return undefined;
+        }
 
-            // Caught here so that one diagnostic that fails leaves the quick
-            // fixes of the others in the menu.
-            let suggestions: ImportSuggestion[];
-            try {
-                codeActions.push(...this.createQualifiedNameActions(diagnostic, document, sortAlphabetically));
-                suggestions = await this.importHandler.extractImportSuggestions(diagnostic.message, document.uri);
-            } catch (error) {
-                logger.error("ImportCodeActionProvider", `Error creating quick fixes for diagnostic: ${diagnostic.message}`, error);
-                continue;
-            }
+        // All at once, so that the menu waits for the time limit of a lookup
+        // one time and not one time for each diagnostic.
+        const symbols = new SymbolLookup();
+        const fixes = await Promise.all(
+            context.diagnostics.map(async (diagnostic) => {
+                // Caught here so that one diagnostic that fails leaves the
+                // quick fixes of the others in the menu.
+                let qualifiedNameActions: vscode.CodeAction[] = [];
+                let suggestions: ImportSuggestion[] = [];
+                try {
+                    qualifiedNameActions = this.createQualifiedNameActions(diagnostic, document, sortAlphabetically);
+                    suggestions = await this.importHandler.extractImportSuggestions(diagnostic.message, document, symbols);
+                } catch (error) {
+                    logger.error("ImportCodeActionProvider", `Error creating quick fixes for diagnostic: ${diagnostic.message}`, error);
+                }
+                return { diagnostic, qualifiedNameActions, suggestions };
+            }),
+        );
+
+        for (const { diagnostic, qualifiedNameActions, suggestions } of fixes) {
+            codeActions.push(...qualifiedNameActions);
 
             if (suggestions.length === 0) {
                 continue;
@@ -72,12 +82,13 @@ export class ImportCodeActionProvider implements vscode.CodeActionProvider {
 
             logger.debug("ImportCodeActionProvider", `Creating ${sortedSuggestions.length} quick fix action(s) for diagnostic`);
 
+            const hasPreferred = sortedSuggestions[0].isConfigured || !sortedSuggestions.some(({ isOneOfSeveralOwners }) => isOneOfSeveralOwners);
             sortedSuggestions.forEach((suggestion, index) => {
                 const action = this.createQuickFixAction(
                     suggestion,
                     diagnostic,
                     document,
-                    index === 0, // isPreferred
+                    index === 0 && hasPreferred, // isPreferred
                     showDescriptions,
                 );
                 codeActions.push(action);
@@ -133,7 +144,8 @@ export class ImportCodeActionProvider implements vscode.CodeActionProvider {
 
     private createQuickFixAction(suggestion: ImportSuggestion, diagnostic: vscode.Diagnostic, document: vscode.TextDocument, isPreferred: boolean, showDescriptions: boolean): vscode.CodeAction {
         const position = { line: diagnostic.range.start.line, character: diagnostic.range.start.character };
-        const isMove = this.importHandler.canMoveImportUp(document, suggestion.importStatement, position);
+        const { moduleChain } = suggestion;
+        const isMove = !moduleChain && this.importHandler.canMoveImportUp(document, suggestion.importStatement, position);
 
         let title = `${isMove ? "Move import up" : "Add import"}: ${suggestion.importStatement}`;
         if (showDescriptions && suggestion.description) {
@@ -159,7 +171,7 @@ export class ImportCodeActionProvider implements vscode.CodeActionProvider {
         action.command = {
             title: isMove ? "Move Import Up" : "Add Import",
             command: isMove ? "verseAutoImports.moveImportUp" : "verseAutoImports.addSingleImport",
-            arguments: [document, suggestion.importStatement, position],
+            arguments: [document, suggestion.importStatement, position, ...(moduleChain ? [moduleChain] : [])],
         };
 
         return action;

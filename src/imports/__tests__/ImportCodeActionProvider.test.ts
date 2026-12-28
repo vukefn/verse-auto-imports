@@ -174,6 +174,19 @@ describe("ImportCodeActionProvider cancellation", () => {
         return { actions, extractImportSuggestions };
     };
 
+    it("asks for all diagnostics at one time", () => {
+        const extractImportSuggestions = jest.fn().mockReturnValue(new Promise(() => {}));
+        const provider = new ImportCodeActionProvider(
+            { appendLine: jest.fn() } as unknown as vscode.OutputChannel,
+            { extractImportSuggestions, extractQualifiedNameSuggestions: () => [] } as unknown as ImportHandler,
+        );
+        const diagnostics = ["a", "b"].map((name) => ({ message: `Unknown identifier \`${name}\``, range: { start: { line: 7 } } }));
+
+        void provider.provideCodeActions({} as vscode.TextDocument, {} as vscode.Range, { diagnostics } as unknown as vscode.CodeActionContext, {} as vscode.CancellationToken);
+
+        expect(extractImportSuggestions).toHaveBeenCalledTimes(2);
+    });
+
     it("extracts nothing once the request is cancelled", async () => {
         const { actions, extractImportSuggestions } = await driveWith(true, 3);
 
@@ -262,16 +275,43 @@ describe("ImportCodeActionProvider for a type that several imported modules decl
         const titles = (
             await actionsFor(["broken", "Unknown identifier `player`. Did you forget to specify using { /Verse.org/Simulation }"], "player", (handler) => {
                 const extract = handler.extractImportSuggestions.bind(handler);
-                handler.extractImportSuggestions = async (message, resource) => {
+                handler.extractImportSuggestions = async (message, ...rest) => {
                     if (message === "broken") {
                         throw new Error("extraction failed");
                     }
-                    return extract(message, resource);
+                    return extract(message, ...rest);
                 };
             })
         ).map(({ title }) => title);
 
         expect(titles).toEqual(["Add import: using { /Verse.org/Simulation }"]);
+    });
+});
+
+describe("ImportCodeActionProvider for a module that the resolver found", () => {
+    const suggestion = (importStatement: string, overrides: Partial<ImportSuggestion>): ImportSuggestion => ({ importStatement, source: "error_message", confidence: "high", ...overrides });
+    const owners = [suggestion("using { ShopUI }", { isOneOfSeveralOwners: true }), suggestion("using { GameUI }", { isOneOfSeveralOwners: true })];
+
+    it("prefers none of several owners", async () => {
+        const actions = await provideFor(owners);
+
+        expect(actions.map(({ title, isPreferred }) => [title, isPreferred])).toEqual([
+            ["Add import: using { ShopUI }", false],
+            ["Add import: using { GameUI }", false],
+        ]);
+    });
+
+    it("prefers the configured import above several owners", async () => {
+        const actions = await provideFor([suggestion("using { MyUI }", { isConfigured: true }), ...owners]);
+
+        expect(actions.map(({ isPreferred }) => isPreferred)).toEqual([true, false, false]);
+    });
+
+    it("names the module that the import goes into", async () => {
+        const [action] = await provideFor([suggestion("using { Inner }", { moduleChain: ["Outer"] })]);
+
+        expect(action.command?.command).toBe("verseAutoImports.addSingleImport");
+        expect(action.command?.arguments?.slice(1)).toEqual(["using { Inner }", { line: 7, character: undefined }, ["Outer"]]);
     });
 });
 

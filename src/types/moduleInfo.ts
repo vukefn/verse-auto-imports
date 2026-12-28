@@ -22,6 +22,19 @@ export interface ImportSuggestion {
 
     /** Set when `behavior.ambiguousImports` names this import for the identifier, which settles the choice between several. */
     isConfigured?: boolean;
+
+    /** Set when several modules fit the one path in the compiler's text. Only the user can choose then, whatever the settings say. */
+    isOneOfSeveralOwners?: boolean;
+
+    /** See ModuleImport.moduleChain. Absent for an import at the top of the file. */
+    moduleChain?: string[];
+}
+
+/** An import that goes into the body of a module of the file, because the top of the file cannot reach what it names. */
+export interface ModuleImport {
+    importStatement: string;
+    /** The modules of the file around the import, outermost name first. */
+    moduleChain: string[];
 }
 
 /** One qualified name that can replace an identifier which several imported modules declare. */
@@ -78,4 +91,6 @@ export interface MissingImports {
     /** Deduplicated, in the order the diagnostics named them. */
     paths: string[];
     diagnosticPositionsByPath: DiagnosticPositionsByPath;
+    /** The imports that must not go to the top of the file, not in `paths`. */
+    moduleImports: ModuleImport[];
 }

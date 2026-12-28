@@ -3309,6 +3309,68 @@ describe("ImportDocumentEditor.replaceWithQualifiedName (#551)", () => {
     });
 });
 
+describe("ImportDocumentEditor.addImportToModule", () => {
+    const applyEditMock = () => vscode.workspace.applyEdit as unknown as jest.Mock;
+    const add = (text: string, moduleChain = ["Outer"]) =>
+        new ImportDocumentEditor(vscode.window.createOutputChannel("test"), new ImportFormatter()).addImportToModule(fakeDocument(text), { importStatement: "using { Inner }", moduleChain });
+
+    beforeEach(() => {
+        applyEditMock().mockReset();
+        applyEditMock().mockResolvedValue(true);
+    });
+
+    it.each([
+        ["a colon body", "Outer := module:\n    Inner := module:\n", "Outer := module:\n    using { Inner }\n    Inner := module:\n"],
+        ["a braced body", "Outer := module\n{\n    Inner := module{}\n}\n", "Outer := module\n{\n    using { Inner }\n    Inner := module{}\n}\n"],
+        [
+            "the same import in a module inside it",
+            "Outer := module:\n    B := module:\n        using { Inner }\n",
+            "Outer := module:\n    using { Inner }\n    B := module:\n        using { Inner }\n",
+        ],
+        ["CRLF line ends", "Outer := module:\r\n  # Parts\r\n  Inner := module:\r\n", "Outer := module:\r\n  using { Inner }\r\n  # Parts\r\n  Inner := module:\r\n"],
+        [
+            "the same import in another module",
+            "Outer := module:\n    A:int = 1\nLast := module:\n    using { Inner }\n",
+            "Outer := module:\n    using { Inner }\n    A:int = 1\nLast := module:\n    using { Inner }\n",
+        ],
+    ])("writes the first line of the body, for %s", async (_case, text, expected) => {
+        expect(await add(text)).toBe(1);
+        expect(appliedText(text)).toBe(expected);
+    });
+
+    it("finds the module by its whole chain", async () => {
+        const text = "B := module:\n    X:int = 1\nA := module:\n    B := module:\n        X:int = 1\n";
+
+        expect(await add(text, ["A", "B"])).toBe(1);
+        expect(appliedText(text)).toBe(text.replace("        X", "        using { Inner }\n        X"));
+    });
+
+    it.each([
+        ["the dot style", "    using. Inner\n"],
+        ["the indented style", "    using:\n        Inner\n"],
+        ["braces on more than one line", "    using\n    {\n        Inner\n    }\n"],
+    ])("writes nothing when the body already has the import, in %s", async (_case, existing) => {
+        expect(await add(`Outer := module:\n${existing}    Inner := module:\n`)).toBe(0);
+        expect(applyEditMock()).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ["the module is gone", "Other := module:\n    A:int = 1\n"],
+        ["the body is empty", "Outer := module:\nA:int = 1\n"],
+        ["the body starts on the line of the head", "Outer := module{ A:int = 1\n    B:int = 2\n}\n"],
+        ["a comment runs from the head into the body", "Outer := module: <# Parts\n    and more #>\n    A:int = 1\n"],
+    ])("writes nothing when %s", async (_case, text) => {
+        expect(await add(text)).toBe("rejected");
+        expect(applyEditMock()).not.toHaveBeenCalled();
+    });
+
+    it("reports a rejected edit", async () => {
+        applyEditMock().mockResolvedValueOnce(false);
+
+        expect(await add("Outer := module:\n    Inner := module:\n")).toBe("rejected");
+    });
+});
+
 /**
  * Two writes on one document, overlapping - a quick fix arriving while a
  * debounced auto-import is in flight. Each writer reads, computes and applies

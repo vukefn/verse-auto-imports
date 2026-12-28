@@ -1,0 +1,114 @@
+import * as path from "path";
+import * as vscode from "vscode";
+import { logger } from "../utils";
+
+/**
+ * How long a lookup waits while the server gives no answer at all. The server
+ * takes the requests one by one, so a common name in front of the others delays
+ * them all, and a period in which any answer came does not count.
+ */
+export const LOOKUP_LIMIT_MS = 1000;
+
+/** The form in which Epic's server names a definition, e.g. `(/vukefn@fortnite.com/MyGame/ShopUI:)shop_panel`. */
+const QUALIFIED_SYMBOL = /^\((\/[^():]+):\)(\w+)$/;
+
+/**
+ * The requests that the server has not answered, by name. A request cannot be
+ * cancelled, so a later pass waits for the open one and does not add a second.
+ */
+const openRequests = new Map<string, Promise<string[]>>();
+
+let answerCount = 0;
+
+/**
+ * Finds the definitions of a name with Epic's language server, and the folders
+ * of that name, which are modules too. One instance serves one pass over a
+ * document's diagnostics, and asks for each name once.
+ */
+export class SymbolLookup {
+    private readonly owners = new Map<string, Promise<string[] | undefined>>();
+    private readonly folders = new Map<string, Promise<string[] | undefined>>();
+
+    /**
+     * The Verse paths of the scopes that define exactly `name`, without
+     * duplicates. A folder module is no symbol, so the server never lists one.
+     *
+     * Undefined when no answer came in time or the request failed. Empty when
+     * nothing defines the name, or Epic's extension does not run.
+     */
+    ownersOf(name: string): Promise<string[] | undefined> {
+        return askOnce(this.owners, name, () => withinLimit(requestOwners(name), `the owners of ${name}`));
+    }
+
+    /** The workspace folders called `name` that hold Verse files, at any depth. Undefined when the search takes too long. */
+    foldersNamed(name: string): Promise<string[] | undefined> {
+        return askOnce(this.folders, name, () => withinLimit(findFolders(name), `the folders called ${name}`));
+    }
+}
+
+function askOnce<T>(answers: Map<string, Promise<T>>, name: string, ask: () => Promise<T>): Promise<T> {
+    let answer = answers.get(name);
+    if (!answer) {
+        answer = ask();
+        answers.set(name, answer);
+    }
+    return answer;
+}
+
+/** The result of `request`, or undefined when it fails or reaches LOOKUP_LIMIT_MS. */
+async function withinLimit<T>(request: PromiseLike<T>, subject: string): Promise<T | undefined> {
+    let timer: NodeJS.Timeout | undefined;
+    const limit = new Promise<undefined>((resolve) => {
+        const waitForPeriod = (): void => {
+            const countAtStart = answerCount;
+            timer = setTimeout(() => {
+                if (answerCount !== countAtStart) {
+                    waitForPeriod();
+                    return;
+                }
+                logger.debug("SymbolLookup", `No answer in ${LOOKUP_LIMIT_MS} ms for ${subject}`);
+                resolve(undefined);
+            }, LOOKUP_LIMIT_MS);
+        };
+        waitForPeriod();
+    });
+    try {
+        return await Promise.race([request, limit]);
+    } catch (error) {
+        logger.debug("SymbolLookup", `The lookup of ${subject} failed: ${error}`);
+        return undefined;
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+async function findFolders(name: string): Promise<string[]> {
+    const files = await vscode.workspace.findFiles(`**/${name}/**/*.verse`);
+    return files.flatMap(({ fsPath }) => {
+        const names = path.dirname(fsPath).split(path.sep);
+        return names.flatMap((folder, index) => (folder === name ? [names.slice(0, index + 1).join(path.sep)] : []));
+    });
+}
+
+function requestOwners(name: string): Promise<string[]> {
+    const open = openRequests.get(name);
+    if (open) {
+        return open;
+    }
+    const request = fetchOwners(name).finally(() => openRequests.delete(name));
+    openRequests.set(name, request);
+    return request;
+}
+
+async function fetchOwners(name: string): Promise<string[]> {
+    const symbols = await vscode.commands.executeCommand<vscode.SymbolInformation[] | undefined>("vscode.executeWorkspaceSymbolProvider", name);
+    answerCount++;
+    const owners = new Set<string>();
+    for (const symbol of symbols ?? []) {
+        const qualified = QUALIFIED_SYMBOL.exec(symbol.name);
+        if (qualified && qualified[2] === name) {
+            owners.add(qualified[1]);
+        }
+    }
+    return [...owners];
+}
