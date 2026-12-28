@@ -208,7 +208,7 @@ const CASES: ConversionCase[] = [
         name: "a path of nothing",
         to: "relative",
         text: lines(`using { ${PROJECT}/NoSuchModule }`),
-        declined: [/No module named 'NoSuchModule'/],
+        declined: [/No module was found at .*\/NoSuchModule\./],
         errorCodes: [3587],
     },
     {

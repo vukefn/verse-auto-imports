@@ -10,12 +10,18 @@ export interface ProjectRoot {
 }
 
 /** The relative reference to a module, or the sentence that tells the user why it needs its absolute path. */
-export type RelativeForm = { reference: string } | { reason: string };
+export type RelativeForm =
+    | {
+          reference: string;
+          /** Whether the lookup found the module that the reference starts with. False says that the absolute path can be wrong. */
+          isFound: boolean;
+      }
+    | { reason: string };
 
 /**
  * The reference by which the module at `scopePath` can import `modulePath`.
  *
- * There is one only when the first name of the reference has exactly one
+ * There is one only when the first name of the reference has no second
  * meaning. Any other definition or folder with that name counts as a second
  * one, wherever it is, because an import can bring it into scope. The lookup
  * does not list module aliases, so one with that name goes unnoticed.
@@ -41,11 +47,16 @@ export async function relativeForm(modulePath: string, scopePath: string, projec
         return { reason: secondMeaning(firstName, `${otherOwner}/${firstName}`) };
     }
     const ownFolder = path.join(project.contentFolder, ...names.slice(pathSegments(project.versePath).length, firstIndex + 1));
-    const otherFolder = folders.find((folder) => path.relative(folder, ownFolder) !== "");
+    const otherFolder = folders.find((folder) => path.relative(folder, ownFolder) !== "" && !isAtOrAbove(folder, project.contentFolder));
     if (otherFolder !== undefined) {
         return { reason: secondMeaning(firstName, folderName(otherFolder, project)) };
     }
-    return owners.length + folders.length > 0 ? { reference } : { reason: `No module named '${firstName}' was found at this path.` };
+    return { reference, isFound: owners.length + folders.length > 0 };
+}
+
+/** A folder of the disk that holds the Content root is no module, whatever its name is. */
+function isAtOrAbove(folder: string, contentFolder: string): boolean {
+    return /^(\.\.([\\/]|$))*$/.test(path.relative(contentFolder, folder));
 }
 
 function secondMeaning(name: string, other: string): string {

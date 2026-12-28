@@ -68,6 +68,9 @@ const FIRST_COMPILE_TIMEOUT_MS = 30_000;
 /** How long an answer that can be one of an older compile may take to become another one. */
 const SECOND_LOOK_TIMEOUT_MS = 3_000;
 
+/** How long a conversion to relative waits for a server that is silent, as it is while it compiles the last edit. */
+const RELATIVE_LOOKUP_LIMIT_MS = 10_000;
+
 const NO_ANSWER = "The Verse language server gave no answer for this import. Fix any syntax errors in the file, then try again.";
 
 /**
@@ -322,13 +325,17 @@ export class ImportPathConverter {
             return report;
         }
 
-        const symbols = new SymbolLookup();
+        const symbols = new SymbolLookup(RELATIVE_LOOKUP_LIMIT_MS);
         const forms = await Promise.all(targets.map(({ statement }) => relativeForm(this.extractPathFromImport(statement), place.scopePath, place.project, symbols)));
         const candidates: ImportConversionResult[] = [];
         targets.forEach(({ statement, line }, i) => {
             const form = forms[i];
             if ("reason" in form) {
                 decline(statement, form.reason);
+                return;
+            }
+            if (!form.isFound) {
+                decline(statement, `No module was found at ${this.extractPathFromImport(statement)}.`);
                 return;
             }
             candidates.push({ originalImport: statement, convertedImport: this.restate(statement, form.reference), moduleName: this.lastSegmentOf(statement), isAmbiguous: false, line });

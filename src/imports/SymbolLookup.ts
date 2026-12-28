@@ -31,6 +31,9 @@ export class SymbolLookup {
     private readonly folders = new Map<string, Promise<string[] | undefined>>();
     private hasListed = false;
 
+    /** `limitMs` is how long each lookup waits while the server gives no answer at all. */
+    constructor(private readonly limitMs = LOOKUP_LIMIT_MS) {}
+
     /**
      * The Verse paths of the scopes that define exactly `name`, without
      * duplicates. A folder module is no symbol, so the server never lists one.
@@ -40,7 +43,7 @@ export class SymbolLookup {
      */
     ownersOf(name: string): Promise<string[] | undefined> {
         return askOnce(this.owners, name, async () => {
-            const owners = await withinLimit(requestOwners(name), `the owners of ${name}`);
+            const owners = await withinLimit(requestOwners(name), this.limitMs, `the owners of ${name}`);
             this.hasListed ||= !!owners?.length;
             return owners;
         });
@@ -57,7 +60,7 @@ export class SymbolLookup {
 
     /** The workspace folders called `name` that hold Verse files, at any depth. Undefined when the search takes too long. */
     foldersNamed(name: string): Promise<string[] | undefined> {
-        return askOnce(this.folders, name, () => withinLimit(findFolders(name), `the folders called ${name}`));
+        return askOnce(this.folders, name, () => withinLimit(findFolders(name), this.limitMs, `the folders called ${name}`));
     }
 }
 
@@ -70,8 +73,8 @@ function askOnce<T>(answers: Map<string, Promise<T>>, name: string, ask: () => P
     return answer;
 }
 
-/** The result of `request`, or undefined when it fails or reaches LOOKUP_LIMIT_MS. */
-async function withinLimit<T>(request: PromiseLike<T>, subject: string): Promise<T | undefined> {
+/** The result of `request`, or undefined when it fails or reaches `limitMs`. */
+async function withinLimit<T>(request: PromiseLike<T>, limitMs: number, subject: string): Promise<T | undefined> {
     let timer: NodeJS.Timeout | undefined;
     const limit = new Promise<undefined>((resolve) => {
         const waitForPeriod = (): void => {
@@ -81,9 +84,9 @@ async function withinLimit<T>(request: PromiseLike<T>, subject: string): Promise
                     waitForPeriod();
                     return;
                 }
-                logger.debug("SymbolLookup", `No answer in ${LOOKUP_LIMIT_MS} ms for ${subject}`);
+                logger.debug("SymbolLookup", `No answer in ${limitMs} ms for ${subject}`);
                 resolve(undefined);
-            }, LOOKUP_LIMIT_MS);
+            }, limitMs);
         };
         waitForPeriod();
     });

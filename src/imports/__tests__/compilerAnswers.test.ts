@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { askCompiler, compilerErrors, isCompilerAvailable } from "../compilerAnswers";
+import { askCompiler, compilerErrors, isAskingCompiler, isCompilerAvailable } from "../compilerAnswers";
 
 const document = { uri: vscode.Uri.file("C:/Project/Content/a.verse") } as vscode.TextDocument;
 const hover = () => vscode.commands.executeCommand as jest.Mock;
@@ -92,6 +92,19 @@ describe("askCompiler", () => {
         hover().mockReturnValue(new Promise(() => {}));
 
         expect(await ask(1_000)).toMatchObject([{ path: null }]);
+    });
+
+    it("tells a hover provider that the request is its own", async () => {
+        let during = false;
+        hover().mockImplementation(async () => {
+            during = isAskingCompiler();
+            return shopHover;
+        });
+
+        await ask(1_000);
+
+        expect(during).toBe(true);
+        expect(isAskingCompiler()).toBe(false);
     });
 
     it("has an empty answer for a name that is gone", async () => {

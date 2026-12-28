@@ -569,14 +569,29 @@ describe("ImportPathConverter with the compiler's answers", () => {
             expect(report.declined).toEqual([{ originalImport: kept, reason: "'player_ui' could also mean /UnrealEngine.com/Temporary/UI/player_ui." }]);
         });
 
+        it("waits for a server that compiles the last edit", async () => {
+            const live = new LiveDocument([absolute("Shop")], {}, { folders: ["Shop"], answer: () => new Promise((resolve) => setTimeout(resolve, 5_000)) });
+
+            await toRelative(live);
+
+            expect(live.lines).toEqual(["using { Shop }"]);
+        });
+
+        it("does not count a folder that holds the Content root", async () => {
+            const live = new LiveDocument([absolute("Project")], {}, { folders: ["Project"] });
+
+            expect((await toRelative(live)).declined).toEqual([]);
+            expect(live.lines).toEqual(["using { Project }"]);
+        });
+
         it.each<[string, string, Definitions, string]>([
             ["another folder has the name", "Shop", { folders: ["Shop", "Near/Shop"] }, `'Shop' could also mean ${PROJECT}/Near/Shop.`],
-            ["nothing has the name", "Gone", {}, "No module named 'Gone' was found at this path."],
+            ["nothing has the name", "Gone", {}, `No module was found at ${PROJECT}/Gone.`],
             ["the server lists nothing yet", "Shop", { folders: ["Shop"], isReady: false }, "The Verse language server did not answer in time. Try again in a moment."],
             [
                 "the server is silent",
                 "Shop",
-                { folders: ["Shop"], answer: () => new Promise((resolve) => setTimeout(resolve, 10_000)) },
+                { folders: ["Shop"], answer: () => new Promise((resolve) => setTimeout(resolve, 30_000)) },
                 "The Verse language server did not answer in time. Try again in a moment.",
             ],
         ])("writes nothing when %s", async (_case, module, definitions, reason) => {

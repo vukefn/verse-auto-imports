@@ -1,7 +1,7 @@
 import * as vscode from "vscode";
 import { logger, collectEnvironment, formatHostSummary, readSessionState, settingsFor, explicitSetting } from "./utils";
 import { DiagnosticsHandler } from "./diagnostics";
-import { ImportHandler, ImportPathConverter, ImportCodeActionProvider, ImportOrganizeCodeActionProvider, ImportCodeLensProvider, ImportFormatter } from "./imports";
+import { ImportHandler, ImportPathConverter, ImportCodeActionProvider, ImportOrganizeCodeActionProvider, ImportCodeLensProvider, ImportFormatter, isAskingCompiler } from "./imports";
 import { CommandsHandler, CommandsDependencies } from "./commands";
 import { StatusBarHandler } from "./ui";
 import { ProjectPathHandler } from "./project";
@@ -118,6 +118,11 @@ export function activate(context: vscode.ExtensionContext) {
             { language: "verse" },
             {
                 provideHover(document, position) {
+                    // A conversion asks for hovers itself, and must not hide the lenses it runs from.
+                    if (isAskingCompiler()) {
+                        return null;
+                    }
+
                     const config = settingsFor(document.uri);
                     if (!config.get<boolean>("pathConversion.enableCodeLens", true)) {
                         return null;
