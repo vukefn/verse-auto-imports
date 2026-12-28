@@ -426,14 +426,14 @@
     "@types/mocha": "^10.0.10",
     "@types/node": "^26.6.12",
     "@types/vscode": "1.85.0",
-    "@vscode/test-electron": "^3.1.0",
+    "@vscode/test-electron": "^4.0.0",
     "@vscode/vsce": "^4.1.1",
     "jest": "^30.5.2",
-    "mocha": "^11.8.0",
+    "mocha": "^11.8.2",
     "prettier": "^3.10.3",
-    "ts-jest": "^29.4.15",
+    "ts-jest": "^29.4.16",
     "ts-node": "^10.9.2",
-    "typescript": "^5.9.3",
+    "typescript": "^6.0.3",
     "vscode-jsonrpc": "^10.0.2"
   },
   "overrides": {
