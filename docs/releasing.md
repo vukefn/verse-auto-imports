@@ -89,4 +89,4 @@ Commit everything as `chore: release vX.Y.Z`, push the branch, and open a pull r
 
 1. Squash-merge the pull request. `release-draft.yml` then creates a draft GitHub Release `vX.Y.Z` on `main`, with the changelog section as its notes. Do not create the tag yourself.
 2. Read the draft and publish it. GitHub creates the tag from the tip of `main` at that moment, so publish before you merge anything else.
-3. `publish.yml` then builds the `.vsix`, attaches it to the release, publishes it to the VS Code Marketplace, and announces it on Discord. Check that the run passed. If it failed before the Marketplace accepted the version, run the failed jobs again: they use the same `.vsix`.
+3. `publish.yml` then builds the `.vsix`, attaches it to the release, publishes it to the VS Code Marketplace, and announces it on Discord. The Marketplace token, `VSCE_PAT`, is a secret of the environment `marketplace`, which only a run on a `v*` tag can use. Check that the run passed. If it failed before the Marketplace accepted the version, run the failed jobs again: they use the same `.vsix`.

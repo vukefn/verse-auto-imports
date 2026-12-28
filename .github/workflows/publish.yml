@@ -45,6 +45,8 @@ jobs:
   publish:
     needs: package
     runs-on: ubuntu-latest
+    # The place of VSCE_PAT. It accepts only v* tags, such as the tag of a release.
+    environment: marketplace
     permissions:
       contents: write
     steps:
