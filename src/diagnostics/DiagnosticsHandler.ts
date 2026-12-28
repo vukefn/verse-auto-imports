@@ -47,6 +47,9 @@ export class DiagnosticsHandler {
         // Required rather than defaulted: a call site that forgot it would
         // lose suppression silently at runtime instead of failing the build.
         private isAutoImportSuppressed: (uri: vscode.Uri) => boolean,
+        // Awaited before a pass reads the diagnostics: resolves when no other
+        // edit of the document's imports is on trial.
+        private whenImportsSettled: (uri: vscode.Uri) => Promise<void>,
     ) {
         this.importHandler = importHandler;
         logger.debug("DiagnosticsHandler", `Initialized with ${this.delayMs}ms delay`);
@@ -197,10 +200,10 @@ export class DiagnosticsHandler {
         const timer = setTimeout(async () => {
             this.pendingTimers.delete(documentKey);
             try {
-                // Read when the timer fires, so that a toggle or a snooze that
+                // Read when the pass starts, so that a toggle or a snooze that
                 // came after the diagnostic still applies.
-                const autoImportEnabled = settingsFor(document.uri).get<boolean>("general.autoImport", true) && !this.isAutoImportSuppressed(document.uri);
-                const { requested, written, needsChoice } = await this.runPass(document, autoImportEnabled);
+                const mayImport = () => settingsFor(document.uri).get<boolean>("general.autoImport", true) && !this.isAutoImportSuppressed(document.uri);
+                const { requested, written, needsChoice } = await this.runPass(document, mayImport);
 
                 if (typeof written !== "number") {
                     vscode.window.showWarningMessage(`Could not add ${importCount(requested)} to ${displayName}. ${editFailureReason(written)}`);
@@ -236,15 +239,19 @@ export class DiagnosticsHandler {
             await this.runningPasses.get(documentKey)?.catch(() => undefined);
         }
 
-        return this.runPass(document, true);
+        return this.runPass(document, () => true);
     }
 
-    private async runPass(document: vscode.TextDocument, mayImport: boolean): Promise<ImportPassResult> {
+    private async runPass(document: vscode.TextDocument, mayImport: () => boolean): Promise<ImportPassResult> {
         const documentKey = document.uri.toString();
-        const pass = this.importFromDiagnostics(document, mayImport).finally(() => {
-            this.runningPasses.delete(documentKey);
-            logger.trace("DiagnosticsHandler", `Finished processing ${path.basename(document.uri.fsPath)}`);
-        });
+        // The wait is a part of the pass, so that the diagnostics that come
+        // meanwhile arm no second one.
+        const pass = this.whenImportsSettled(document.uri)
+            .then(() => this.importFromDiagnostics(document, mayImport()))
+            .finally(() => {
+                this.runningPasses.delete(documentKey);
+                logger.trace("DiagnosticsHandler", `Finished processing ${path.basename(document.uri.fsPath)}`);
+            });
         this.runningPasses.set(documentKey, pass);
         return pass;
     }

@@ -22,6 +22,8 @@ export interface CompilerError {
     message: string;
     /** The line it starts on. */
     line: number;
+    /** The column it starts on, which is the one of the identifier for an error about a name. */
+    character: number;
 }
 
 /** What the compiler says about one name in a document. */
@@ -30,6 +32,8 @@ export interface CompilerAnswer {
     path: string | null;
     /** The errors that start on the line of the name. */
     errors: CompilerError[];
+    /** The column that the question was asked at. */
+    column: number;
 }
 
 /** The compiler's current errors in a document. */
@@ -37,7 +41,7 @@ export function compilerErrors(uri: vscode.Uri): CompilerError[] {
     return vscode.languages
         .getDiagnostics(uri)
         .filter(({ severity }) => severity === vscode.DiagnosticSeverity.Error)
-        .map(({ code, message, range }) => ({ code: String(typeof code === "object" ? code.value : code), message, line: range.start.line }));
+        .map(({ code, message, range }) => ({ code: String(typeof code === "object" ? code.value : code), message, line: range.start.line, character: range.start.character }));
 }
 
 /** Whether the extension that the answers come from is installed and enabled. */
@@ -48,7 +52,8 @@ export function isCompilerAvailable(): boolean {
 /**
  * Asks the compiler about the names at `positions` until `isComplete` accepts
  * the answers, and returns the last ones. `complete` is false when that did not
- * happen within `timeoutMs()` of the first answers.
+ * happen within `timeoutMs()`, counted from the first answers, and again from the
+ * moment that the limit changes.
  *
  * The answers right after an edit still describe the text before it, because
  * the server compiles later. So `isComplete` must tell the two apart.
@@ -66,8 +71,13 @@ export async function askCompiler(
     timeoutMs: () => number,
 ): Promise<{ answers: CompilerAnswer[]; complete: boolean }> {
     let answers = await askOnce(document, positions(), FIRST_ANSWER_TIMEOUT_MS);
-    const start = Date.now();
-    const timeLeft = () => start + timeoutMs() - Date.now();
+    let limitMs = timeoutMs();
+    let start = Date.now();
+    const timeLeft = () => {
+        const newLimitMs = timeoutMs();
+        if (newLimitMs !== limitMs) [limitMs, start] = [newLimitMs, Date.now()];
+        return start + limitMs - Date.now();
+    };
 
     // Complete twice in a row, because an edit in the grace period can take the
     // answers away again.
@@ -89,6 +99,7 @@ async function askOnce(document: vscode.TextDocument, positions: readonly (vscod
     return positions.map((position, i) => ({
         path: paths[i],
         errors: errors.filter(({ line }) => line === position?.line),
+        column: position?.character ?? 0,
     }));
 }
 

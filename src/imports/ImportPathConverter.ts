@@ -6,6 +6,7 @@ import { editFailureReason } from "./EditOutcome";
 import { ImportFormatter } from "./ImportFormatter";
 import { contentRelativeDirectory, definitionPathsIn, firstUnlexableSegment, isInProject, nameInPath, namesSameModule, pathSegments, referenceSegments, relativeReference } from "./importPaths";
 import { ConvertibleImport, LINE_SPLIT, scanConvertibleImports } from "./ImportScanner";
+import { LineTracker } from "./LineTracker";
 
 /** A conversion resolved but not yet written, ready for applyConversion. */
 export interface ImportConversionResult {
@@ -17,9 +18,9 @@ export interface ImportConversionResult {
     isAmbiguous: boolean;
     possiblePaths?: string[];
     /**
-     * The line the conversion acts on, where the caller knows it. Statement text
-     * is not unique in a document, so this is what keeps the edit on the line the
-     * user chose rather than on the first line that reads the same.
+     * The line the conversion acts on, where the caller knows it, as it was when
+     * the turn began. Statement text is not unique in a document, so this is what
+     * keeps the edit on the line the user chose, also after that line moved.
      */
     line?: number;
 }
@@ -88,11 +89,14 @@ const NO_ANSWER = "The Verse language server gave no answer for this import. Fix
 export class ImportPathConverter {
     private readonly formatter = new ImportFormatter();
 
-    /** The documents that hold relative imports which the compiler has not confirmed yet. */
-    private readonly unconfirmed = new Set<string>();
+    /** The check in progress of each document that holds relative imports which the compiler has not confirmed yet. */
+    private readonly checks = new Map<string, Promise<unknown>>();
 
-    /** The last conversion of each document, for the next one to wait on. */
-    private readonly lastConversions = new Map<string, Promise<unknown>>();
+    /** The last turn of each document, for the next one to wait on. */
+    private readonly lastTurns = new Map<string, Promise<unknown>>();
+
+    /** Where the lines of each document went during its turn. */
+    private readonly lineTrackers = new Map<string, LineTracker>();
 
     constructor(private readonly projectPathHandler: ProjectPathHandler) {}
 
@@ -102,24 +106,58 @@ export class ImportPathConverter {
     }
 
     /**
-     * Whether a document holds relative imports that can still be put back. The
-     * compiler's errors are then about text that the user never chose.
+     * Resolves when a document holds no relative import that can still be put
+     * back. Until then the compiler's errors are about text that the user never
+     * chose, and an edit of the imports can stop them from going back.
      */
-    isChecking(uri: vscode.Uri): boolean {
-        return this.unconfirmed.has(uri.toString());
+    async whenChecked(uri: vscode.Uri): Promise<void> {
+        const key = uri.toString();
+        while (this.checks.has(key)) await this.checks.get(key);
     }
 
-    /** Runs the conversions of one document one after another, because each one reads what the others write. */
-    private async inTurn(document: vscode.TextDocument, convert: () => Promise<ConversionReport>): Promise<ConversionReport> {
+    /**
+     * Runs `work` when the earlier turns of the document are over. One turn holds
+     * one conversion with all its edits, because the next conversion reads what
+     * this one writes. A turn inside a turn of the same document never starts.
+     */
+    async inTurn<T>(document: vscode.TextDocument, work: () => Promise<T>): Promise<T> {
         const key = document.uri.toString();
-        const conversion = (this.lastConversions.get(key) ?? Promise.resolve()).then(convert);
-        const settled = conversion.catch(() => undefined);
-        this.lastConversions.set(key, settled);
+        const tracker = new LineTracker(document.uri);
+        const turn = (this.lastTurns.get(key) ?? Promise.resolve()).then(() => {
+            this.lineTrackers.set(key, tracker);
+            return work();
+        });
+        const settled = turn.catch(() => undefined);
+        this.lastTurns.set(key, settled);
         try {
-            return await conversion;
+            return await turn;
         } finally {
-            if (this.lastConversions.get(key) === settled) this.lastConversions.delete(key);
+            tracker.dispose();
+            if (this.lineTrackers.get(key) === tracker) this.lineTrackers.delete(key);
+            if (this.lastTurns.get(key) === settled) this.lastTurns.delete(key);
         }
+    }
+
+    /** Every import of the document that can be converted, on the lines that count from now on. */
+    private scan(document: vscode.TextDocument): ConvertibleImport[] {
+        this.lineTrackers.get(document.uri.toString())?.restart();
+        return scanConvertibleImports(linesOf(document));
+    }
+
+    /**
+     * The line that holds an import statement now, or -1. With a recorded line,
+     * only that line counts, wherever it went: another line with the same text
+     * is another import. Without one, it is the first line that a CodeLens can
+     * stand on.
+     */
+    private lineOf(document: vscode.TextDocument, importStatement: string, recordedLine?: number): number {
+        const statement = importStatement.trim();
+        const lines = linesOf(document);
+        if (recordedLine === undefined) return scanConvertibleImports(lines).find((candidate) => candidate.statement === statement)?.line ?? -1;
+
+        const tracker = this.lineTrackers.get(document.uri.toString());
+        const line = tracker ? tracker.lineNow(recordedLine) : recordedLine;
+        return line !== undefined && lines[line]?.trim() === statement ? line : -1;
     }
 
     private extractPathFromImport(importStatement: string): string {
@@ -157,7 +195,8 @@ export class ImportPathConverter {
     }
 
     /**
-     * Finds the absolute form of relative imports, and writes nothing.
+     * Finds the absolute form of relative imports, and writes nothing. Call it
+     * in a turn, together with the `applyConversion` calls for its result.
      *
      * A name that the compiler calls ambiguous comes back `isAmbiguous`, with
      * the modules it could be in `possiblePaths`. So does one that resolves to a
@@ -166,10 +205,7 @@ export class ImportPathConverter {
      * @param imports The imports to convert; every one of the document when omitted.
      */
     async convertToFullPath(document: vscode.TextDocument, imports?: readonly ConvertibleImport[]): Promise<ConversionReport> {
-        return this.inTurn(document, () => this.findFullPaths(document, imports ?? scanConvertibleImports(linesOf(document))));
-    }
-
-    private async findFullPaths(document: vscode.TextDocument, imports: readonly ConvertibleImport[]): Promise<ConversionReport> {
+        imports ??= this.scan(document);
         const relative = imports.filter(({ statement }) => !this.isFullPathImport(statement));
         const report: ConversionReport = { conversions: [], unchanged: imports.length - relative.length, declined: [] };
         if (relative.length === 0) return report;
@@ -177,8 +213,13 @@ export class ImportPathConverter {
         const positions = () => this.positionsOf(document, relative);
         // A name that reaches nothing has an error, so silence without any error
         // means that the server is still starting.
-        const timeoutMs = () => (compilerErrors(document.uri).length > 0 ? ABSOLUTE_LOOKUP_TIMEOUT_MS : FIRST_COMPILE_TIMEOUT_MS);
-        const ask = () => askCompiler(document, positions, (all) => all.every(isDecided), timeoutMs);
+        let hasCompiled = false;
+        const timeoutMs = () => {
+            hasCompiled ||= compilerErrors(document.uri).length > 0;
+            return hasCompiled ? ABSOLUTE_LOOKUP_TIMEOUT_MS : FIRST_COMPILE_TIMEOUT_MS;
+        };
+        const isGone = ({ statement, line }: ConvertibleImport) => this.lineOf(document, statement, line) === -1;
+        const ask = () => askCompiler(document, positions, (all) => all.every((answer, i) => isDecided(answer) || isGone(relative[i])), timeoutMs);
         let { answers } = await ask();
 
         // The text can be newer than the compile, and the answer is then the one
@@ -190,8 +231,9 @@ export class ImportPathConverter {
             ({ answers } = await ask());
         }
 
-        relative.forEach(({ statement: originalImport, line }, i) => {
-            const outcome = this.absoluteForm(originalImport, answers[i]);
+        relative.forEach((relativeImport, i) => {
+            const { statement: originalImport, line } = relativeImport;
+            const outcome = isGone(relativeImport) ? { reason: editFailureReason("rejected") } : this.absoluteForm(originalImport, answers[i]);
             if ("reason" in outcome) {
                 logger.debug("ImportPathConverter", `Not converted: ${originalImport}: ${outcome.reason}`);
                 report.declined.push({ originalImport, reason: outcome.reason });
@@ -222,7 +264,8 @@ export class ImportPathConverter {
      * The paths a relative import can mean, or why there is none to write. One
      * path can still be ambiguous, when no `using` can write the other ones.
      */
-    private absoluteForm(importStatement: string, { path, errors }: CompilerAnswer): { paths: string[]; isAmbiguous: boolean } | { reason: string } {
+    private absoluteForm(importStatement: string, answer: CompilerAnswer): { paths: string[]; isAmbiguous: boolean } | { reason: string } {
+        const { path, errors, column } = answer;
         const notAModule = errors.find(({ code }) => code === ERROR_NOT_A_MODULE);
         const ambiguous = errors.find(({ code }) => code === ERROR_AMBIGUOUS);
 
@@ -230,7 +273,7 @@ export class ImportPathConverter {
         if (ambiguous) {
             // The compiler goes on with one of the meanings, and says when that
             // one is not a module.
-            paths = this.pathsOfAmbiguousImport(importStatement, ambiguous).filter((candidate) => !(notAModule && candidate === path));
+            paths = this.pathsOfAmbiguousImport(importStatement, ambiguous, column).filter((candidate) => !(notAModule && candidate === path));
         } else if (notAModule) {
             return { reason: compilerSays(notAModule) };
         } else {
@@ -246,12 +289,23 @@ export class ImportPathConverter {
         return writable.length > 0 ? { paths: writable, isAmbiguous: paths.length > 1 } : { reason: `'${firstUnlexableSegment(paths[0])}' cannot appear in a Verse path.` };
     }
 
-    /** The modules an ambiguous import could name: each meaning of the ambiguous segment, with the segments after it. */
-    private pathsOfAmbiguousImport(importStatement: string, error: CompilerError): string[] {
+    /**
+     * The modules an ambiguous import could name: each meaning of the ambiguous
+     * segment, with the segments after it.
+     *
+     * @param nameColumn Where the last segment stands in the document.
+     */
+    private pathsOfAmbiguousImport(importStatement: string, error: CompilerError, nameColumn: number): string[] {
         const meanings = definitionPathsIn(error.message);
-        const segments = referenceSegments(this.extractPathFromImport(importStatement)).map(({ text }) => text);
-        const ambiguousIndex = segments.findIndex((segment) => meanings.some((meaning) => nameInPath(meaning) === segment));
-        return ambiguousIndex < 0 ? [] : meanings.map((meaning) => [meaning, ...segments.slice(ambiguousIndex + 1)].join("/"));
+        const segments = referenceSegments(this.extractPathFromImport(importStatement));
+        const candidates = segments.filter(({ text }) => meanings.some((meaning) => nameInPath(meaning) === text));
+        // The error starts on the ambiguous segment, which matters for a name
+        // that the reference has twice.
+        const errorOffset = (segments[segments.length - 1]?.offset ?? 0) - (nameColumn - error.character);
+        const ambiguous = candidates.find(({ offset }) => offset === errorOffset) ?? candidates[0];
+        if (!ambiguous) return [];
+        const after = segments.slice(segments.indexOf(ambiguous) + 1).map(({ text }) => text);
+        return meanings.map((meaning) => [meaning, ...after].join("/"));
     }
 
     /**
@@ -259,14 +313,12 @@ export class ImportPathConverter {
      * the compiler reads as another module or reports an error on.
      *
      * Epic's own modules have no relative form, and count as nothing at all.
+     * Call it in a turn.
      *
      * @param imports The imports to convert; every one of the document when omitted.
      */
     async convertToRelativePath(document: vscode.TextDocument, imports?: readonly ConvertibleImport[]): Promise<ConversionReport> {
-        return this.inTurn(document, () => this.tryRelativePaths(document, imports ?? scanConvertibleImports(linesOf(document))));
-    }
-
-    private async tryRelativePaths(document: vscode.TextDocument, imports: readonly ConvertibleImport[]): Promise<ConversionReport> {
+        imports ??= this.scan(document);
         const absolute = imports.filter(({ statement }) => this.isFullPathImport(statement));
         const report: ConversionReport = { conversions: [], unchanged: imports.length - absolute.length, declined: [] };
         const targets = absolute.filter(({ statement }) => !this.isBuiltinModule(statement));
@@ -290,7 +342,7 @@ export class ImportPathConverter {
         for (const { statement, line } of targets) {
             const path = this.extractPathFromImport(statement);
             const reference = isInProject(path, projectVersePath) ? relativeReference(path, scopePath, projectVersePath) : null;
-            const error = existingErrors.find((candidate) => candidate.line === line && isBlocking(candidate));
+            const error = existingErrors.find((candidate) => candidate.line === this.lineOf(document, statement, line) && isBlocking(candidate));
             if (reference === null) {
                 decline(statement, "Only modules inside this project have a relative path.");
             } else if (error) {
@@ -307,11 +359,16 @@ export class ImportPathConverter {
             }
         }
 
-        this.unconfirmed.add(document.uri.toString());
+        const key = document.uri.toString();
+        const check = this.writeConfirmed(document, candidates, projectVersePath, decline);
+        this.checks.set(
+            key,
+            check.catch(() => undefined),
+        );
         try {
-            report.conversions = await this.writeConfirmed(document, candidates, projectVersePath, decline);
+            report.conversions = await check;
         } finally {
-            this.unconfirmed.delete(document.uri.toString());
+            this.checks.delete(key);
         }
         return report;
     }
@@ -367,14 +424,14 @@ export class ImportPathConverter {
     }
 
     /** What is wrong with a relative import that is in the document, or null when it names the module it came from. */
-    private relativeFormFault({ originalImport, convertedImport }: ImportConversionResult, { path, errors }: CompilerAnswer, projectVersePath: string): string | null {
+    private relativeFormFault({ originalImport, convertedImport }: ImportConversionResult, { path, errors, column }: CompilerAnswer, projectVersePath: string): string | null {
         const reference = this.extractPathFromImport(convertedImport);
         const fullPath = this.extractPathFromImport(originalImport);
         const isSameModule = (candidate: string) => namesSameModule(candidate, fullPath, projectVersePath);
 
         const ambiguous = errors.find(({ code }) => code === ERROR_AMBIGUOUS);
         if (ambiguous) {
-            const otherIndex = this.pathsOfAmbiguousImport(convertedImport, ambiguous).findIndex((candidate) => !isSameModule(candidate));
+            const otherIndex = this.pathsOfAmbiguousImport(convertedImport, ambiguous, column).findIndex((candidate) => !isSameModule(candidate));
             const other = definitionPathsIn(ambiguous.message)[otherIndex];
             return other ? `'${nameInPath(other)}' is ambiguous here. It could also mean ${other}.` : `'${reference}' is ambiguous here.`;
         }
@@ -414,7 +471,7 @@ export class ImportPathConverter {
     private positionsOf(document: vscode.TextDocument, imports: readonly AskedImport[]): (vscode.Position | undefined)[] {
         const lines = linesOf(document);
         return imports.map(({ statement, line: recordedLine, nameColumnOf = statement }) => {
-            const line = findImportLine(lines, statement, recordedLine);
+            const line = this.lineOf(document, statement, recordedLine);
             return line === -1 ? undefined : new vscode.Position(line, lines[line].search(/\S/) + this.nameColumn(nameColumnOf));
         });
     }
@@ -445,7 +502,7 @@ export class ImportPathConverter {
         const lines = linesOf(document);
         const edit = new vscode.WorkspaceEdit();
         const written = replacements.filter(({ from, to, line: recordedLine }) => {
-            const line = findImportLine(lines, from, recordedLine);
+            const line = this.lineOf(document, from, recordedLine);
             if (line === -1) {
                 logger.debug("ImportPathConverter", `Could not find import line: ${from}`);
                 return false;
@@ -491,17 +548,4 @@ function compilerSays({ message }: CompilerError): string {
 
 function linesOf(document: vscode.TextDocument): string[] {
     return document.getText().split(LINE_SPLIT);
-}
-
-/**
- * The line that holds an import statement, or -1.
- *
- * The recorded line wins, because the same `using` can stand above it, also in
- * a comment. The search is for a line that moved while the conversion ran, and
- * finds only lines that a CodeLens can stand on.
- */
-function findImportLine(lines: string[], importStatement: string, recordedLine?: number): number {
-    const statement = importStatement.trim();
-    if (recordedLine !== undefined && lines[recordedLine]?.trim() === statement) return recordedLine;
-    return scanConvertibleImports(lines).find((candidate) => candidate.statement === statement)?.line ?? -1;
 }

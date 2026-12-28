@@ -91,22 +91,10 @@ describe("ImportPathConverter.applyConversion", () => {
         expect(replacedOperation().range!.start.line).toBe(1);
     });
 
-    it("falls back to the first convertible import when the named line no longer holds the statement", async () => {
-        // The document changed while the conversion was being resolved.
+    it("does not take another import with the same text for the named line", async () => {
         const document = fakeDocument(["using { Gadgets.Tools }", "", "code()"]);
 
-        expect(await converter.applyConversion(document, conversion(7))).toBe(true);
-
-        expect(replacedOperation().range!.start.line).toBe(0);
-    });
-
-    it("does not fall back onto a commented-out copy when the named line has moved", async () => {
-        // Resolving a conversion waits for the compiler, and an ambiguous one for
-        // a quick pick, so the document can change under a recorded line. The
-        // fallback must still refuse the lines a lens would never appear on.
-        const document = fakeDocument(["<#", "using { Gadgets.Tools }", "#>", "", "code()"]);
-
-        expect(await converter.applyConversion(document, conversion(9))).toBe(false);
+        expect(await converter.applyConversion(document, conversion(7))).toBe(false);
         expect(applyEditMock()).not.toHaveBeenCalled();
     });
 
@@ -257,7 +245,7 @@ describe("ImportPathConverter import classification", () => {
 /** What the compiler says about the relative path of one `using`. */
 interface Meaning {
     path?: string;
-    errors?: { code: string; message: string }[];
+    errors?: { code: string; message: string; character?: number }[];
 }
 
 /** An ambiguous name, in the compiler's words. */
@@ -276,6 +264,7 @@ class LiveDocument {
 
     private compiled: string[];
     private exception?: { path: string; meaning: Meaning; applies: (compiled: string[]) => boolean };
+    private readonly changeListeners = new Set<(event: vscode.TextDocumentChangeEvent) => void>();
     readonly document: vscode.TextDocument;
 
     constructor(
@@ -286,12 +275,16 @@ class LiveDocument {
         this.compiled = [...lines];
         this.document = { uri: vscode.Uri.file(fsPath), getText: () => this.lines.join("\n") } as unknown as vscode.TextDocument;
 
+        (vscode.workspace.onDidChangeTextDocument as jest.Mock).mockImplementation((listener: (event: vscode.TextDocumentChangeEvent) => void) => {
+            this.changeListeners.add(listener);
+            return { dispose: () => this.changeListeners.delete(listener) };
+        });
         applyEditMock()
             .mockReset()
             .mockImplementation(async (edit: { operations: RecordedOperation[] }) => {
                 for (const { range, text } of edit.operations) this.lines[range!.start.line] = text!;
-                const written = [...this.lines];
-                setTimeout(() => (this.compiled = written), LiveDocument.COMPILE_MS);
+                this.announce(edit.operations.map(({ range, text }) => ({ range, text })));
+                this.compileLater();
                 return true;
             });
         (vscode.commands.executeCommand as jest.Mock).mockImplementation(async (_command: string, _uri: unknown, { line, character }: vscode.Position) => {
@@ -301,7 +294,7 @@ class LiveDocument {
         });
         (vscode.languages.getDiagnostics as jest.Mock).mockImplementation(() =>
             this.compiled.flatMap((_, line) =>
-                (this.meaningOf(line)?.errors ?? []).map(({ code, message }) => ({ code, message, severity: vscode.DiagnosticSeverity.Error, range: { start: { line, character: 0 } } })),
+                (this.meaningOf(line)?.errors ?? []).map(({ code, message, character = 0 }) => ({ code, message, severity: vscode.DiagnosticSeverity.Error, range: { start: { line, character } } })),
             ),
         );
     }
@@ -309,8 +302,29 @@ class LiveDocument {
     /** Puts another text in the editor that the server has not compiled yet. */
     typeUncompiled(lines: string[]): void {
         this.lines = lines;
-        const written = [...lines];
+        this.compileLater();
+    }
+
+    /** Types whole lines above `line`. */
+    insertLines(line: number, ...inserted: string[]): void {
+        this.lines.splice(line, 0, ...inserted);
+        const at = new vscode.Position(line, 0);
+        this.announce([{ range: new vscode.Range(at, at), text: inserted.map((text) => `${text}\n`).join("") }]);
+        this.compileLater();
+    }
+
+    private announce(contentChanges: unknown[]): void {
+        this.changeListeners.forEach((listener) => listener({ document: this.document, contentChanges } as unknown as vscode.TextDocumentChangeEvent));
+    }
+
+    private compileLater(): void {
+        const written = [...this.lines];
         setTimeout(() => (this.compiled = written), LiveDocument.COMPILE_MS);
+    }
+
+    /** Makes the server read one line of the text before the others. */
+    compileOnly(line: number): void {
+        this.compiled = this.lines.map((text, i) => (i === line ? text : ""));
     }
 
     /** Gives one path another meaning in each compiled text that `applies` accepts. */
@@ -335,6 +349,7 @@ describe("ImportPathConverter with the compiler's answers", () => {
         jest.useRealTimers();
         (vscode.workspace as unknown as { workspaceFolders: unknown }).workspaceFolders = undefined;
         applyEditMock().mockReset().mockResolvedValue(true);
+        (vscode.workspace.onDidChangeTextDocument as jest.Mock).mockReset().mockReturnValue({ dispose: jest.fn() });
         (vscode.commands.executeCommand as jest.Mock).mockReset().mockResolvedValue(undefined);
         (vscode.languages.getDiagnostics as jest.Mock).mockReset().mockReturnValue([]);
     });
@@ -345,8 +360,18 @@ describe("ImportPathConverter with the compiler's answers", () => {
         return conversion;
     }
 
-    const toAbsolute = (live: LiveDocument) => settle(converterFor(PROJECT).convertToFullPath(live.document));
-    const toRelative = (live: LiveDocument, projectVersePath: string | null = PROJECT) => settle(converterFor(projectVersePath).convertToRelativePath(live.document));
+    const startAbsolute = (converter: ImportPathConverter, { document }: LiveDocument) => converter.inTurn(document, () => converter.convertToFullPath(document));
+    const startRelative = (converter: ImportPathConverter, { document }: LiveDocument, imports?: { statement: string; line: number }[]) =>
+        converter.inTurn(document, () => converter.convertToRelativePath(document, imports));
+    const toAbsolute = (live: LiveDocument) => settle(startAbsolute(converterFor(PROJECT), live));
+    const toRelative = (live: LiveDocument, projectVersePath: string | null = PROJECT) => settle(startRelative(converterFor(projectVersePath), live));
+
+    /** Whether the check of a document is over, read with `isOver()`. */
+    const watchCheck = (converter: ImportPathConverter, live: LiveDocument) => {
+        let over = false;
+        void converter.whenChecked(live.document.uri).then(() => (over = true));
+        return { isOver: () => over };
+    };
 
     describe("convertToFullPath", () => {
         it("takes the module that the compiler resolved, not a namesake", async () => {
@@ -430,6 +455,45 @@ describe("ImportPathConverter with the compiler's answers", () => {
             expect((await toAbsolute(live)).conversions).toHaveLength(1);
         });
 
+        it("offers the meanings of the segment that the error stands on, when another one has the same name", async () => {
+            const meanings = [`${PROJECT}/Shop/Shop`, `${PROJECT}/Systems/Shop/Shop`];
+            const live = new LiveDocument(["using { Shop.Shop }"], { "Shop.Shop": { errors: [{ ...ambiguity("Shop", ...meanings), character: "using { Shop.".length }] } });
+
+            expect((await toAbsolute(live)).conversions).toMatchObject([{ isAmbiguous: true, possiblePaths: meanings }]);
+        });
+
+        it("keeps on waiting when the first errors come after a slow start", async () => {
+            const live = new LiveDocument([], { Shop: { path: `${PROJECT}/Shop` }, Gone: { errors: [{ code: "3506", message: "Unknown" }] } });
+            live.lines = ["using { Shop }", "using { Gone }"];
+            // The errors of another file part come one second before the answer.
+            setTimeout(() => live.compileOnly(1), 10_000);
+            setTimeout(() => live.typeUncompiled(live.lines), 10_300);
+
+            expect((await toAbsolute(live)).conversions).toHaveLength(1);
+        });
+
+        it("says that the document changed when the import is gone", async () => {
+            const live = new LiveDocument(["using { Shop }"], {});
+            const conversion = startAbsolute(converterFor(PROJECT), live);
+            await jest.advanceTimersByTimeAsync(300);
+            live.lines = [""];
+
+            expect((await settle(conversion)).declined[0].reason).toMatch(/^The document may have changed/);
+        });
+
+        it("starts a conversion only after the edits of the one before it", async () => {
+            const live = new LiveDocument(["using { Shop }"], { Shop: { path: `${PROJECT}/Shop` } });
+            const converter = converterFor(PROJECT);
+            const first = converter.inTurn(live.document, async () => {
+                const report = await converter.convertToFullPath(live.document);
+                await converter.applyConversion(live.document, report.conversions[0]);
+                return report;
+            });
+            const second = startAbsolute(converter, live);
+
+            expect([await settle(first), await settle(second)]).toMatchObject([{ declined: [] }, { conversions: [], declined: [], unchanged: 1 }]);
+        });
+
         it("asks the user to confirm a module of another name", async () => {
             const live = new LiveDocument(["using { Gfx }"], { Gfx: { path: `${PROJECT}/Graphics` } });
 
@@ -496,16 +560,30 @@ describe("ImportPathConverter with the compiler's answers", () => {
             expect(report.declined).toHaveLength(1);
         });
 
+        it("puts back the import that moved, not the user's own one with the same text", async () => {
+            const live = new LiveDocument(["using { Shop }", "using { Bank }", absolute("Shop")], { Shop: { path: `${PROJECT}/Systems/Shop` }, Bank: { path: `${PROJECT}/Bank` } });
+            const conversion = startRelative(converterFor(PROJECT), live);
+            await jest.advanceTimersByTimeAsync(300);
+            live.insertLines(1, "# mine", "using { Shop }");
+
+            const report = await settle(conversion);
+
+            expect(live.lines).toEqual(["using { Shop }", "# mine", "using { Shop }", "using { Bank }", absolute("Shop")]);
+            expect(report.declined).toHaveLength(1);
+        });
+
         it("says that it checks a document until the compiler confirmed it", async () => {
             const live = new LiveDocument([absolute("Shop")], { Shop: { path: `${PROJECT}/Shop` } });
             const converter = converterFor(PROJECT);
 
-            const conversion = converter.convertToRelativePath(live.document);
+            const conversion = startRelative(converter, live);
             await jest.advanceTimersByTimeAsync(300);
-            expect(converter.isChecking(live.document.uri)).toBe(true);
+            const check = watchCheck(converter, live);
+            await jest.advanceTimersByTimeAsync(100);
+            expect(check.isOver()).toBe(false);
 
             await settle(conversion);
-            expect(converter.isChecking(live.document.uri)).toBe(false);
+            expect(check.isOver()).toBe(true);
         });
 
         it("puts back only the import that gets no answer", async () => {
@@ -522,21 +600,22 @@ describe("ImportPathConverter with the compiler's answers", () => {
         it("still checks until the server has read the import that was put back", async () => {
             const live = new LiveDocument([absolute("Shop")], { Shop: { path: `${PROJECT}/Systems/Shop` } });
             const converter = converterFor(PROJECT);
-            const conversion = converter.convertToRelativePath(live.document);
+            const conversion = startRelative(converter, live);
 
             while (live.lines[0] === absolute("Shop")) await jest.advanceTimersByTimeAsync(50);
             while (live.lines[0] !== absolute("Shop")) await jest.advanceTimersByTimeAsync(50);
+            const check = watchCheck(converter, live);
             await jest.advanceTimersByTimeAsync(LiveDocument.COMPILE_MS - 100);
-            expect(converter.isChecking(live.document.uri)).toBe(true);
+            expect(check.isOver()).toBe(false);
 
             await settle(conversion);
-            expect(converter.isChecking(live.document.uri)).toBe(false);
+            expect(check.isOver()).toBe(true);
         });
 
         it("runs two conversions of one document one after the other", async () => {
             const live = new LiveDocument([absolute("Shop"), absolute("Bank")], { Shop: { path: `${PROJECT}/Shop` }, Bank: { path: `${PROJECT}/Bank` } });
             const converter = converterFor(PROJECT);
-            const [shop, bank] = live.lines.map((statement, line) => converter.convertToRelativePath(live.document, [{ statement, line }]));
+            const [shop, bank] = live.lines.map((statement, line) => startRelative(converter, live, [{ statement, line }]));
 
             await jest.advanceTimersByTimeAsync(300);
             expect(live.lines).toEqual(["using { Shop }", absolute("Bank")]);

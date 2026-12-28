@@ -100,6 +100,7 @@ export class CommandsHandler {
      *   written order alone.
      */
     async addSingleImport(document: vscode.TextDocument, importStatement: string, diagnosticPosition?: DiagnosticPosition): Promise<void> {
+        await this.deps.importPathConverter.whenChecked(document.uri);
         const written = await this.deps.importHandler.addImportsToDocument(
             document,
             [importStatement],
@@ -122,6 +123,7 @@ export class CommandsHandler {
      *   import that needs it.
      */
     async moveImportUp(document: vscode.TextDocument, importStatement: string, diagnosticPosition: DiagnosticPosition): Promise<void> {
+        await this.deps.importPathConverter.whenChecked(document.uri);
         const outcome = await this.deps.importHandler.moveImportUp(document, importStatement, diagnosticPosition);
 
         if (outcome !== "applied") {
@@ -271,6 +273,8 @@ export class CommandsHandler {
      */
     async organizeImportsInDocument(document: vscode.TextDocument): Promise<boolean> {
         try {
+            await this.deps.importPathConverter.whenChecked(document.uri);
+
             // Read straight from the current diagnostics rather than waiting on
             // the auto-import debounce, so the command does not race it.
             const diagnostics = vscode.languages.getDiagnostics(document.uri);
@@ -594,19 +598,23 @@ export class CommandsHandler {
     /** The outcome, or undefined when there is nothing to report: Epic's extension is missing, or the user dismissed every pick. */
     private async convertToAbsolute(document: vscode.TextDocument, imports?: { statement: string; line: number }[]): Promise<ConversionReport | undefined> {
         this.prepareForConversion(document.uri.toString());
-        const resolved = await this.runConversion(() => this.deps.importPathConverter.convertToFullPath(document, imports));
-        if (!resolved) return undefined;
+        return this.deps.importPathConverter.inTurn(document, async () => {
+            const resolved = await this.runConversion(() => this.deps.importPathConverter.convertToFullPath(document, imports));
+            if (!resolved) return undefined;
 
-        const report = await this.applyConversions(document, resolved);
-        this.finalizeConversion(document.uri.toString());
-        const onlyDismissed = resolved.conversions.length > 0 && report.conversions.length === 0 && report.declined.length === 0;
-        return onlyDismissed ? undefined : report;
+            const report = await this.applyConversions(document, resolved);
+            this.finalizeConversion(document.uri.toString());
+            const onlyDismissed = resolved.conversions.length > 0 && report.conversions.length === 0 && report.declined.length === 0;
+            return onlyDismissed ? undefined : report;
+        });
     }
 
     private async convertToRelative(document: vscode.TextDocument, imports?: { statement: string; line: number }[]): Promise<ConversionReport | undefined> {
         this.prepareForConversion(document.uri.toString());
-        const report = await this.runConversion(() => this.deps.importPathConverter.convertToRelativePath(document, imports));
-        if (report) this.finalizeConversion(document.uri.toString());
-        return report;
+        return this.deps.importPathConverter.inTurn(document, async () => {
+            const report = await this.runConversion(() => this.deps.importPathConverter.convertToRelativePath(document, imports));
+            if (report) this.finalizeConversion(document.uri.toString());
+            return report;
+        });
     }
 }

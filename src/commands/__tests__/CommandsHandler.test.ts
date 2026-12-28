@@ -34,7 +34,7 @@ function makeHandler(importHandlerOverrides: Partial<ImportHandler>): CommandsHa
         ...importHandlerOverrides,
     } as unknown as ImportHandler;
 
-    return new CommandsHandler({ importHandler } as unknown as CommandsDependencies);
+    return new CommandsHandler({ importHandler, importPathConverter: { whenChecked: async () => undefined } } as unknown as CommandsDependencies);
 }
 
 beforeEach(() => {
@@ -418,6 +418,7 @@ function makeConversionHandler(report: Partial<ConversionReport> = {}, { applied
     const answer = { conversions: [], unchanged: 0, declined: [], ...report };
     const converter = {
         isAvailable: jest.fn().mockReturnValue(available),
+        inTurn: jest.fn((_document: vscode.TextDocument, work: () => Promise<unknown>) => work()),
         convertToFullPath: jest.fn().mockResolvedValue(answer),
         convertToRelativePath: jest.fn().mockResolvedValue(answer),
         applyConversion: jest.fn().mockResolvedValue(applied),
@@ -492,6 +493,41 @@ describe("CommandsHandler path conversion", () => {
 
         expect(converter.applyConversion).toHaveBeenCalledWith(document, conversion, ABSOLUTE_PATH);
         expect(statusMessages()).toHaveLength(1);
+    });
+
+    it("writes the conversion in the turn that resolved it", async () => {
+        const { handler, converter } = makeConversionHandler({ conversions: [makeConversion()] });
+        let inTurn = false;
+        converter.inTurn.mockImplementation(async (_document, work) => {
+            inTurn = true;
+            return work().finally(() => (inTurn = false));
+        });
+        converter.applyConversion.mockImplementation(async () => inTurn);
+
+        await handler.convertAllToFullPath(makeDocument());
+
+        expect(warnings()).toEqual([]);
+        expect(converter.applyConversion).toHaveBeenCalledTimes(1);
+    });
+
+    it.each<[string, (handler: CommandsHandler, document: vscode.TextDocument) => Promise<unknown>]>([
+        ["organizeImportsInDocument", (handler, document) => handler.organizeImportsInDocument(document)],
+        ["addSingleImport", (handler, document) => handler.addSingleImport(document, "using { Shop }")],
+        ["moveImportUp", (handler, document) => handler.moveImportUp(document, "using { Shop }", { line: 0, character: 0 })],
+    ])("%s waits for the check of a conversion", async (_name, run) => {
+        const edit = jest.fn().mockResolvedValue("applied");
+        const importHandler = { extractImportsFromDiagnostics: () => ({ paths: [], diagnosticPositionsByPath: new Map() }), organizeImports: edit, addImportsToDocument: edit, moveImportUp: edit };
+        let finishCheck = () => {};
+        const check = new Promise<void>((resolve) => (finishCheck = resolve));
+        const handler = new CommandsHandler({ importHandler, importPathConverter: { whenChecked: () => check } } as unknown as CommandsDependencies);
+
+        const command = run(handler, makeDocument());
+        await new Promise((resolve) => setImmediate(resolve));
+        expect(edit).not.toHaveBeenCalled();
+
+        finishCheck();
+        await command;
+        expect(edit).toHaveBeenCalledTimes(1);
     });
 
     it("gives the reason of a refused conversion to a relative path (#443)", async () => {

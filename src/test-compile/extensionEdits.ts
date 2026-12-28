@@ -2,7 +2,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 import { CommandsDependencies, CommandsHandler } from "../commands/CommandsHandler";
 import { DiagnosticsHandler } from "../diagnostics/DiagnosticsHandler";
-import { ImportCodeActionProvider, ImportHandler } from "../imports";
+import { ImportCodeActionProvider, ImportHandler, ImportPathConverter } from "../imports";
 import { QualifiedNameReplacement } from "../types";
 import { applyTextEdits, documentOver, toDiagnostic } from "./documents";
 import { CompileError } from "./verseServer";
@@ -13,7 +13,12 @@ export type ExtensionEdit = (text: string, errors: readonly CompileError[]) => P
 /** The import the extension adds by itself when the compiler reports a missing one. */
 export const autoImport: ExtensionEdit = (text, errors) =>
     withOpenDocument(text, errors, async (document) => {
-        const handler = new DiagnosticsHandler(outputChannel(), newImportHandler(), () => false);
+        const handler = new DiagnosticsHandler(
+            outputChannel(),
+            newImportHandler(),
+            () => false,
+            async () => undefined,
+        );
         handler.setDelay(0);
         try {
             await handler.handle(document);
@@ -27,7 +32,8 @@ export const autoImport: ExtensionEdit = (text, errors) =>
 export const optimizeImports: ExtensionEdit = (text, errors) =>
     withOpenDocument(text, errors, async (document) => {
         // The command reads no other collaborator before its edit is applied.
-        const commands = new CommandsHandler({ importHandler: newImportHandler() } as CommandsDependencies);
+        const importPathConverter = { whenChecked: async () => undefined } as unknown as ImportPathConverter;
+        const commands = new CommandsHandler({ importHandler: newImportHandler(), importPathConverter } as CommandsDependencies);
         if (!(await commands.organizeImportsInDocument(document))) {
             throw new Error("Optimize Imports reported that it did not apply its edit");
         }

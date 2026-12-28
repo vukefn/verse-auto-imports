@@ -48,15 +48,15 @@ export async function convertFiles(serverPath: string, sources: VerseSources, co
                 const converted = new Map<string, ConvertedFile>();
                 for (const { file, to, pick } of conversions) {
                     const document = documentOver(vscode.Uri.file(path.join(project.contentFolder, file)), () => texts.get(file)!);
-                    let report: ConversionReport;
-                    if (to === "relative") {
-                        report = await converter.convertToRelativePath(document);
-                    } else {
-                        report = await converter.convertToFullPath(document);
-                        for (const conversion of report.conversions) {
+                    const report = await converter.inTurn(document, async () => {
+                        if (to === "relative") return converter.convertToRelativePath(document);
+
+                        const resolved = await converter.convertToFullPath(document);
+                        for (const conversion of resolved.conversions) {
                             await converter.applyConversion(document, conversion, pick ?? (conversion.possiblePaths?.length === 1 ? conversion.possiblePaths[0] : undefined));
                         }
-                    }
+                        return resolved;
+                    });
                     converted.set(file, { text: texts.get(file)!, report });
                 }
                 return converted;
