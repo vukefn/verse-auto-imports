@@ -4,7 +4,7 @@ import { editFailureReason, ImportHandler, ImportPathConverter, ImportCodeLensPr
 import { StatusBarHandler } from "../ui";
 import { ProjectPathCache } from "../services";
 import { ModuleVisibilityRequest, ModuleVisibilityWriter } from "../visibility";
-import { DiagnosticPosition } from "../types";
+import { DiagnosticPosition, QualifiedNameReplacement } from "../types";
 
 /** The collaborators the commands act on, wired once during activation. */
 export interface CommandsDependencies {
@@ -87,6 +87,7 @@ export class CommandsHandler {
         return [
             ["verseAutoImports.addSingleImport", this.addSingleImport.bind(this)],
             ["verseAutoImports.moveImportUp", this.moveImportUp.bind(this)],
+            ["verseAutoImports.replaceWithQualifiedName", this.replaceWithQualifiedName.bind(this)],
             ["verseAutoImports.optimizeImports", this.optimizeImports.bind(this)],
             ["verseAutoImports.organizeImportsInDocument", this.organizeImportsInDocument.bind(this)],
         ];
@@ -154,6 +155,18 @@ export class CommandsHandler {
         }
 
         vscode.window.setStatusBarMessage(`Moved import up: ${importStatement}`, CommandsHandler.STATUS_MESSAGE_DURATION_MS);
+    }
+
+    /** Replaces an ambiguous identifier of a document with the qualified name that the user picked. */
+    async replaceWithQualifiedName(document: vscode.TextDocument, replacement: QualifiedNameReplacement): Promise<void> {
+        const { identifier, qualifiedName } = replacement;
+        if (!(await this.deps.importHandler.replaceWithQualifiedName(document, replacement))) {
+            logger.warn("CommandsHandler", `Failed to replace ${identifier} with ${qualifiedName}`);
+            vscode.window.showWarningMessage(`Could not replace ${identifier} with ${qualifiedName}. The document may have changed or be read-only.`);
+            return;
+        }
+
+        vscode.window.setStatusBarMessage(`Replaced ${identifier} with ${qualifiedName}`, CommandsHandler.STATUS_MESSAGE_DURATION_MS);
     }
 
     /**

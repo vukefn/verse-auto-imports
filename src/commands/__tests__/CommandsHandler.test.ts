@@ -49,6 +49,7 @@ afterEach(() => {
 const REGISTERED_COMMANDS: Array<[string, string]> = [
     ["verseAutoImports.addSingleImport", "addSingleImport"],
     ["verseAutoImports.moveImportUp", "moveImportUp"],
+    ["verseAutoImports.replaceWithQualifiedName", "replaceWithQualifiedName"],
     ["verseAutoImports.optimizeImports", "optimizeImports"],
     ["verseAutoImports.organizeImportsInDocument", "organizeImportsInDocument"],
     ["verseAutoImports.showStatusMenu", "showStatusMenu"],
@@ -182,6 +183,28 @@ describe("CommandsHandler.moveImportUp", () => {
         await handler.moveImportUp(makeDocument(), IMPORT_STATEMENT, position);
 
         expect((vscode.window.setStatusBarMessage as jest.Mock).mock.calls[0][0]).toBe(`Moved import up: ${IMPORT_STATEMENT}`);
+        expect(vscode.window.showWarningMessage).not.toHaveBeenCalled();
+    });
+});
+
+describe("CommandsHandler.replaceWithQualifiedName", () => {
+    const replacement = { identifier: "vector3", qualifiedName: "(/Verse.org/SpatialMath:)vector3", position: { line: 0, character: 2 }, lineText: "V:vector3" };
+
+    it("warns and reports no success when nothing was replaced", async () => {
+        const handler = makeHandler({ replaceWithQualifiedName: jest.fn().mockResolvedValue(false) });
+
+        await handler.replaceWithQualifiedName(makeDocument(), replacement);
+
+        expect((vscode.window.showWarningMessage as jest.Mock).mock.calls[0][0]).toMatch(/Could not replace vector3/);
+        expect(vscode.window.setStatusBarMessage).not.toHaveBeenCalled();
+    });
+
+    it("reports success when the identifier was replaced", async () => {
+        const handler = makeHandler({ replaceWithQualifiedName: jest.fn().mockResolvedValue(true) });
+
+        await handler.replaceWithQualifiedName(makeDocument(), replacement);
+
+        expect((vscode.window.setStatusBarMessage as jest.Mock).mock.calls[0][0]).toBe("Replaced vector3 with (/Verse.org/SpatialMath:)vector3");
         expect(vscode.window.showWarningMessage).not.toHaveBeenCalled();
     });
 });

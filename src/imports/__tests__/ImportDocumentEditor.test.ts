@@ -3212,6 +3212,58 @@ describe("ImportDocumentEditor.moveImportUp", () => {
     });
 });
 
+describe("ImportDocumentEditor.replaceWithQualifiedName (#551)", () => {
+    const applyEditMock = () => vscode.workspace.applyEdit as unknown as jest.Mock;
+    const input = "using { /Verse.org/SpatialMath }\n\nA:vector3 = Make()\nB:vector3 = Make()\n";
+    const replacement = { identifier: "vector3", qualifiedName: "(/Verse.org/SpatialMath:)vector3", position: { line: 3, character: 2 }, lineText: "B:vector3 = Make()" };
+    let editor: ImportDocumentEditor;
+
+    beforeEach(() => {
+        editor = new ImportDocumentEditor(vscode.window.createOutputChannel("test"), new ImportFormatter());
+        applyEditMock().mockReset();
+        applyEditMock().mockResolvedValue(true);
+    });
+
+    it.each(["\n", "\r\n"])("replaces only the identifier at the position with line ending %j", async (eol) => {
+        const text = input.replace(/\n/g, eol);
+
+        expect(await editor.replaceWithQualifiedName(fakeDocument(text), replacement)).toBe(true);
+        expect(appliedText(text)).toBe(text.replace("B:vector3", "B:(/Verse.org/SpatialMath:)vector3"));
+    });
+
+    it("replaces nothing when a write ahead of it moves the same identifier of another line to the position", async () => {
+        let text = input;
+        const document = { ...fakeDocument(text), getText: () => text } as unknown as vscode.TextDocument;
+        applyEditMock().mockImplementationOnce(async () => {
+            text = appliedText(input);
+            return true;
+        });
+
+        const autoImport = editor.addImportsToDocument(document, ["using { /Fortnite.com/Devices }"]);
+        const replaced = editor.replaceWithQualifiedName(document, replacement);
+
+        expect(await autoImport).toBe(1);
+        expect(text.split("\n")[3]).toBe("A:vector3 = Make()");
+        expect(await replaced).toBe(false);
+        expect(applyEditMock()).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+        ["other text is at the position", input.replace("B:vector3", "B:vector2")],
+        ["the identifier is part of a longer one", input.replace("B:vector3", "B:vector3i")],
+        ["the document is now shorter", "using { /Verse.org/SpatialMath }"],
+    ])("replaces nothing when %s", async (_case, text) => {
+        expect(await editor.replaceWithQualifiedName(fakeDocument(text), replacement)).toBe(false);
+        expect(applyEditMock()).not.toHaveBeenCalled();
+    });
+
+    it("reports a rejected edit", async () => {
+        applyEditMock().mockResolvedValue(false);
+
+        expect(await editor.replaceWithQualifiedName(fakeDocument(input), replacement)).toBe(false);
+    });
+});
+
 /**
  * Two writes on one document, overlapping - a quick fix arriving while a
  * debounced auto-import is in flight. Each writer reads, computes and applies

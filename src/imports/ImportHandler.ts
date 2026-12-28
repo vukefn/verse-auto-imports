@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { DiagnosticPosition, DiagnosticPositionsByPath, DiagnosticPositionsByStatement, ImportSuggestion, MissingImports, QualifiedNameSuggestion } from "../types";
+import { DiagnosticPosition, DiagnosticPositionsByPath, DiagnosticPositionsByStatement, ImportSuggestion, MissingImports, QualifiedNameReplacement, QualifiedNameSuggestion } from "../types";
 import { AssetsDigestParser } from "../services";
 import { EditFailure, EditOutcome } from "./EditOutcome";
 import { ImportFormatter } from "./ImportFormatter";
@@ -78,6 +78,11 @@ export class ImportHandler {
      */
     async moveImportUp(document: vscode.TextDocument, importStatement: string, diagnosticPosition: DiagnosticPosition): Promise<EditOutcome> {
         return this.documentEditor.moveImportUp(document, importStatement, diagnosticPosition);
+    }
+
+    /** Replaces an identifier with its qualified name. False when the document did not change. */
+    async replaceWithQualifiedName(document: vscode.TextDocument, replacement: QualifiedNameReplacement): Promise<boolean> {
+        return this.documentEditor.replaceWithQualifiedName(document, replacement);
     }
 
     extractImportsFromDiagnostics(diagnostics: vscode.Diagnostic[]): MissingImports {

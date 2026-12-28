@@ -193,7 +193,8 @@ describe("ImportCodeActionProvider for a type that several imported modules decl
     const VERSE = "(/Verse.org/SpatialMath:)vector3";
     const TEMPORARY = "(/UnrealEngine.com/Temporary/SpatialMath:)vector3";
     const MESSAGE = `Identifier vector3 could be one of many types: ${VERSE} or ${TEMPORARY}`;
-    const RANGE = new vscode.Range(3, 13, 3, 20);
+    const RANGE = new vscode.Range(new vscode.Position(3, 13), new vscode.Position(3, 20));
+    const LINE = "    Position:vector3 = vector3{}";
 
     const getConfiguration = vscode.workspace.getConfiguration as unknown as jest.Mock;
     const original = getConfiguration.getMockImplementation();
@@ -211,7 +212,7 @@ describe("ImportCodeActionProvider for a type that several imported modules decl
         const handler = new ImportHandler(outputChannel);
         prepare?.(handler);
         const actions = await new ImportCodeActionProvider(outputChannel, handler).provideCodeActions(
-            { uri: vscode.Uri.file("/Project/Content/device.verse"), getText: () => textAtRange } as unknown as vscode.TextDocument,
+            { uri: vscode.Uri.file("/Project/Content/device.verse"), getText: () => textAtRange, lineAt: () => ({ text: LINE }) } as unknown as vscode.TextDocument,
             RANGE,
             { diagnostics: messages.map((message) => ({ message, range: RANGE })) } as unknown as vscode.CodeActionContext,
             {} as unknown as vscode.CancellationToken,
@@ -237,7 +238,9 @@ describe("ImportCodeActionProvider for a type that several imported modules decl
 
         expect(actions.map(({ title }) => title)).toEqual([`Replace with ${VERSE}`, `Replace with ${TEMPORARY}`]);
         expect(actions.map(({ isPreferred }) => isPreferred)).toEqual([false, false]);
-        expect(actions[0].edit?.entries()[0][1]).toEqual([expect.objectContaining({ range: RANGE, newText: VERSE })]);
+        expect(actions[0].edit).toBeUndefined();
+        expect(actions[0].command?.command).toBe("verseAutoImports.replaceWithQualifiedName");
+        expect(actions[0].command?.arguments?.slice(1)).toEqual([{ identifier: "vector3", qualifiedName: VERSE, position: { line: 3, character: 13 }, lineText: LINE }]);
     });
 
     it.each([
