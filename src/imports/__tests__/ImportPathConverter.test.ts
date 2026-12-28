@@ -422,7 +422,7 @@ describe("ImportPathConverter.convertFromFullPath scope-relative shortening", ()
     const fileAt = (contentRelativeDir: string): vscode.Uri => vscode.Uri.file(`${workspaceRoot}/Content/${contentRelativeDir}/Feature.verse`);
 
     /** The statement the converter writes for an absolute path, as seen from `fileUri`. */
-    async function relativeFormOf(fullPath: string, fileUri?: vscode.Uri): Promise<string | undefined> {
+    async function relativeFormOf(fullPath: string, fileUri: vscode.Uri): Promise<string | undefined> {
         const converter = converterWithProjectPath(projectVersePath);
         const result = await converter.convertFromFullPath(`using. ${fullPath}`, fileUri, 0);
         return result?.convertedImport;

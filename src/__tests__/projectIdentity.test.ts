@@ -1,4 +1,4 @@
-import * as fs from "fs";
+import fs from "fs";
 import * as vscode from "vscode";
 import { ProjectPathHandler } from "../project";
 import { AssetsDigestParser, ProjectPathCache } from "../services";
