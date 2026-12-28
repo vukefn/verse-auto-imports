@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { applyTextEdits } from "../extensionEdits";
+import { applyTextEdits } from "../documents";
 
 const range = (startLine: number, startCharacter: number, endLine: number, endCharacter: number): vscode.Range =>
     new vscode.Range(new vscode.Position(startLine, startCharacter), new vscode.Position(endLine, endCharacter));

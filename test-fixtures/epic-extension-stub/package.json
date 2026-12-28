@@ -1,0 +1,10 @@
+{
+    "name": "verse",
+    "publisher": "epicgames",
+    "version": "0.0.1",
+    "description": "Stands in for Epic's Verse extension in the integration tests.",
+    "private": true,
+    "engines": {
+        "vscode": "^1.85.0"
+    }
+}

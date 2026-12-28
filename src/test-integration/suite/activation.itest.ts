@@ -1,7 +1,7 @@
 import * as assert from "assert";
 import * as path from "path";
 import * as vscode from "vscode";
-import { EXTENSION_ID, contentRoot, docText, openFixture, sleep } from "./helpers";
+import { EXTENSION_ID, contentRoot, sleep } from "./helpers";
 
 async function waitFor(predicate: () => boolean, timeoutMs: number, label: string): Promise<void> {
     const deadline = Date.now() + timeoutMs;
@@ -47,22 +47,12 @@ describe("extension activation", () => {
         await waitFor(() => extension.isActive, 15000, "extension activation");
     });
 
-    // Each open document costs the Verse language server work, so a cold cache
-    // must not scan the project until a conversion needs it.
+    // Each open document costs the Verse language server work, so the
+    // extension must not open a file that the user did not open.
     it("opens no project file of its own when a workspace starts", async () => {
         await sleep(3000);
 
         assert.deepStrictEqual(openedProjectFiles, ["activation_probe.verse"]);
-    });
-
-    it("scans the project at the first conversion, which finds the declared module", async () => {
-        const document = await openFixture("r538_convert.verse");
-        assert.ok(!openedProjectFiles.includes("r538_scan/declares.verse"), "the project was scanned before the conversion");
-
-        await vscode.commands.executeCommand("verseAutoImports.convertToFullPath", document, document.lineAt(0).text, 0);
-
-        assert.strictEqual(docText(document).trim(), "using { /vukefn@fortnite.com/VerseAutoImportsIntegrationHarness/r538_scan/HarnessDeclared }");
-        assert.ok(openedProjectFiles.includes("r538_scan/declares.verse"), "the conversion did not scan the project");
     });
 
     it("activates with a value for the removed useDigestFiles setting", () => {

@@ -4,7 +4,8 @@ import * as vscode from "vscode";
 import { CommandsHandler, CommandsDependencies } from "../commands";
 import { StatusBarHandler } from "../ui";
 import { DiagnosticsHandler } from "../diagnostics";
-import { ImportHandler, ImportCodeActionProvider, ImportCodeLensProvider, ImportDocumentEditor, ImportFormatter } from "../imports";
+import { ImportHandler, ImportCodeActionProvider, ImportCodeLensProvider, ImportDocumentEditor, ImportFormatter, ImportPathConverter } from "../imports";
+import type { ProjectPathHandler } from "../project";
 import { RESOURCE_SCOPED } from "../utils";
 
 /**
@@ -94,7 +95,7 @@ describe("reads are scoped to the document they decide about", () => {
     });
 
     it("provideCodeLenses asks for the lensed document's configuration", async () => {
-        const provider = new ImportCodeLensProvider(vscode.window.createOutputChannel("test"));
+        const provider = new ImportCodeLensProvider(new ImportPathConverter({} as ProjectPathHandler));
 
         await provider.provideCodeLenses(makeDocument(), {} as vscode.CancellationToken);
 

@@ -4,7 +4,8 @@ import { CommandsDependencies, CommandsHandler } from "../commands/CommandsHandl
 import { DiagnosticsHandler } from "../diagnostics/DiagnosticsHandler";
 import { ImportCodeActionProvider, ImportHandler } from "../imports";
 import { QualifiedNameReplacement } from "../types";
-import { CompileError } from "./verseCompiler";
+import { applyTextEdits, documentOver, toDiagnostic } from "./documents";
+import { CompileError } from "./verseServer";
 
 /** Runs one of the extension's edits on a file, given the compiler's errors in it, and returns the new text. */
 export type ExtensionEdit = (text: string, errors: readonly CompileError[]) => Promise<string>;
@@ -74,20 +75,11 @@ async function withOpenDocument(text: string, errors: readonly CompileError[], e
     const uri = vscode.Uri.file(path.resolve("Content", `document${++documentCount}`, "main.verse"));
     const state: OpenDocument = {
         text,
-        diagnostics: errors.map(({ code, message, range }) => ({ code, message, range, severity: vscode.DiagnosticSeverity.Error }) as vscode.Diagnostic),
+        diagnostics: errors.map(toDiagnostic),
     };
     openDocuments.set(uri.toString(), state);
     try {
-        await edit({
-            uri,
-            languageId: "verse",
-            eol: text.includes("\r\n") ? vscode.EndOfLine.CRLF : vscode.EndOfLine.LF,
-            getText: (range?: vscode.Range) => {
-                const offset = offsetsIn(state.text);
-                return range ? state.text.slice(offset(range.start), offset(range.end)) : state.text;
-            },
-            lineAt: (line: number) => ({ text: state.text.split(/\r?\n/)[line] }),
-        } as vscode.TextDocument);
+        await edit(documentOver(uri, () => state.text));
         return state.text;
     } finally {
         openDocuments.delete(uri.toString());
@@ -100,29 +92,6 @@ function openDocument(uri: vscode.Uri): OpenDocument {
         throw new Error(`The extension used a document that is not open: ${uri.toString()}`);
     }
     return document;
-}
-
-/** A function that gives the offset in `text` of a position. */
-function offsetsIn(text: string): (position: vscode.Position) => number {
-    const lineStarts = [0, ...[...text.matchAll(/\r\n|\n/g)].map((lineEnd) => lineEnd.index + lineEnd[0].length)];
-    return ({ line, character }) => (line < lineStarts.length ? lineStarts[line] + character : text.length);
-}
-
-/** `text` after `edits`, which all name positions in the text as it was, as VS Code applies them. */
-export function applyTextEdits(text: string, edits: readonly vscode.TextEdit[]): string {
-    const offsetAt = offsetsIn(text);
-
-    let result = "";
-    let cursor = 0;
-    const byPosition = edits.map(({ range, newText }) => ({ start: offsetAt(range.start), end: offsetAt(range.end), newText })).sort((a, b) => a.start - b.start);
-    for (const { start, end, newText } of byPosition) {
-        if (start < cursor) {
-            throw new Error("Overlapping ranges are not allowed");
-        }
-        result += text.slice(cursor, start) + newText;
-        cursor = end;
-    }
-    return result + text.slice(cursor);
 }
 
 function newImportHandler(): ImportHandler {

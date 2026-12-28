@@ -1,7 +1,8 @@
 import { findEpicServer } from "./epicServer";
 import { autoImport, ExtensionEdit, optimizeImports, replaceWithQualifiedName } from "./extensionEdits";
-import { CompileError, compileVerse } from "./verseCompiler";
+import { compileVerse } from "./verseCompiler";
 import { PROJECT_VERSE_PATH, VerseSources } from "./verseProject";
+import { CompileError } from "./verseServer";
 
 const EDITED_FILE = "main.verse";
 
