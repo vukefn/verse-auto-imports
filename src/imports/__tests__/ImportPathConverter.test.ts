@@ -577,6 +577,13 @@ describe("ImportPathConverter with the compiler's answers", () => {
             expect(live.lines).toEqual(["using { Shop }"]);
         });
 
+        it("keeps an import whose name is an alias of the file", async () => {
+            const live = new LiveDocument(["Shop := import(/Verse.org/Random)", absolute("Shop")], {}, { folders: ["Shop"] });
+
+            expect((await toRelative(live)).declined).toEqual([{ originalImport: absolute("Shop"), reason: "'Shop' is also the name of a module alias in this file." }]);
+            expect(applyEditMock()).not.toHaveBeenCalled();
+        });
+
         it("does not count a folder that holds the Content root", async () => {
             const live = new LiveDocument([absolute("Project")], {}, { folders: ["Project"] });
 

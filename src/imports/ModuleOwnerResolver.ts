@@ -2,6 +2,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 import { logger } from "../utils";
 import { findExplicitModuleDeclarations } from "../visibility/moduleDeclarations";
+import { LINE_SPLIT, scanModuleAliases } from "./ImportScanner";
 import { declarationOf, findModuleBody } from "./moduleBody";
 import { relativeForm } from "./relativeForm";
 import { SymbolLookup } from "./SymbolLookup";
@@ -74,7 +75,7 @@ async function importOf(owner: string, place: ErrorPlace | undefined, document: 
     const moduleChain = moduleThatMustHoldImport(target, place, document.getText());
     const importingModule = [...place.fileModule, ...(moduleChain ?? [])];
     const project = { versePath: versePathOf(place.scope.slice(0, PROJECT_PATH_LENGTH)), contentFolder: place.contentFolder };
-    const form = await relativeForm(owner, versePathOf(importingModule), project, symbols);
+    const form = await relativeForm(owner, versePathOf(importingModule), project, symbols, scanModuleAliases(document.getText().split(LINE_SPLIT)));
     return { path: "reference" in form ? form.reference : owner, moduleChain };
 }
 

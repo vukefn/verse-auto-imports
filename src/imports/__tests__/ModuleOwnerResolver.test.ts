@@ -64,6 +64,13 @@ describe("imports of a name that the compiler gives relative to the error", () =
         expect(await statements(message("pq", "/P/F", "Q.pq"), documentAt("P/z.verse"))).toEqual([`using { ${PROJECT}/P/Q }`]);
     });
 
+    it("writes the full path when an alias of the file has the first name", async () => {
+        defineOwners({ pq: ["/P/Q"] });
+        defineFiles("P/Q/a.verse", "P/z.verse");
+
+        expect(await statements(message("pq", "/P/F", "Q.pq"), documentAt("P/z.verse", "Q := import(/Verse.org/Random)\n"))).toEqual([`using { ${PROJECT}/P/Q }`]);
+    });
+
     it("restores the start of a module name that the compiler cut", async () => {
         defineOwners({ shop_panel: ["/ShopUI"] });
         defineFiles("ShopUI/panel.verse", "main.verse");

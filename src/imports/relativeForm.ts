@@ -24,9 +24,10 @@ export type RelativeForm =
  * There is one only when the first name of the reference has no second
  * meaning. Any other definition or folder with that name counts as a second
  * one, wherever it is, because an import can bring it into scope. The lookup
- * does not list module aliases, so one with that name goes unnoticed.
+ * does not list module aliases: `aliases` holds those of the importing file,
+ * and one of another file goes unnoticed.
  */
-export async function relativeForm(modulePath: string, scopePath: string, project: ProjectRoot, symbols: SymbolLookup): Promise<RelativeForm> {
+export async function relativeForm(modulePath: string, scopePath: string, project: ProjectRoot, symbols: SymbolLookup, aliases: ReadonlySet<string>): Promise<RelativeForm> {
     const reference = isInProject(modulePath, project.versePath) ? relativeReference(modulePath, scopePath, project.versePath) : null;
     if (reference === null) {
         return { reason: "Only modules inside this project have a relative path." };
@@ -35,6 +36,9 @@ export async function relativeForm(modulePath: string, scopePath: string, projec
     const names = pathSegments(modulePath);
     const firstIndex = names.length - referenceSegments(reference).length;
     const firstName = names[firstIndex];
+    if (aliases.has(firstName)) {
+        return { reason: `'${firstName}' is also the name of a module alias in this file.` };
+    }
     const isReady = await symbols.isReady();
     const [owners, folders] = isReady ? await Promise.all([symbols.ownersOf(firstName), symbols.foldersNamed(firstName)]) : [];
     if (!owners || !folders) {

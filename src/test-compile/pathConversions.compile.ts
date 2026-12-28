@@ -25,6 +25,7 @@ const MODULES: VerseSources = {
     "Game/Items/items.verse": lines("ItemCount<public>:int = 1"),
     "Game/Rules/rules.verse": lines("RuleCount<public>:int = 1"),
     "Levels/levels.verse": lines("LevelCount<public>:int = 1"),
+    "Den/Lair/lair.verse": lines("LairCount<public>:int = 1"),
     "Shop/shop.verse": lines("RootShop<public>:int = 1"),
     "Near/Shop/shop.verse": lines("NearShop<public>:int = 1"),
 };
@@ -190,6 +191,13 @@ const CASES: ConversionCase[] = [
         folder: "Game/Systems",
         text: lines(`using { ${PROJECT}/Game/Rules }`, "", "CaseS:int = RuleCount"),
         becomes: lines("using { Rules }", "", "CaseS:int = RuleCount"),
+    },
+    {
+        name: "a folder whose name is an alias of the file",
+        to: "relative",
+        folder: "Den",
+        text: lines("Lair := import(/Verse.org/Random)", `using { ${PROJECT}/Den/Lair }`, "", "CaseU:int = LairCount"),
+        declined: [/'Lair' is also the name of a module alias/],
     },
     {
         name: "a folder whose name another folder has too, also where the compiler would take the name",

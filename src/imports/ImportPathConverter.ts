@@ -6,7 +6,7 @@ import { askCompiler, CompilerAnswer, CompilerError, compilerErrors, isCompilerA
 import { editFailureReason } from "./EditOutcome";
 import { ImportFormatter } from "./ImportFormatter";
 import { contentRelativeDirectory, definitionPathsIn, firstUnlexableSegment, nameInPath, pathSegments, referenceSegments } from "./importPaths";
-import { ConvertibleImport, LINE_SPLIT, scanConvertibleImports } from "./ImportScanner";
+import { ConvertibleImport, LINE_SPLIT, scanConvertibleImports, scanModuleAliases } from "./ImportScanner";
 import { LineTracker } from "./LineTracker";
 import { ProjectRoot, relativeForm } from "./relativeForm";
 import { SymbolLookup } from "./SymbolLookup";
@@ -326,7 +326,8 @@ export class ImportPathConverter {
         }
 
         const symbols = new SymbolLookup(RELATIVE_LOOKUP_LIMIT_MS);
-        const forms = await Promise.all(targets.map(({ statement }) => relativeForm(this.extractPathFromImport(statement), place.scopePath, place.project, symbols)));
+        const aliases = scanModuleAliases(linesOf(document));
+        const forms = await Promise.all(targets.map(({ statement }) => relativeForm(this.extractPathFromImport(statement), place.scopePath, place.project, symbols, aliases)));
         const candidates: ImportConversionResult[] = [];
         targets.forEach(({ statement, line }, i) => {
             const form = forms[i];
