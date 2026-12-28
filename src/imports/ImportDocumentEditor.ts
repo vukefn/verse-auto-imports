@@ -1,6 +1,6 @@
 import * as vscode from "vscode";
 import { logger, settingsFor } from "../utils";
-import { DiagnosticPosition, DiagnosticPositionsByPath, DiagnosticPositionsByStatement } from "../types";
+import { DiagnosticPosition, DiagnosticPositionsByPath, DiagnosticPositionsByStatement, QualifiedNameReplacement } from "../types";
 import { ImportFormatter } from "./ImportFormatter";
 import { verifyOrganizedRewrite } from "./ImportRewriteGuard";
 import {
@@ -589,6 +589,29 @@ export class ImportDocumentEditor {
         });
     }
 
+    /**
+     * Replaces an identifier with its qualified name. False when the edit is
+     * rejected, and when the line is no longer the one the replacement was
+     * offered for.
+     */
+    async replaceWithQualifiedName(document: vscode.TextDocument, { identifier, qualifiedName, position, lineText }: QualifiedNameReplacement): Promise<boolean> {
+        return this.serialize(document, async () => {
+            const { line, character } = position;
+            if (document.getText().split(LINE_SPLIT)[line] !== lineText) {
+                logger.debug("ImportDocumentEditor", `No replacement of ${identifier}: its line changed`);
+                return false;
+            }
+
+            const edit = new vscode.WorkspaceEdit();
+            edit.replace(document.uri, new vscode.Range(new vscode.Position(line, character), new vscode.Position(line, character + identifier.length)), qualifiedName);
+            return this.applyEdit(edit, {
+                applied: "Replaced an identifier with its qualified name",
+                failed: "Failed to replace an identifier",
+                errored: "Error replacing an identifier",
+            });
+        });
+    }
+
     private textWithImportMovedUp(document: vscode.TextDocument, text: string, importStatement: string, diagnosticPosition: DiagnosticPosition): string {
         const path = this.formatter.extractPathFromImport(importStatement);
         return path ? this.moveImportsUp(text, new Map([[path, [diagnosticPosition]]]), resolveEol(document, text)).text : text;
@@ -765,14 +788,18 @@ export class ImportDocumentEditor {
         const edit = new vscode.WorkspaceEdit();
         edit.replace(document.uri, new vscode.Range(positionAt(text, splice.start), positionAt(text, splice.end)), splice.newText);
 
+        const success = await this.applyEdit(edit, messages);
+        if (success) {
+            await this.applyEmptyLinesAfterImports(document);
+        }
+        return success;
+    }
+
+    /** Applies `edit` and logs the outcome. False when VS Code rejects the edit or throws. */
+    private async applyEdit(edit: vscode.WorkspaceEdit, messages: { applied: string; failed: string; errored: string }): Promise<boolean> {
         try {
             const success = await vscode.workspace.applyEdit(edit);
             logger.info("ImportDocumentEditor", success ? messages.applied : messages.failed);
-
-            if (success) {
-                await this.applyEmptyLinesAfterImports(document);
-            }
-
             return success;
         } catch (error) {
             logger.error("ImportDocumentEditor", `${messages.errored}: ${error}`, error);
@@ -1216,13 +1243,10 @@ export class ImportDocumentEditor {
         const edit = new vscode.WorkspaceEdit();
         edit.set(document.uri, edits);
 
-        try {
-            const success = await vscode.workspace.applyEdit(edit);
-            logger.info("ImportDocumentEditor", success ? "Successfully adjusted spacing after imports" : "Failed to adjust spacing");
-            return success;
-        } catch (error) {
-            logger.error("ImportDocumentEditor", `Error adjusting spacing: ${error}`, error);
-            return false;
-        }
+        return this.applyEdit(edit, {
+            applied: "Successfully adjusted spacing after imports",
+            failed: "Failed to adjust spacing",
+            errored: "Error adjusting spacing",
+        });
     }
 }

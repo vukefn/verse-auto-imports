@@ -43,6 +43,15 @@ export interface DiagnosticPosition {
     readonly character: number;
 }
 
+/** An identifier to replace with a qualified name, and where it stood when the replacement was offered. */
+export interface QualifiedNameReplacement {
+    readonly identifier: string;
+    readonly qualifiedName: string;
+    readonly position: DiagnosticPosition;
+    /** The whole line at `position`, because a shifted document can have the same identifier there in other code. */
+    readonly lineText: string;
+}
+
 /**
  * The start positions of the diagnostics that asked for each import, keyed on
  * the import's trimmed path. A path with no entry is placed by the written

@@ -1,6 +1,6 @@
 import * as vscode from "vscode";
 import { logger, settingsFor } from "../utils";
-import { ImportSuggestion, QualifiedNameSuggestion } from "../types";
+import { DiagnosticPosition, ImportSuggestion, QualifiedNameReplacement, QualifiedNameSuggestion } from "../types";
 import { ImportHandler } from "./ImportHandler";
 
 /**
@@ -9,6 +9,10 @@ import { ImportHandler } from "./ImportHandler";
  *
  * The suggestions come from the diagnostic's own message, so a compiler error
  * naming neither produces no action.
+ *
+ * Every action carries a command rather than an edit: VS Code applies an
+ * action's edit without a version check, and an auto-import can change the
+ * document while the menu is open.
  */
 export class ImportCodeActionProvider implements vscode.CodeActionProvider {
     /**
@@ -110,12 +114,19 @@ export class ImportCodeActionProvider implements vscode.CodeActionProvider {
         const byName = (a: QualifiedNameSuggestion, b: QualifiedNameSuggestion): number => (sortAlphabetically ? a.qualifiedName.localeCompare(b.qualifiedName) : 0);
         const sorted = [...suggestions].sort((a, b) => Number(b.isConfigured) - Number(a.isConfigured) || byName(a, b));
 
-        return sorted.map(({ qualifiedName, isConfigured }) => {
+        const position: DiagnosticPosition = { line: diagnostic.range.start.line, character: diagnostic.range.start.character };
+        const lineText = document.lineAt(position.line).text;
+
+        return sorted.map(({ identifier, qualifiedName, isConfigured }) => {
+            const replacement: QualifiedNameReplacement = { identifier, qualifiedName, position, lineText };
             const action = new vscode.CodeAction(`Replace with ${qualifiedName}`, vscode.CodeActionKind.QuickFix);
             action.isPreferred = isConfigured;
             action.diagnostics = [diagnostic];
-            action.edit = new vscode.WorkspaceEdit();
-            action.edit.replace(document.uri, diagnostic.range, qualifiedName);
+            action.command = {
+                title: "Replace with Qualified Name",
+                command: "verseAutoImports.replaceWithQualifiedName",
+                arguments: [document, replacement],
+            };
             return action;
         });
     }
@@ -145,10 +156,6 @@ export class ImportCodeActionProvider implements vscode.CodeActionProvider {
         // this import above it, from one that merely has the form of a
         // consumer. A plain object rather than the vscode.Position, so nothing
         // downstream depends on a vscode class crossing the command boundary.
-        //
-        // A command rather than action.edit: VS Code applies an action's edit
-        // without a version check, and an auto-import can change the document
-        // while the menu is open.
         action.command = {
             title: isMove ? "Move Import Up" : "Add Import",
             command: isMove ? "verseAutoImports.moveImportUp" : "verseAutoImports.addSingleImport",
