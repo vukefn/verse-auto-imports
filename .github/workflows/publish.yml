@@ -48,8 +48,10 @@ jobs:
     permissions:
       contents: write
     steps:
-      # Only for package-lock.json, which pins vsce.
+      # Only for .github/publish, which locks vsce apart from the build packages.
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v6
@@ -57,21 +59,25 @@ jobs:
           node-version: '22'
 
       - name: Install vsce without running install scripts
-        run: npm ci --ignore-scripts
+        run: npm ci --prefix .github/publish --ignore-scripts
 
+      # The build controls what the artifact holds, so it stays out of the
+      # workspace, where it could replace the installed vsce.
       - name: Download the VSIX
         uses: actions/download-artifact@v8
         with:
           name: vsix
+          path: ${{ runner.temp }}/vsix
 
       - name: Upload VSIX to release
-        run: gh release upload "$RELEASE_TAG" "$VSIX" --clobber
+        run: gh release upload "$RELEASE_TAG" "$RUNNER_TEMP/vsix/$VSIX" --clobber
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ github.event.release.tag_name }}
 
+      # By file path, because any package can claim the command name vsce.
       - name: Publish to VS Code Marketplace
-        run: npx --no-install vsce publish --packagePath "$VSIX"
+        run: node .github/publish/node_modules/@vscode/vsce/vsce publish --packagePath "$RUNNER_TEMP/vsix/$VSIX"
         env:
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
 
