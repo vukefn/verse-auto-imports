@@ -35,26 +35,34 @@ interface ErrorPlace {
  * defines it and fits the module path in the compiler's text. Undefined when
  * the server does not know, so that the caller has only the text.
  *
- * The text is relative to the position of the error, and the compiler can cut
- * characters from its start: `UI` for `ShopUI`. It therefore only says how the
- * module's path ends.
+ * The text is relative to a module around the error. The compiler also cuts the
+ * scope of the error from a path that starts with the same characters: inside
+ * the function `Shop`, `ShopUI` is `UI`.
  *
  * @param statedPath The module path in the compiler's text, e.g. `Systems.Combat`.
  */
 export async function resolveSuggestedModule(name: string, statedPath: string, errorMessage: string, document: MessageDocument, symbols: SymbolLookup): Promise<ResolvedImport[] | undefined> {
-    const ending = statedPath.replace(/\./g, "/");
     const place = placeOf(errorMessage, document.uri);
-    const fitting = (await symbols.ownersOf(name))?.filter((owner) => owner.endsWith(ending)) ?? [];
-    // The compiler gives a module of another project or of Epic with its full
-    // path, so one of those is a candidate only when nothing else fits.
-    const inProject = fitting.filter((owner) => place && commonLength(segmentsOf(owner), place.scope) >= PROJECT_PATH_LENGTH);
-    const owners = inProject.length > 0 ? inProject : fitting;
+    const owners = (await symbols.ownersOf(name))?.filter((owner) => canName(statedPath, owner, place)) ?? [];
     if (owners.length === 0) {
-        logger.debug("ModuleOwnerResolver", `No module found for ${name} that ends with ${statedPath}`);
+        logger.debug("ModuleOwnerResolver", `No module found for ${name} that ${statedPath} can name`);
         return undefined;
     }
 
     return Promise.all(owners.map((owner) => importOf(owner, place, document, symbols)));
+}
+
+function canName(statedPath: string, owner: string, place: ErrorPlace | undefined): boolean {
+    const ending = statedPath.replace(/\./g, "/");
+    if (!owner.endsWith(ending)) {
+        return false;
+    }
+    const cut = owner.slice(0, -ending.length);
+    if (!place) {
+        return cut.endsWith("/");
+    }
+    const scope = `/${place.scope.join("/")}`;
+    return cut === scope || (cut.endsWith("/") && segmentsOf(cut).length >= PROJECT_PATH_LENGTH && `${scope}/`.startsWith(cut));
 }
 
 async function importOf(owner: string, place: ErrorPlace | undefined, document: MessageDocument, symbols: SymbolLookup): Promise<ResolvedImport> {

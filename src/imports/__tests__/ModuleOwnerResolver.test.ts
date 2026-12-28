@@ -72,26 +72,38 @@ describe("imports of a name that the compiler gives relative to the error", () =
     });
 
     it("ignores a definition that does not fit the compiler's text, and one whose name only contains the name", async () => {
+        defineFiles("Right/UI/a.verse", "UI/a.verse");
         executeCommand.mockResolvedValue(["Right/UI:)panel", "Other:)panel", "UI:)panel_row", "UI:)operator'.panel'"].map((definition) => ({ name: `(${PROJECT}/${definition}` })));
 
-        expect(await statements(message("panel", "/F", "UI.panel"), documentAt("main.verse"))).toEqual(["using { Right.UI }"]);
+        expect(await statements(message("panel", "/Right/F", "UI.panel"), documentAt("Right/main.verse"))).toEqual([`using { ${PROJECT}/Right/UI }`]);
     });
 
-    it("takes the project's own module before one of Epic that fits too", async () => {
-        executeCommand.mockResolvedValue([{ name: "(/UnrealEngine.com/Temporary/UI:)panel" }, { name: `(${PROJECT}/ShopUI:)panel` }]);
+    it.each([
+        ["a module of Epic", "/UnrealEngine.com/Temporary/UI"],
+        ["a module that ends with the same letters", `${PROJECT}/GameUI`],
+        ["a module that starts with only a part of the scope's name", `${PROJECT}/ShoUI`],
+        ["a module inside one that is not around the error", `${PROJECT}/Other/UI`],
+    ])("does not take %s for the one in the compiler's text", async (_case, owner) => {
+        executeCommand.mockImplementation(async (_command: string, name: string) => (name === "panel" ? [{ name: `(${owner}:)panel` }, { name: `(${PROJECT}/ShopUI:)panel` }] : []));
 
-        expect(await statements(message("panel", "/F", "UI.panel"), documentAt("main.verse"))).toEqual(["using { ShopUI }"]);
+        expect(await statements(message("panel", "/Shop", "UI.panel"), documentAt("main.verse"))).toEqual(["using { ShopUI }"]);
+    });
+
+    it("keeps the compiler's text for a folder module, when only a module with a similar name defines the name", async () => {
+        defineOwners({ Combat: ["/GameSystems"] });
+
+        expect(await statements(message("Combat", "/F", "Systems.Combat"), documentAt("main.verse"))).toEqual(["using { Systems }"]);
     });
 
     it("offers each of two modules that fit, and imports neither in bulk", async () => {
-        defineOwners({ panel: ["/ShopUI", "/GameUI"] });
-        defineFiles("ShopUI/a.verse", "GameUI/a.verse", "main.verse");
+        defineOwners({ panel: ["/ShopUI", "/UI"] });
+        defineFiles("ShopUI/a.verse", "UI/a.verse", "main.verse");
         const document = documentAt("main.verse");
-        const text = message("panel", "/F", "UI.panel");
+        const text = message("panel", "/Shop", "UI.panel");
 
         expect(await suggest(text, document)).toEqual([
             expect.objectContaining({ importStatement: "using { ShopUI }", isOneOfSeveralOwners: true }),
-            expect.objectContaining({ importStatement: "using { GameUI }", isOneOfSeveralOwners: true }),
+            expect.objectContaining({ importStatement: "using { UI }", isOneOfSeveralOwners: true }),
         ]);
         const diagnostic = { message: text, range: new vscode.Range(new vscode.Position(0, 0), new vscode.Position(0, 1)) } as vscode.Diagnostic;
         expect(await extractor.extractImportsFromDiagnostics([diagnostic], document)).toEqual({ paths: [], diagnosticPositionsByPath: new Map(), moduleImports: [] });

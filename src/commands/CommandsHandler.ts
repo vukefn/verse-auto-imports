@@ -2,7 +2,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 import { logger, activeResource, settingsFor, writeSetting } from "../utils";
 import { DiagnosticsHandler, importCount } from "../diagnostics";
-import { EditFailure, editFailureReason, ImportHandler, ImportPathConverter, ImportCodeLensProvider } from "../imports";
+import { EditFailure, editFailureReason, ImportHandler, ImportPathConverter, ImportCodeLensProvider, readUnchanged } from "../imports";
 import { StatusBarHandler } from "../ui";
 import { ProjectPathCache } from "../services";
 import { ModuleVisibilityRequest, ModuleVisibilityWriter } from "../visibility";
@@ -204,21 +204,22 @@ export class CommandsHandler {
                     continue;
                 }
 
-                let written: number | EditFailure;
+                let failure: EditFailure | undefined;
                 try {
                     const result = await this.deps.diagnosticsHandler.importNow(document);
-                    written = result.written;
+                    failure = result.failed?.reason;
                     needsChoice ||= result.needsChoice;
+                    if (result.written > 0) {
+                        importsAdded += result.written;
+                        filesChanged++;
+                    }
                 } catch (error) {
                     logger.error("CommandsHandler", `Error adding missing imports to ${uri.toString()}`, error);
-                    written = "rejected";
+                    failure = "rejected";
                 }
 
-                if (typeof written !== "number") {
-                    failedFiles.set(written, [...(failedFiles.get(written) ?? []), path.basename(uri.fsPath)]);
-                } else if (written > 0) {
-                    importsAdded += written;
-                    filesChanged++;
+                if (failure) {
+                    failedFiles.set(failure, [...(failedFiles.get(failure) ?? []), path.basename(uri.fsPath)]);
                 }
             }
         });
@@ -301,8 +302,9 @@ export class CommandsHandler {
         try {
             // Read straight from the current diagnostics rather than waiting on
             // the auto-import debounce, so the command does not race it.
-            const diagnostics = vscode.languages.getDiagnostics(document.uri);
-            const { paths, diagnosticPositionsByPath, moduleImports } = await this.deps.importHandler.extractImportsFromDiagnostics(diagnostics, document);
+            const { paths, diagnosticPositionsByPath, moduleImports } = await readUnchanged(document, () =>
+                this.deps.importHandler.extractImportsFromDiagnostics(vscode.languages.getDiagnostics(document.uri), document),
+            );
             logger.debug("CommandsHandler", `Found ${paths.length + moduleImports.length} missing import(s) in current diagnostics`);
 
             // The missing paths are handed to the organizer rather than added
@@ -319,16 +321,17 @@ export class CommandsHandler {
                 return false;
             }
 
+            let isComplete = true;
             for (const moduleImport of moduleImports) {
                 const written = await this.deps.importHandler.addImportToModule(document, moduleImport);
                 if (typeof written !== "number") {
                     logger.warn("CommandsHandler", `Failed to add import: ${moduleImport.importStatement}: ${written}`);
                     vscode.window.showWarningMessage(`Could not add import: ${moduleImport.importStatement}. ${editFailureReason(written)}`);
-                    return false;
+                    isComplete = false;
                 }
             }
 
-            return true;
+            return isComplete;
         } catch (error) {
             logger.error("CommandsHandler", "Error optimizing imports", error);
             vscode.window.showErrorMessage(`Failed to optimize imports: ${error}`);

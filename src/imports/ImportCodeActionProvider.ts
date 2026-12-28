@@ -46,27 +46,33 @@ export class ImportCodeActionProvider implements vscode.CodeActionProvider {
         // otherwise, and package.json registers false.
         const showDescriptions = config.get<boolean>("quickFix.showDescriptions", false);
 
+        // Every cursor move near a diagnostic re-requests code actions. Stop
+        // before the extraction for a result the editor will discard.
+        if (token.isCancellationRequested) {
+            return undefined;
+        }
+
+        // All at once, so that the menu waits for the time limit of a lookup
+        // one time and not one time for each diagnostic.
         const symbols = new SymbolLookup();
+        const fixes = await Promise.all(
+            context.diagnostics.map(async (diagnostic) => {
+                // Caught here so that one diagnostic that fails leaves the
+                // quick fixes of the others in the menu.
+                let qualifiedNameActions: vscode.CodeAction[] = [];
+                let suggestions: ImportSuggestion[] = [];
+                try {
+                    qualifiedNameActions = this.createQualifiedNameActions(diagnostic, document, sortAlphabetically);
+                    suggestions = await this.importHandler.extractImportSuggestions(diagnostic.message, document, symbols);
+                } catch (error) {
+                    logger.error("ImportCodeActionProvider", `Error creating quick fixes for diagnostic: ${diagnostic.message}`, error);
+                }
+                return { diagnostic, qualifiedNameActions, suggestions };
+            }),
+        );
 
-        for (const diagnostic of context.diagnostics) {
-            // Every cursor move near a diagnostic re-requests code actions, so
-            // the extraction below runs once per diagnostic for requests already
-            // superseded. Stop before paying it for a result the editor will
-            // discard.
-            if (token.isCancellationRequested) {
-                return undefined;
-            }
-
-            // Caught here so that one diagnostic that fails leaves the quick
-            // fixes of the others in the menu.
-            let suggestions: ImportSuggestion[];
-            try {
-                codeActions.push(...this.createQualifiedNameActions(diagnostic, document, sortAlphabetically));
-                suggestions = await this.importHandler.extractImportSuggestions(diagnostic.message, document, symbols);
-            } catch (error) {
-                logger.error("ImportCodeActionProvider", `Error creating quick fixes for diagnostic: ${diagnostic.message}`, error);
-                continue;
-            }
+        for (const { diagnostic, qualifiedNameActions, suggestions } of fixes) {
+            codeActions.push(...qualifiedNameActions);
 
             if (suggestions.length === 0) {
                 continue;

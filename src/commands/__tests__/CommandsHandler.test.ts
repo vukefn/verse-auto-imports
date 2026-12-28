@@ -176,7 +176,7 @@ describe("CommandsHandler.addMissingImportsInProject", () => {
             if (result instanceof Error) {
                 throw result;
             }
-            return { requested: 1, written: 0, needsChoice: false, ...result };
+            return { written: 0, needsChoice: false, ...result };
         });
         (vscode.languages.getDiagnostics as jest.Mock).mockReturnValueOnce(Object.keys(results).map((name) => [vscode.Uri.file(`/Project/Content/${name}`), diagnostics]));
         (vscode.workspace.openTextDocument as jest.Mock).mockImplementation(async (uri: vscode.Uri) => ({ uri }));
@@ -204,13 +204,18 @@ describe("CommandsHandler.addMissingImportsInProject", () => {
     });
 
     it("goes on after a failure and gives one warning for each reason", async () => {
-        await run({ "a.verse": { written: "rejected" }, "b.verse": new Error("boom"), "c.verse": { written: "refused" }, "d.verse": { written: 1 } });
+        await run({
+            "a.verse": { written: 2, failed: { count: 1, reason: "rejected" } },
+            "b.verse": new Error("boom"),
+            "c.verse": { failed: { count: 1, reason: "refused" } },
+            "d.verse": { written: 1 },
+        });
 
         expect(warnings()).toEqual([
             "Could not add imports to 2 files. The document may have changed or be read-only.",
             "Could not add imports to c.verse. The edit failed a safety check in Verse Auto Imports. Please report this bug.",
         ]);
-        expect(statusMessages()).toEqual(["Added 1 import to 1 file"]);
+        expect(statusMessages()).toEqual(["Added 3 imports to 2 files"]);
     });
 
     it("skips a file that cannot be opened, with no warning", async () => {

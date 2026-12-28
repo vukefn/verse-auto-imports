@@ -174,6 +174,19 @@ describe("ImportCodeActionProvider cancellation", () => {
         return { actions, extractImportSuggestions };
     };
 
+    it("asks for all diagnostics at one time", () => {
+        const extractImportSuggestions = jest.fn().mockReturnValue(new Promise(() => {}));
+        const provider = new ImportCodeActionProvider(
+            { appendLine: jest.fn() } as unknown as vscode.OutputChannel,
+            { extractImportSuggestions, extractQualifiedNameSuggestions: () => [] } as unknown as ImportHandler,
+        );
+        const diagnostics = ["a", "b"].map((name) => ({ message: `Unknown identifier \`${name}\``, range: { start: { line: 7 } } }));
+
+        void provider.provideCodeActions({} as vscode.TextDocument, {} as vscode.Range, { diagnostics } as unknown as vscode.CodeActionContext, {} as vscode.CancellationToken);
+
+        expect(extractImportSuggestions).toHaveBeenCalledTimes(2);
+    });
+
     it("extracts nothing once the request is cancelled", async () => {
         const { actions, extractImportSuggestions } = await driveWith(true, 3);
 
