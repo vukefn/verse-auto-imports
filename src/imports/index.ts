@@ -4,7 +4,7 @@
 // ImportDocumentEditor are the facade's own collaborators and have no caller
 // outside it.
 export { ImportHandler } from "./ImportHandler";
-export { editFailureReason } from "./EditOutcome";
+export { editFailureReason, type EditFailure } from "./EditOutcome";
 export { ImportFormatter } from "./ImportFormatter";
 export { ImportSuggestionExtractor } from "./ImportSuggestionExtractor";
 export { ImportDocumentEditor } from "./ImportDocumentEditor";

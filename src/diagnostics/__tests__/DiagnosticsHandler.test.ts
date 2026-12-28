@@ -78,13 +78,20 @@ describe("DiagnosticsHandler.isUriInScope", () => {
         expect(DiagnosticsHandler.isUriInScope(active, "activeFile", noFocus)).toBe(false);
     });
 
-    it("under openFiles admits the active document even when no text tab reports it", () => {
-        // A .verse file focused in a diff editor has an active editor but a
-        // TabInputTextDiff tab, so it never reaches openUris. openFiles is the
-        // looser setting; it must never reject what activeFile would accept.
-        const inDiffEditor = { openUris: [], activeUri: active.toString() };
-        expect(DiagnosticsHandler.isUriInScope(active, "openFiles", inDiffEditor)).toBe(true);
-        expect(DiagnosticsHandler.isUriInScope(active, "activeFile", inDiffEditor)).toBe(true);
+    it("under openFiles admits the active document even when no tab reports it", () => {
+        // The API gives no input for some kinds of tab, so openUris can miss
+        // the focused file. openFiles is the looser setting; it must never
+        // reject what activeFile would accept.
+        const inUnknownTab = { openUris: [], activeUri: active.toString() };
+        expect(DiagnosticsHandler.isUriInScope(active, "openFiles", inUnknownTab)).toBe(true);
+        expect(DiagnosticsHandler.isUriInScope(active, "activeFile", inUnknownTab)).toBe(true);
+    });
+
+    it("matches a uri that differs from the open one only in case", () => {
+        const respelled = (uri: vscode.Uri) => ({ toString: () => uri.toString().replace("Project", "project") });
+        expect(DiagnosticsHandler.isUriInScope(respelled(active), "activeFile", visibility)).toBe(true);
+        expect(DiagnosticsHandler.isUriInScope(respelled(openBackground), "openFiles", visibility)).toBe(true);
+        expect(DiagnosticsHandler.isUriInScope(respelled(neverOpened), "openFiles", visibility)).toBe(false);
     });
 
     it("keeps activeFile a strict subset of openFiles", () => {
@@ -103,14 +110,12 @@ describe("DiagnosticsHandler.isUriInScope", () => {
         // The callers skip building a visibility snapshot when this is false,
         // so it must agree with isUriInScope's own pass-everything branch.
         expect(DiagnosticsHandler.scopeRestrictsDocuments("allFiles")).toBe(false);
-        expect(DiagnosticsHandler.scopeRestrictsDocuments("activefile")).toBe(false);
+        expect(DiagnosticsHandler.scopeRestrictsDocuments("activefile")).toBe(true);
     });
 
-    it("falls back to allFiles for an unrecognized scope", () => {
-        // A mistyped setting must degrade to the previous behavior rather than
-        // silently disabling auto-import.
-        expect(DiagnosticsHandler.isUriInScope(neverOpened, "activefile", visibility)).toBe(true);
-        expect(DiagnosticsHandler.isUriInScope(neverOpened, "", visibility)).toBe(true);
+    it.each(["activefile", ""])("falls back to openFiles for the unrecognized scope '%s'", (scope) => {
+        expect(DiagnosticsHandler.isUriInScope(neverOpened, scope, visibility)).toBe(false);
+        expect(DiagnosticsHandler.isUriInScope(openBackground, scope, visibility)).toBe(true);
     });
 
     it("distinguishes uris that share an fsPath but differ in scheme", () => {
@@ -142,6 +147,37 @@ function makeImportHandler(): ImportHandler {
 function makeDocument(fsPath = "/Project/Content/device.verse"): vscode.TextDocument {
     return { uri: vscode.Uri.file(fsPath), languageId: "verse" } as unknown as vscode.TextDocument;
 }
+
+describe("DiagnosticsHandler open files", () => {
+    const uri = (name: string) => vscode.Uri.file(`/Project/Content/${name}`);
+    const openTabs = (...inputs: unknown[]) => {
+        (vscode.window.tabGroups as unknown as { all: unknown }).all = [{ tabs: inputs.map((input) => ({ input })) }];
+    };
+    const useScope = (scope: string) => (vscode.workspace.getConfiguration as jest.Mock).mockReturnValueOnce({ get: () => scope });
+
+    afterEach(() => openTabs());
+
+    it("collects the text tabs and both sides of a diff editor", () => {
+        openTabs(new vscode.TabInputText(uri("a.verse")), new vscode.TabInputTextDiff(uri("old.verse"), uri("new.verse")), undefined);
+
+        expect(DiagnosticsHandler.openFiles()).toEqual({ openUris: ["a.verse", "old.verse", "new.verse"].map((name) => uri(name).toString()), activeUri: undefined });
+    });
+
+    it.each([
+        ["openFiles", false],
+        ["activeFile", false],
+        ["allFiles", true],
+    ])("under %s, a file that was closed is still editable: %s", (scope, editable) => {
+        useScope(scope);
+        expect(DiagnosticsHandler.isStillEditable(uri("a.verse"))).toBe(editable);
+    });
+
+    it.each(["openFiles", "activeFile"])("under %s, an open file without the focus is still editable", (scope) => {
+        openTabs(new vscode.TabInputText(uri("a.verse")));
+        useScope(scope);
+        expect(DiagnosticsHandler.isStillEditable(uri("a.verse"))).toBe(true);
+    });
+});
 
 describe("DiagnosticsHandler auto-import suppression", () => {
     beforeEach(() => {
@@ -268,7 +304,7 @@ describe("DiagnosticsHandler debounce keying", () => {
         const uiUtils = makeDocument(UI_UTILS);
 
         // Let the first file's timer fire and park inside addImportsToDocument,
-        // so it is still in processingDocuments when the second file arrives.
+        // so its pass is still running when the second file arrives.
         await handler.handle(weaponsUtils);
         await jest.advanceTimersByTimeAsync(DELAY_MS);
         await handler.handle(uiUtils);
@@ -278,6 +314,72 @@ describe("DiagnosticsHandler debounce keying", () => {
 
         const imported = (importHandler.addImportsToDocument as jest.Mock).mock.calls.map((call) => call[0]);
         expect(imported).toEqual([weaponsUtils, uiUtils]);
+    });
+});
+
+describe("DiagnosticsHandler.importNow", () => {
+    beforeEach(() => {
+        jest.useFakeTimers();
+        (vscode.languages.getDiagnostics as jest.Mock).mockReturnValue([{ message: "Unknown identifier `button_device`.", range: { start: { line: 7 } } }]);
+    });
+
+    afterEach(() => {
+        jest.clearAllTimers();
+        jest.useRealTimers();
+        jest.clearAllMocks();
+    });
+
+    it("imports at once while automatic imports are suppressed, and shows no message", async () => {
+        const importHandler = makeImportHandler();
+        const handler = new DiagnosticsHandler(vscode.window.createOutputChannel("test"), importHandler, () => true);
+
+        await expect(handler.importNow(makeDocument())).resolves.toEqual({ requested: 1, written: 1, needsChoice: false });
+
+        expect(vscode.window.setStatusBarMessage).not.toHaveBeenCalled();
+    });
+
+    it("reports a diagnostic that only the user can decide", async () => {
+        const importHandler = makeImportHandler();
+        (importHandler.extractImportSuggestions as jest.Mock).mockResolvedValue([
+            { importStatement: "using { /UnrealEngine.com/Temporary/SpatialMath }", source: "error_message", confidence: "high" },
+            { importStatement: "using { /Verse.org/SpatialMath }", source: "error_message", confidence: "high" },
+        ]);
+        const handler = new DiagnosticsHandler(vscode.window.createOutputChannel("test"), importHandler, () => false);
+
+        await expect(handler.importNow(makeDocument())).resolves.toEqual({ requested: 0, written: 0, needsChoice: true });
+    });
+
+    it("replaces the armed timer of the document", async () => {
+        const importHandler = makeImportHandler();
+        const handler = new DiagnosticsHandler(vscode.window.createOutputChannel("test"), importHandler, () => false);
+        handler.setDelay(DELAY_MS);
+
+        await handler.handle(makeDocument());
+        await handler.importNow(makeDocument());
+        await jest.advanceTimersByTimeAsync(DELAY_MS);
+
+        expect(importHandler.addImportsToDocument).toHaveBeenCalledTimes(1);
+    });
+
+    it("waits for a pass in progress on the same document", async () => {
+        const importHandler = makeImportHandler();
+        let releaseFirstImport: () => void = () => {};
+        (importHandler.addImportsToDocument as jest.Mock).mockImplementationOnce(
+            () =>
+                new Promise<number>((resolve) => {
+                    releaseFirstImport = () => resolve(1);
+                }),
+        );
+        const handler = new DiagnosticsHandler(vscode.window.createOutputChannel("test"), importHandler, () => false);
+
+        const first = handler.importNow(makeDocument());
+        const second = handler.importNow(makeDocument());
+        await jest.advanceTimersByTimeAsync(DELAY_MS);
+        expect(importHandler.addImportsToDocument).toHaveBeenCalledTimes(1);
+
+        releaseFirstImport();
+        await Promise.all([first, second]);
+        expect(importHandler.addImportsToDocument).toHaveBeenCalledTimes(2);
     });
 });
 

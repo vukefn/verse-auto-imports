@@ -76,13 +76,14 @@ export function activate(context: vscode.ExtensionContext) {
 
     const importHandler = new ImportHandler(outputChannel, assetsDigestParser, context);
     const statusBarHandler = new StatusBarHandler(outputChannel);
-    const diagnosticsHandler = new DiagnosticsHandler(outputChannel, importHandler, () => statusBarHandler.isSnoozeActive());
+    const diagnosticsHandler = new DiagnosticsHandler(outputChannel, importHandler, (uri) => statusBarHandler.isSnoozeActive() || !DiagnosticsHandler.isStillEditable(uri));
     const importPathConverter = new ImportPathConverter(outputChannel, projectPathCache);
     const importCodeLensProvider = new ImportCodeLensProvider(outputChannel);
     const moduleVisibilityWriter = new ModuleVisibilityWriter(outputChannel, projectPathHandler);
 
     const commandsDeps: CommandsDependencies = {
         importHandler,
+        diagnosticsHandler,
         statusBarHandler,
         importPathConverter,
         importCodeLensProvider,
@@ -242,64 +243,69 @@ export function activate(context: vscode.ExtensionContext) {
         }),
     );
 
+    // The scope and the visibility come in as one snapshot, and the setting is
+    // read before the loop: the loop awaits, so a per-uri read would answer for
+    // a different moment than the event it is deciding about. The debounce
+    // callback reads the settings again when its timer fires, and that read is
+    // the authoritative one.
+    const scheduleImports = async (uris: readonly vscode.Uri[], scope: string, visibility: { openUris: readonly string[]; activeUri?: string }): Promise<void> => {
+        const autoImportEnabled = settingsFor().get<boolean>("general.autoImport", true);
+
+        for (const uri of uris) {
+            if (!DiagnosticsHandler.shouldProcessUri(uri)) {
+                continue;
+            }
+            // Gate before openTextDocument, never after: the open is itself
+            // what pulls a file the user never opened into the workspace.
+            if (!DiagnosticsHandler.isUriInScope(uri, scope, visibility)) {
+                logger.trace("Extension", `Skipping ${uri.toString()}: outside the ${scope} auto-import scope`);
+                continue;
+            }
+            try {
+                const document = await vscode.workspace.openTextDocument(uri);
+                // The snooze is asked per uri, because one that starts mid-loop
+                // is meant to take effect at once. This is only the cheap early
+                // exit: the debounce callback checks it again.
+                if (document.languageId === "verse" && autoImportEnabled && !statusBarHandler.isSnoozeActive()) {
+                    await diagnosticsHandler.handle(document);
+                }
+            } catch (error) {
+                logger.error("Extension", `Error opening document ${uri.toString()}`, error);
+            }
+        }
+    };
+    // For files that come into scope after their diagnostics arrived. The
+    // compiler need not report them again: VS Code sends no open event for a
+    // document that is already loaded, as the project path scan leaves them.
+    const importReported = async (uris: readonly vscode.Uri[], scope: string): Promise<void> => {
+        const reported = uris.filter((uri) => vscode.languages.getDiagnostics(uri).length > 0);
+        await scheduleImports(reported, scope, DiagnosticsHandler.openFiles());
+    };
+    const readScope = () => settingsFor().get<string>("general.autoImportScope", "openFiles");
+
     context.subscriptions.push(
         vscode.languages.onDidChangeDiagnostics(async (e) => {
-            // Read once per event, and snapshot what the user has on screen only
-            // when the scope actually restricts something - this listener runs
-            // on every compile pass, and the default path must not pay for a
-            // feature it does not use.
-            //
-            // Every setting this listener reads is read here, for the same
-            // reason the visibility snapshot is taken here: the loop awaits, so
-            // a per-uri read answers for a different moment than the diagnostics
-            // it is deciding about. The debounce callback reads its own settings
-            // again when its timer fires, and that read is the authoritative
-            // one - hoisting it up here would be a different change, and a wrong
-            // one, since it is what makes a mid-loop toggle harmless.
-            const config = settingsFor();
-            const scope = config.get<string>("general.autoImportScope", "allFiles");
-            const autoImportEnabled = config.get<boolean>("general.autoImport", true);
-            const visibility = !DiagnosticsHandler.scopeRestrictsDocuments(scope)
-                ? { openUris: [] }
-                : {
-                      // Open tabs, never workspace.textDocuments - see
-                      // DiagnosticsHandler.isUriInScope for why that list
-                      // cannot answer this question.
-                      //
-                      // Snapshotted when the diagnostics arrived, not per uri:
-                      // that is the moment the scope describes, and the loop
-                      // awaits, so a per-uri read would drift.
-                      openUris: vscode.window.tabGroups.all.flatMap((group) =>
-                          group.tabs.filter((tab): tab is vscode.Tab & { input: vscode.TabInputText } => tab.input instanceof vscode.TabInputText).map((tab) => tab.input.uri.toString()),
-                      ),
-                      activeUri: vscode.window.activeTextEditor?.document.uri.toString(),
-                  };
-
-            for (const uri of e.uris) {
-                if (!DiagnosticsHandler.shouldProcessUri(uri)) {
-                    continue;
-                }
-                // Gate before openTextDocument, never after: the open is itself
-                // what pulls a file the user never opened into the workspace.
-                if (!DiagnosticsHandler.isUriInScope(uri, scope, visibility)) {
-                    logger.trace("Extension", `Skipping ${uri.toString()}: outside the ${scope} auto-import scope`);
-                    continue;
-                }
-                try {
-                    const document = await vscode.workspace.openTextDocument(uri);
-                    if (document.languageId === "verse") {
-                        // Asked per uri rather than hoisted with the settings
-                        // above, because a snooze starting mid-loop is meant to
-                        // take effect at once. This is still only the cheap
-                        // early exit: the authoritative check is in the debounce
-                        // callback, which fires later again.
-                        if (autoImportEnabled && !statusBarHandler.isSnoozeActive()) {
-                            await diagnosticsHandler.handle(document);
-                        }
-                    }
-                } catch (error) {
-                    logger.error("Extension", `Error opening document ${uri.toString()}`, error);
-                }
+            // The visibility is collected only when the scope restricts
+            // something, since this listener runs on every compile pass.
+            const scope = readScope();
+            const visibility = DiagnosticsHandler.scopeRestrictsDocuments(scope) ? DiagnosticsHandler.openFiles() : { openUris: [] };
+            await scheduleImports(e.uris, scope, visibility);
+        }),
+        vscode.window.tabGroups.onDidChangeTabs(async ({ opened }) => {
+            const scope = readScope();
+            if (DiagnosticsHandler.scopeRestrictsDocuments(scope) && scope !== "activeFile") {
+                await importReported(
+                    opened.flatMap((tab) => DiagnosticsHandler.tabUris(tab)),
+                    scope,
+                );
+            }
+        }),
+        // A tab opens before it becomes the active one, so under "activeFile"
+        // the tab event comes too early.
+        vscode.window.onDidChangeActiveTextEditor(async (editor) => {
+            const scope = readScope();
+            if (editor && scope === "activeFile") {
+                await importReported([editor.document.uri], scope);
             }
         }),
     );

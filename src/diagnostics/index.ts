@@ -1,1 +1,1 @@
-export { DiagnosticsHandler } from "./DiagnosticsHandler";
+export { DiagnosticsHandler, importCount, type ImportPassResult } from "./DiagnosticsHandler";

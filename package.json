@@ -55,6 +55,11 @@
         "category": "Verse Auto Imports"
       },
       {
+        "command": "verseAutoImports.addMissingImportsInProject",
+        "title": "Add Missing Imports in Project",
+        "category": "Verse Auto Imports"
+      },
+      {
         "command": "verseAutoImports.optimizeImports",
         "title": "Optimize Imports",
         "category": "Verse Auto Imports"
@@ -238,8 +243,8 @@
             "openFiles",
             "activeFile"
           ],
-          "default": "allFiles",
-          "description": "Which documents automatic imports may edit. 'allFiles' edits any project file the compiler reports an error for, including files you never opened. 'openFiles' restricts edits to documents you have open. 'activeFile' restricts them to the editor you were working in when the compiler reported the error. Quick fixes and CodeLens stay available everywhere.",
+          "default": "openFiles",
+          "description": "Which files automatic imports may edit. 'openFiles' edits only the files you have open. 'allFiles' edits any project file the compiler reports an error for, including files you never opened; this was the default in earlier versions. 'activeFile' edits only the file you were working in when the compiler reported the error. To fix every file once, run 'Add Missing Imports in Project'. Quick fixes and CodeLens stay available everywhere.",
           "order": 4
         },
         "verseAutoImports.behavior.importSyntax": {

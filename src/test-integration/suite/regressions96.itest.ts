@@ -97,9 +97,8 @@ describe("auto-import scope (issue #96)", () => {
     });
 
     it("allFiles does edit a file the user never opened", async () => {
-        // The control for the test above. It pins the default behavior the
-        // ticket keeps, and it is what makes that assertion detect the defect:
-        // with the scope gate removed, both tests see this outcome.
+        // The control for the test above: it shows that the extension would
+        // edit an unopened file if the scope did not stop it.
         await settings.set("general.autoImportScope", "allFiles");
         await sleep(300);
         const uri = fixtureUri("r96_never_opened_control.verse");
@@ -108,6 +107,77 @@ describe("auto-import scope (issue #96)", () => {
         injector.injectUri(uri, [corpusMessage("unknown-with-suggestion-class-context")]);
         await sleep(PAST_DEBOUNCE_MS);
 
-        assert.ok((await textAfterTheFact(uri)).includes(IMPORT), "allFiles must still auto-import project-wide, as it does today");
+        assert.ok((await textAfterTheFact(uri)).includes(IMPORT), "allFiles must auto-import project-wide");
+    });
+
+    it("by default imports into the open file only (#536)", async () => {
+        const open = await openFixture("r536_default_open.verse");
+        const closed = fixtureUri("r536_default_closed.verse");
+        assert.strictEqual(hasTab(closed), false, "fixture must be untabbed");
+
+        // The closed file goes first, so its debounce has elapsed when the
+        // open one changes.
+        injector.injectUri(closed, [corpusMessage("unknown-with-suggestion-class-context")]);
+        injector.inject(open, [corpusMessage("unknown-with-suggestion-class-context")], "button_device");
+        await waitForDocumentChange(open, (text) => text.includes(IMPORT), "auto-import of the open document under the default scope");
+        await sleep(PAST_DEBOUNCE_MS);
+
+        assert.ok(!(await textAfterTheFact(closed)).includes(IMPORT), "the default scope must not edit a file with no tab open");
+        assert.strictEqual(hasTab(closed), false, "the default scope must not open a file");
+    });
+
+    // The document is loaded before its tab opens, as the project path scan
+    // leaves it, so no new diagnostics follow the open.
+    for (const scope of ["openFiles", "activeFile"]) {
+        it(`under ${scope}, imports into a reported file when its tab opens (#536)`, async () => {
+            await settings.set("general.autoImportScope", scope);
+            const fileName = `r536_opened_later_${scope}.verse`;
+            const previous = await vscode.workspace.openTextDocument(fixtureUri("r96_never_opened.verse"));
+            const document = await vscode.workspace.openTextDocument(fixtureUri(fileName));
+
+            injector.injectUri(document.uri, [corpusMessage("unknown-with-suggestion-class-context")]);
+            await sleep(PAST_DEBOUNCE_MS);
+            assert.ok(!docText(document).includes(IMPORT), "no import may land before the tab opens");
+
+            // One click in the Explorer replaces the file in the preview tab.
+            await vscode.window.showTextDocument(previous, { preview: true });
+            await vscode.window.showTextDocument(document, { preview: true });
+            await waitForDocumentChange(document, (text) => text.includes(IMPORT), "auto-import when the tab opens");
+        });
+    }
+
+    it("does not import into a file that closed before the debounce ended (#536)", async () => {
+        await settings.set("general.autoImportDebounceDelay", 1000);
+        const document = await openFixture("r536_closed_early.verse");
+
+        injector.inject(document, [corpusMessage("unknown-with-suggestion-class-context")], "button_device");
+        // Long enough for the diagnostic to arrive while the tab is open.
+        await sleep(300);
+        assert.ok(hasTab(document.uri), "the file must be open when the diagnostic arrives");
+        await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
+        assert.strictEqual(hasTab(document.uri), false, "the file must be closed before the debounce ends");
+        await sleep(PAST_DEBOUNCE_MS);
+
+        assert.ok(!(await textAfterTheFact(document.uri)).includes(IMPORT), "a closed file must not be edited");
+    });
+
+    it("Add Missing Imports in Project imports into open and unopened files (#536)", async () => {
+        // Off, so that only the command can make the edits.
+        await settings.set("general.autoImport", false);
+        const open = await openFixture("r536_command_open.verse");
+        const closed = fixtureUri("r536_command_closed.verse");
+        assert.strictEqual(hasTab(closed), false, "fixture must be untabbed");
+
+        injector.inject(open, [corpusMessage("unknown-with-suggestion-class-context")], "button_device");
+        injector.injectUri(closed, [corpusMessage("unknown-with-suggestion-class-context")]);
+        await sleep(PAST_DEBOUNCE_MS);
+        assert.ok(!docText(open).includes(IMPORT), "no import may land before the command runs");
+
+        await vscode.commands.executeCommand("verseAutoImports.addMissingImportsInProject");
+
+        const changed = await vscode.workspace.openTextDocument(closed);
+        assert.ok(docText(open).includes(IMPORT), "the command must import into the open file");
+        assert.ok(docText(changed).includes(IMPORT), "the command must import into the unopened file");
+        assert.ok(open.isDirty && changed.isDirty, "the command must leave the files unsaved for review");
     });
 });
