@@ -29,6 +29,7 @@ let answerCount = 0;
 export class SymbolLookup {
     private readonly owners = new Map<string, Promise<string[] | undefined>>();
     private readonly folders = new Map<string, Promise<string[] | undefined>>();
+    private hasListed = false;
 
     /**
      * The Verse paths of the scopes that define exactly `name`, without
@@ -38,7 +39,11 @@ export class SymbolLookup {
      * nothing defines the name, or Epic's extension does not run.
      */
     ownersOf(name: string): Promise<string[] | undefined> {
-        return askOnce(this.owners, name, () => withinLimit(requestOwners(name), `the owners of ${name}`));
+        return askOnce(this.owners, name, async () => {
+            const owners = await withinLimit(requestOwners(name), `the owners of ${name}`);
+            this.hasListed ||= !!owners?.length;
+            return owners;
+        });
     }
 
     /**
@@ -46,8 +51,8 @@ export class SymbolLookup {
      * answer for a name looks the same as the one for a name without definitions.
      */
     async isReady(): Promise<boolean> {
-        const answers = await Promise.all([...this.owners.values()].map((answer) => answer.then((owners) => !!owners?.length)));
-        return answers.includes(true) || !!(await this.ownersOf(NAME_IN_EVERY_PROJECT))?.length;
+        if (!this.hasListed) await this.ownersOf(NAME_IN_EVERY_PROJECT);
+        return this.hasListed;
     }
 
     /** The workspace folders called `name` that hold Verse files, at any depth. Undefined when the search takes too long. */
