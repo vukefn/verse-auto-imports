@@ -1,27 +1,21 @@
-Copyright © 2025 VukeFN. All rights reserved.
+MIT License
 
-This software and associated code files (the "Software") are
-copyrighted by VukeFN and are protected by copyright law and international
-treaties. VukeFN, also known as Vuke or the owner of VukeFN, holds the copyright for
-this Software.
+Copyright (c) 2025-2026 VukeFN
 
-You are granted a non-exclusive, non-transferable license to use
-and modify the Software for your personal, internal business, or commercial
-purposes. Redistribution, resale, or sharing of the Software or any
-modified versions of it is strictly prohibited without prior written
-permission from VukeFN.
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
 
-The Software is provided "as is", without warranty of any kind, express or
-implied, including but not limited to the warranties of merchantability,
-fitness for a particular purpose, or non-infringement. In no event shall
-VukeFN be liable for any claim, damages, or other liability, whether in an
-action of contract, tort, or otherwise, arising from, out of, or in
-connection with the Software or the use or other dealings in the Software.
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
 
-Unauthorized use, reproduction, redistribution, resale, or sharing of this
-Software, or any derivative works, is prohibited and may result in legal
-action. In the event of infringement, VukeFN may seek to recover actual
-damages, any profits obtained by the infringer, and/or statutory damages
-as permitted by applicable copyright law. For permissions or inquiries,
-please contact VukeFN at vukefnbusiness@gmail.com or through a private
-message on [X at @vukefn](https://x.com/vukefn).
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

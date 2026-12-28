@@ -72,3 +72,7 @@ and asserts, for each entry, the output of both extraction paths.
    shape, fill in the two `expected` arrays, mark `source: "captured"`.
 4. For a new UEFN version, create a new folder rather than editing the old
    one; old folders document what previous compilers emitted.
+
+## License
+
+The compiler messages with the source `captured` or `book` are the output of Epic Games' Verse compiler. The [MIT License](../../LICENSE.md) of this repository does not cover them.
