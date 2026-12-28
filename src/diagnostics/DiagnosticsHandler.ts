@@ -132,13 +132,20 @@ export class DiagnosticsHandler {
     static openFiles(): { openUris: string[]; activeUri?: string } {
         const openUris = vscode.window.tabGroups.all
             .flatMap((group) => group.tabs)
-            .flatMap(({ input }) => {
-                if (input instanceof vscode.TabInputText) {
-                    return [input.uri.toString()];
-                }
-                return input instanceof vscode.TabInputTextDiff ? [input.original.toString(), input.modified.toString()] : [];
-            });
+            .flatMap((tab) => DiagnosticsHandler.tabUris(tab))
+            .map((uri) => uri.toString());
         return { openUris, activeUri: vscode.window.activeTextEditor?.document.uri.toString() };
+    }
+
+    /**
+     * The files that a tab shows: none when it holds no text editor, and the
+     * original before the modified one for a diff editor.
+     */
+    static tabUris({ input }: Pick<vscode.Tab, "input">): vscode.Uri[] {
+        if (input instanceof vscode.TabInputText) {
+            return [input.uri];
+        }
+        return input instanceof vscode.TabInputTextDiff ? [input.original, input.modified] : [];
     }
 
     /**

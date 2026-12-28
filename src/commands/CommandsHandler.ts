@@ -237,7 +237,7 @@ export class CommandsHandler {
             outcomes.push("Multiple import options available - use quick fixes (Ctrl+.)");
         }
         if (outcomes.length === 0 && failedFiles.size === 0) {
-            outcomes.push("No missing imports reported by the Verse compiler");
+            outcomes.push("No imports added");
         }
         if (outcomes.length > 0) {
             vscode.window.setStatusBarMessage(outcomes.join(". "), CommandsHandler.STATUS_MESSAGE_DURATION_MS);

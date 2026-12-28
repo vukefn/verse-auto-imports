@@ -373,7 +373,11 @@ class TabInputTextDiff {
 
 const window = {
     // Settable: a test that needs open tabs assigns the groups.
-    tabGroups: { all: [] as { tabs: { input: unknown }[] }[] },
+    onDidChangeActiveTextEditor: jest.fn().mockImplementation(() => ({ dispose: jest.fn() })),
+    tabGroups: {
+        all: [] as { tabs: { input: unknown }[] }[],
+        onDidChangeTabs: jest.fn().mockImplementation(() => ({ dispose: jest.fn() })),
+    },
     createOutputChannel: jest.fn().mockReturnValue({
         appendLine: jest.fn(),
         show: jest.fn(),

@@ -201,7 +201,7 @@ describe("CommandsHandler.addMissingImportsInProject", () => {
         expect(importNow).not.toHaveBeenCalled();
 
         expect(await run({ "a.verse": {} }, [])).not.toHaveBeenCalled();
-        expect(statusMessages()).toEqual(["No missing imports reported by the Verse compiler", "No missing imports reported by the Verse compiler"]);
+        expect(statusMessages()).toEqual(["No imports added", "No imports added"]);
     });
 
     it("goes on after a failure and gives one warning for each reason", async () => {

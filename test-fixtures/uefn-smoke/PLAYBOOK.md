@@ -226,7 +226,7 @@ in (see test-fixtures/corpus/README.md).
 
 The two behaviors here need the real Verse LSP: the extension-host suite
 injects its own diagnostics, so it cannot tell whether live diagnostics uris
-match the open tabs, nor whether re-entering scope ever republishes them.
+match the open tabs, nor what the server publishes for a file that opens.
 
 1. [ ] Set general.autoImportScope to allFiles: with only
        Scripts/T1_auto_import.verse open, break an import in
@@ -239,8 +239,7 @@ match the open tabs, nor whether re-entering scope ever republishes them.
        import must land in T5. A failure here means the tab uri does not match
        the uri the LSP publishes on, which no automated layer can catch.
 4. [ ] Still openFiles, with T5 closed and left broken from case 2: now open
-       T5. The server publishes its diagnostics again on open, so the import
-       must land without an edit.
+       T5. The import must land without an edit.
 5. [ ] Set the scope to activeFile. With T1 focused, T5 open but unfocused
        must not be edited; T1 itself still imports normally.
 6. [ ] Still activeFile: trigger a diagnostic in T1, then switch to T5 within

@@ -126,6 +126,26 @@ describe("auto-import scope (issue #96)", () => {
         assert.strictEqual(hasTab(closed), false, "the default scope must not open a file");
     });
 
+    // The document is loaded before its tab opens, as the project path scan
+    // leaves it, so no new diagnostics follow the open.
+    for (const scope of ["openFiles", "activeFile"]) {
+        it(`under ${scope}, imports into a reported file when its tab opens (#536)`, async () => {
+            await settings.set("general.autoImportScope", scope);
+            const fileName = `r536_opened_later_${scope}.verse`;
+            const previous = await vscode.workspace.openTextDocument(fixtureUri("r96_never_opened.verse"));
+            const document = await vscode.workspace.openTextDocument(fixtureUri(fileName));
+
+            injector.injectUri(document.uri, [corpusMessage("unknown-with-suggestion-class-context")]);
+            await sleep(PAST_DEBOUNCE_MS);
+            assert.ok(!docText(document).includes(IMPORT), "no import may land before the tab opens");
+
+            // One click in the Explorer replaces the file in the preview tab.
+            await vscode.window.showTextDocument(previous, { preview: true });
+            await vscode.window.showTextDocument(document, { preview: true });
+            await waitForDocumentChange(document, (text) => text.includes(IMPORT), "auto-import when the tab opens");
+        });
+    }
+
     it("does not import into a file that closed before the debounce ended (#536)", async () => {
         await settings.set("general.autoImportDebounceDelay", 1000);
         const document = await openFixture("r536_closed_early.verse");
