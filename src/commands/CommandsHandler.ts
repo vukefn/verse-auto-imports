@@ -194,9 +194,18 @@ export class CommandsHandler {
 
         await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: "Adding missing imports..." }, async () => {
             for (const uri of uris) {
+                let document: vscode.TextDocument;
+                try {
+                    document = await vscode.workspace.openTextDocument(uri);
+                } catch (error) {
+                    // The compiler can still report a file that was deleted,
+                    // and there is nothing in it for the user to fix.
+                    logger.warn("CommandsHandler", `Skipping ${uri.toString()}, which could not be opened: ${error}`);
+                    continue;
+                }
+
                 let written: number | EditFailure;
                 try {
-                    const document = await vscode.workspace.openTextDocument(uri);
                     const result = await this.deps.diagnosticsHandler.importNow(document);
                     written = result.written;
                     needsChoice ||= result.needsChoice;

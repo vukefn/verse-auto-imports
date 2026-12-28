@@ -87,6 +87,13 @@ describe("DiagnosticsHandler.isUriInScope", () => {
         expect(DiagnosticsHandler.isUriInScope(active, "activeFile", inUnknownTab)).toBe(true);
     });
 
+    it("matches a uri that differs from the open one only in case", () => {
+        const respelled = (uri: vscode.Uri) => ({ toString: () => uri.toString().replace("Project", "project") });
+        expect(DiagnosticsHandler.isUriInScope(respelled(active), "activeFile", visibility)).toBe(true);
+        expect(DiagnosticsHandler.isUriInScope(respelled(openBackground), "openFiles", visibility)).toBe(true);
+        expect(DiagnosticsHandler.isUriInScope(respelled(neverOpened), "openFiles", visibility)).toBe(false);
+    });
+
     it("keeps activeFile a strict subset of openFiles", () => {
         // The property the case above protects, stated directly: anything
         // activeFile accepts, openFiles accepts too.

@@ -214,6 +214,14 @@ describe("CommandsHandler.addMissingImportsInProject", () => {
         expect(statusMessages()).toEqual(["Added 1 import to 1 file"]);
     });
 
+    it("skips a file that cannot be opened, with no warning", async () => {
+        (vscode.workspace.openTextDocument as jest.Mock).mockRejectedValueOnce(new Error("file not found"));
+        await run({ "deleted.verse": { written: 1 }, "b.verse": { written: 1 } });
+
+        expect(warnings()).toEqual([]);
+        expect(statusMessages()).toEqual(["Added 1 import to 1 file"]);
+    });
+
     it("points to the quick fixes when only the user can decide", async () => {
         await run({ "a.verse": { needsChoice: true } });
 

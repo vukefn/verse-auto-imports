@@ -98,16 +98,19 @@ export class DiagnosticsHandler {
         if (!DiagnosticsHandler.scopeRestrictsDocuments(scope)) {
             return true;
         }
-        const target = uri.toString();
+        // Windows paths ignore case, so two spellings of a URI that differ only
+        // in case name the same file.
+        const target = uri.toString().toLowerCase();
+        const isActive = visibility.activeUri?.toLowerCase() === target;
         if (scope === "activeFile") {
-            return visibility.activeUri === target;
+            return isActive;
         }
         // The active document counts as open even when no tab reports it, which
         // keeps activeFile a strict subset of openFiles: the API gives no input
         // for some kinds of tab, so openUris can miss the focused file. Without
         // this, tightening the setting one level would let through an edit the
         // looser level blocked.
-        return visibility.activeUri === target || visibility.openUris.includes(target);
+        return isActive || visibility.openUris.some((openUri) => openUri.toLowerCase() === target);
     }
 
     /**
