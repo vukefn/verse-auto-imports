@@ -83,6 +83,7 @@ export function activate(context: vscode.ExtensionContext) {
 
     const commandsDeps: CommandsDependencies = {
         importHandler,
+        diagnosticsHandler,
         statusBarHandler,
         importPathConverter,
         importCodeLensProvider,
@@ -245,9 +246,8 @@ export function activate(context: vscode.ExtensionContext) {
     context.subscriptions.push(
         vscode.languages.onDidChangeDiagnostics(async (e) => {
             // Read once per event, and snapshot what the user has on screen only
-            // when the scope actually restricts something - this listener runs
-            // on every compile pass, and the default path must not pay for a
-            // feature it does not use.
+            // when the scope actually restricts something, since this listener
+            // runs on every compile pass.
             //
             // Every setting this listener reads is read here, for the same
             // reason the visibility snapshot is taken here: the loop awaits, so
@@ -257,7 +257,7 @@ export function activate(context: vscode.ExtensionContext) {
             // one - hoisting it up here would be a different change, and a wrong
             // one, since it is what makes a mid-loop toggle harmless.
             const config = settingsFor();
-            const scope = config.get<string>("general.autoImportScope", "allFiles");
+            const scope = config.get<string>("general.autoImportScope", "openFiles");
             const autoImportEnabled = config.get<boolean>("general.autoImport", true);
             const visibility = !DiagnosticsHandler.scopeRestrictsDocuments(scope)
                 ? { openUris: [] }

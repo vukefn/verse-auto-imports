@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 import { CommandsHandler, CommandsDependencies } from "../CommandsHandler";
 import { logger } from "../../utils";
+import { ImportPassResult } from "../../diagnostics";
 import { ImportHandler, ImportPathConverter, ImportCodeLensProvider } from "../../imports";
 import { ProjectPathCache } from "../../services";
 import { StatusBarHandler } from "../../ui";
@@ -50,6 +51,7 @@ const REGISTERED_COMMANDS: Array<[string, string]> = [
     ["verseAutoImports.addSingleImport", "addSingleImport"],
     ["verseAutoImports.moveImportUp", "moveImportUp"],
     ["verseAutoImports.replaceWithQualifiedName", "replaceWithQualifiedName"],
+    ["verseAutoImports.addMissingImportsInProject", "addMissingImportsInProject"],
     ["verseAutoImports.optimizeImports", "optimizeImports"],
     ["verseAutoImports.organizeImportsInDocument", "organizeImportsInDocument"],
     ["verseAutoImports.showStatusMenu", "showStatusMenu"],
@@ -162,6 +164,60 @@ describe("CommandsHandler.addSingleImport", () => {
 
         expect((vscode.window.setStatusBarMessage as jest.Mock).mock.calls).toEqual([[`Already imported: ${IMPORT_STATEMENT}`, expect.any(Number)]]);
         expect(vscode.window.showWarningMessage).not.toHaveBeenCalled();
+    });
+});
+
+describe("CommandsHandler.addMissingImportsInProject", () => {
+    const UNKNOWN_IDENTIFIER = { message: "Unknown identifier `button_device`." };
+
+    /** Runs the command over the named files, each with the outcome of its import pass. */
+    async function run(results: Record<string, Partial<ImportPassResult> | Error>, diagnostics: unknown[] = [UNKNOWN_IDENTIFIER]): Promise<jest.Mock> {
+        const importNow = jest.fn().mockImplementation(async (document: vscode.TextDocument) => {
+            const result = results[document.uri.fsPath.split("/").pop() ?? ""];
+            if (result instanceof Error) {
+                throw result;
+            }
+            return { requested: 1, written: 0, needsChoice: false, ...result };
+        });
+        (vscode.languages.getDiagnostics as jest.Mock).mockReturnValueOnce(Object.keys(results).map((name) => [vscode.Uri.file(`/Project/Content/${name}`), diagnostics]));
+        (vscode.workspace.openTextDocument as jest.Mock).mockImplementation(async (uri: vscode.Uri) => ({ uri }));
+
+        await new CommandsHandler({ diagnosticsHandler: { importNow } } as unknown as CommandsDependencies).addMissingImportsInProject();
+        return importNow;
+    }
+
+    const statusMessages = () => (vscode.window.setStatusBarMessage as jest.Mock).mock.calls.map(([message]) => message);
+    const warnings = () => (vscode.window.showWarningMessage as jest.Mock).mock.calls.map(([message]) => message);
+
+    it("reports the imports and the files that got them", async () => {
+        await run({ "a.verse": { written: 2 }, "b.verse": { written: 1 }, "c.verse": { written: 0 } });
+
+        expect(statusMessages()).toEqual(["Added 3 imports to 2 files"]);
+        expect(warnings()).toEqual([]);
+    });
+
+    it("skips digests, other languages and files without a diagnostic", async () => {
+        const importNow = await run({ "Assets.digest.verse": {}, "notes.txt": {} });
+        expect(importNow).not.toHaveBeenCalled();
+
+        expect(await run({ "a.verse": {} }, [])).not.toHaveBeenCalled();
+        expect(statusMessages()).toEqual(["No missing imports found", "No missing imports found"]);
+    });
+
+    it("goes on after a failure and gives one warning for each reason", async () => {
+        await run({ "a.verse": { written: "rejected" }, "b.verse": new Error("boom"), "c.verse": { written: "refused" }, "d.verse": { written: 1 } });
+
+        expect(warnings()).toEqual([
+            "Could not add imports to 2 files. The document may have changed or be read-only.",
+            "Could not add imports to c.verse. The edit failed a safety check in Verse Auto Imports. Please report this bug.",
+        ]);
+        expect(statusMessages()).toEqual(["Added 1 import to 1 file"]);
+    });
+
+    it("points to the quick fixes when only the user can decide", async () => {
+        await run({ "a.verse": { needsChoice: true } });
+
+        expect(statusMessages()).toEqual(["Multiple import options available - use quick fixes (Ctrl+.)"]);
     });
 });
 

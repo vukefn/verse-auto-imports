@@ -228,12 +228,13 @@ The two behaviors here need the real Verse LSP: the extension-host suite
 injects its own diagnostics, so it cannot tell whether live diagnostics uris
 match the open tabs, nor whether re-entering scope ever republishes them.
 
-1. [ ] Default (general.autoImportScope unset, so allFiles): with only
+1. [ ] Set general.autoImportScope to allFiles: with only
        Scripts/T1_auto_import.verse open, break an import in
-       Scripts/T5_optimize.verse and save. T5 is imported in the background,
-       which is the behavior #96 reports and the default keeps.
-2. [ ] Set the scope to openFiles. Repeat with T5 CLOSED: it must not be
-       edited, and it must not appear in the editor tab bar.
+       Scripts/T5_optimize.verse and save. T5 is imported in the background.
+2. [ ] Remove the setting, so that the default openFiles applies. Repeat with
+       T5 CLOSED: it must not be edited, and it must not appear in the editor
+       tab bar. Then run "Add Missing Imports in Project": T5 is imported and
+       stays unsaved. Undo that import and close T5 again.
 3. [ ] Still openFiles, with T5 open in a background tab and T1 focused: the
        import must land in T5. A failure here means the tab uri does not match
        the uri the LSP publishes on, which no automated layer can catch.

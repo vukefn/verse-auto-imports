@@ -14,6 +14,7 @@ describe("commands and snooze (playbook T7/T8)", () => {
         const registered = await vscode.commands.getCommands(true);
         const expected = [
             "verseAutoImports.showStatusMenu",
+            "verseAutoImports.addMissingImportsInProject",
             "verseAutoImports.optimizeImports",
             "verseAutoImports.addSingleImport",
             "verseAutoImports.moveImportUp",

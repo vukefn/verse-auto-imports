@@ -135,8 +135,8 @@ function outputChannel(): vscode.OutputChannel {
 
 /** Waits until the handler has no timer armed and no document in work. */
 async function handledDiagnostics(handler: DiagnosticsHandler): Promise<void> {
-    const { pendingTimers, processingDocuments } = handler as unknown as { pendingTimers: Map<string, unknown>; processingDocuments: Set<string> };
-    while (pendingTimers.size > 0 || processingDocuments.size > 0) {
+    const { pendingTimers, runningPasses } = handler as unknown as { pendingTimers: Map<string, unknown>; runningPasses: Map<string, unknown> };
+    while (pendingTimers.size > 0 || runningPasses.size > 0) {
         await new Promise((resolve) => setTimeout(resolve, 5));
     }
 }

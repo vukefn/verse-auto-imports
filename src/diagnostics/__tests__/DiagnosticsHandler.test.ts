@@ -103,14 +103,12 @@ describe("DiagnosticsHandler.isUriInScope", () => {
         // The callers skip building a visibility snapshot when this is false,
         // so it must agree with isUriInScope's own pass-everything branch.
         expect(DiagnosticsHandler.scopeRestrictsDocuments("allFiles")).toBe(false);
-        expect(DiagnosticsHandler.scopeRestrictsDocuments("activefile")).toBe(false);
+        expect(DiagnosticsHandler.scopeRestrictsDocuments("activefile")).toBe(true);
     });
 
-    it("falls back to allFiles for an unrecognized scope", () => {
-        // A mistyped setting must degrade to the previous behavior rather than
-        // silently disabling auto-import.
-        expect(DiagnosticsHandler.isUriInScope(neverOpened, "activefile", visibility)).toBe(true);
-        expect(DiagnosticsHandler.isUriInScope(neverOpened, "", visibility)).toBe(true);
+    it.each(["activefile", ""])("falls back to openFiles for the unrecognized scope '%s'", (scope) => {
+        expect(DiagnosticsHandler.isUriInScope(neverOpened, scope, visibility)).toBe(false);
+        expect(DiagnosticsHandler.isUriInScope(openBackground, scope, visibility)).toBe(true);
     });
 
     it("distinguishes uris that share an fsPath but differ in scheme", () => {
@@ -268,7 +266,7 @@ describe("DiagnosticsHandler debounce keying", () => {
         const uiUtils = makeDocument(UI_UTILS);
 
         // Let the first file's timer fire and park inside addImportsToDocument,
-        // so it is still in processingDocuments when the second file arrives.
+        // so its pass is still running when the second file arrives.
         await handler.handle(weaponsUtils);
         await jest.advanceTimersByTimeAsync(DELAY_MS);
         await handler.handle(uiUtils);
@@ -278,6 +276,72 @@ describe("DiagnosticsHandler debounce keying", () => {
 
         const imported = (importHandler.addImportsToDocument as jest.Mock).mock.calls.map((call) => call[0]);
         expect(imported).toEqual([weaponsUtils, uiUtils]);
+    });
+});
+
+describe("DiagnosticsHandler.importNow", () => {
+    beforeEach(() => {
+        jest.useFakeTimers();
+        (vscode.languages.getDiagnostics as jest.Mock).mockReturnValue([{ message: "Unknown identifier `button_device`.", range: { start: { line: 7 } } }]);
+    });
+
+    afterEach(() => {
+        jest.clearAllTimers();
+        jest.useRealTimers();
+        jest.clearAllMocks();
+    });
+
+    it("imports at once while automatic imports are suppressed, and shows no message", async () => {
+        const importHandler = makeImportHandler();
+        const handler = new DiagnosticsHandler(vscode.window.createOutputChannel("test"), importHandler, () => true);
+
+        await expect(handler.importNow(makeDocument())).resolves.toEqual({ requested: 1, written: 1, needsChoice: false });
+
+        expect(vscode.window.setStatusBarMessage).not.toHaveBeenCalled();
+    });
+
+    it("reports a diagnostic that only the user can decide", async () => {
+        const importHandler = makeImportHandler();
+        (importHandler.extractImportSuggestions as jest.Mock).mockResolvedValue([
+            { importStatement: "using { /UnrealEngine.com/Temporary/SpatialMath }", source: "error_message", confidence: "high" },
+            { importStatement: "using { /Verse.org/SpatialMath }", source: "error_message", confidence: "high" },
+        ]);
+        const handler = new DiagnosticsHandler(vscode.window.createOutputChannel("test"), importHandler, () => false);
+
+        await expect(handler.importNow(makeDocument())).resolves.toEqual({ requested: 0, written: 0, needsChoice: true });
+    });
+
+    it("replaces the armed timer of the document", async () => {
+        const importHandler = makeImportHandler();
+        const handler = new DiagnosticsHandler(vscode.window.createOutputChannel("test"), importHandler, () => false);
+        handler.setDelay(DELAY_MS);
+
+        await handler.handle(makeDocument());
+        await handler.importNow(makeDocument());
+        await jest.advanceTimersByTimeAsync(DELAY_MS);
+
+        expect(importHandler.addImportsToDocument).toHaveBeenCalledTimes(1);
+    });
+
+    it("waits for a pass in progress on the same document", async () => {
+        const importHandler = makeImportHandler();
+        let releaseFirstImport: () => void = () => {};
+        (importHandler.addImportsToDocument as jest.Mock).mockImplementationOnce(
+            () =>
+                new Promise<number>((resolve) => {
+                    releaseFirstImport = () => resolve(1);
+                }),
+        );
+        const handler = new DiagnosticsHandler(vscode.window.createOutputChannel("test"), importHandler, () => false);
+
+        const first = handler.importNow(makeDocument());
+        const second = handler.importNow(makeDocument());
+        await jest.advanceTimersByTimeAsync(DELAY_MS);
+        expect(importHandler.addImportsToDocument).toHaveBeenCalledTimes(1);
+
+        releaseFirstImport();
+        await Promise.all([first, second]);
+        expect(importHandler.addImportsToDocument).toHaveBeenCalledTimes(2);
     });
 });
 

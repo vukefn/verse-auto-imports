@@ -1,6 +1,8 @@
+import * as path from "path";
 import * as vscode from "vscode";
 import { logger, activeResource, settingsFor, writeSetting } from "../utils";
-import { editFailureReason, ImportHandler, ImportPathConverter, ImportCodeLensProvider } from "../imports";
+import { DiagnosticsHandler, importCount } from "../diagnostics";
+import { EditFailure, editFailureReason, ImportHandler, ImportPathConverter, ImportCodeLensProvider } from "../imports";
 import { StatusBarHandler } from "../ui";
 import { ProjectPathCache } from "../services";
 import { ModuleVisibilityRequest, ModuleVisibilityWriter } from "../visibility";
@@ -9,6 +11,7 @@ import { DiagnosticPosition, QualifiedNameReplacement } from "../types";
 /** The collaborators the commands act on, wired once during activation. */
 export interface CommandsDependencies {
     importHandler: ImportHandler;
+    diagnosticsHandler: DiagnosticsHandler;
     statusBarHandler: StatusBarHandler;
     importPathConverter: ImportPathConverter;
     importCodeLensProvider: ImportCodeLensProvider;
@@ -88,6 +91,7 @@ export class CommandsHandler {
             ["verseAutoImports.addSingleImport", this.addSingleImport.bind(this)],
             ["verseAutoImports.moveImportUp", this.moveImportUp.bind(this)],
             ["verseAutoImports.replaceWithQualifiedName", this.replaceWithQualifiedName.bind(this)],
+            ["verseAutoImports.addMissingImportsInProject", this.addMissingImportsInProject.bind(this)],
             ["verseAutoImports.optimizeImports", this.optimizeImports.bind(this)],
             ["verseAutoImports.organizeImportsInDocument", this.organizeImportsInDocument.bind(this)],
         ];
@@ -167,6 +171,62 @@ export class CommandsHandler {
         }
 
         vscode.window.setStatusBarMessage(`Replaced ${identifier} with ${qualifiedName}`, CommandsHandler.STATUS_MESSAGE_DURATION_MS);
+    }
+
+    /**
+     * Runs the automatic import pass one time over every Verse file the
+     * compiler reports a problem in, whatever `general.autoImportScope` says.
+     *
+     * The changed files stay unsaved: many of them were not open, and the
+     * unsaved tab is where the user reviews the change.
+     */
+    async addMissingImportsInProject(): Promise<void> {
+        const uris = vscode.languages
+            .getDiagnostics()
+            .filter(([uri, diagnostics]) => diagnostics.length > 0 && DiagnosticsHandler.shouldProcessUri(uri))
+            .map(([uri]) => uri);
+        logger.info("CommandsHandler", `Adding missing imports in ${uris.length} file(s)`);
+
+        let importsAdded = 0;
+        let filesChanged = 0;
+        let needsChoice = false;
+        const failedFiles = new Map<EditFailure, string[]>();
+
+        await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: "Adding missing imports..." }, async () => {
+            for (const uri of uris) {
+                let written: number | EditFailure;
+                try {
+                    const document = await vscode.workspace.openTextDocument(uri);
+                    const result = await this.deps.diagnosticsHandler.importNow(document);
+                    written = result.written;
+                    needsChoice ||= result.needsChoice;
+                } catch (error) {
+                    logger.error("CommandsHandler", `Error adding missing imports to ${uri.toString()}`, error);
+                    written = "rejected";
+                }
+
+                if (typeof written !== "number") {
+                    failedFiles.set(written, [...(failedFiles.get(written) ?? []), path.basename(uri.fsPath)]);
+                } else if (written > 0) {
+                    importsAdded += written;
+                    filesChanged++;
+                }
+            }
+        });
+
+        for (const [failure, names] of failedFiles) {
+            const target = names.length === 1 ? names[0] : `${names.length} files`;
+            vscode.window.showWarningMessage(`Could not add imports to ${target}. ${editFailureReason(failure)}`);
+        }
+
+        if (importsAdded > 0) {
+            const target = filesChanged === 1 ? "1 file" : `${filesChanged} files`;
+            vscode.window.setStatusBarMessage(`Added ${importCount(importsAdded)} to ${target}`, CommandsHandler.STATUS_MESSAGE_DURATION_MS);
+        } else if (needsChoice) {
+            vscode.window.setStatusBarMessage("Multiple import options available - use quick fixes (Ctrl+.)", CommandsHandler.STATUS_MESSAGE_DURATION_MS);
+        } else if (failedFiles.size === 0) {
+            vscode.window.setStatusBarMessage("No missing imports found", CommandsHandler.STATUS_MESSAGE_DURATION_MS);
+        }
     }
 
     /**
