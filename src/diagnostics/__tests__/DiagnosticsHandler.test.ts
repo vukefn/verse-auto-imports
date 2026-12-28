@@ -349,6 +349,33 @@ describe("DiagnosticsHandler.importNow", () => {
         await expect(handler.importNow(makeDocument())).resolves.toEqual({ requested: 0, written: 0, needsChoice: true });
     });
 
+    it("leaves the choice between several owners to the user, also under an auto_ strategy", async () => {
+        const importHandler = makeImportHandler();
+        (importHandler.extractImportSuggestions as jest.Mock).mockResolvedValue([
+            { importStatement: "using { ShopUI }", source: "error_message", confidence: "high", isOneOfSeveralOwners: true },
+            { importStatement: "using { GameUI }", source: "error_message", confidence: "high", isOneOfSeveralOwners: true },
+        ]);
+        (vscode.workspace.getConfiguration as jest.Mock).mockReturnValueOnce({ get: () => "auto_first" });
+        const handler = new DiagnosticsHandler(vscode.window.createOutputChannel("test"), importHandler, () => false);
+
+        await expect(handler.importNow(makeDocument())).resolves.toEqual({ requested: 0, written: 0, needsChoice: true });
+        expect(importHandler.addImportsToDocument).not.toHaveBeenCalled();
+    });
+
+    it.each([1, "rejected"])("writes an import into a module one time, and reports %s", async (written) => {
+        const addImportToModule = jest.fn().mockResolvedValue(written);
+        const importHandler = { ...makeImportHandler(), addImportToModule } as unknown as ImportHandler;
+        const moduleImport = { importStatement: "using { Inner }", moduleChain: ["Outer"] };
+        (importHandler.extractImportSuggestions as jest.Mock).mockResolvedValue([{ ...moduleImport, source: "error_message", confidence: "high" }]);
+        (vscode.languages.getDiagnostics as jest.Mock).mockReturnValueOnce(["A", "B"].map((name) => ({ message: `Unknown identifier \`${name}\`.`, range: { start: { line: 7 } } })));
+        const handler = new DiagnosticsHandler(vscode.window.createOutputChannel("test"), importHandler, () => false);
+        const document = makeDocument();
+
+        await expect(handler.importNow(document)).resolves.toEqual({ requested: 1, written, needsChoice: false });
+        expect(addImportToModule.mock.calls).toEqual([[document, moduleImport]]);
+        expect(importHandler.addImportsToDocument).not.toHaveBeenCalled();
+    });
+
     it("replaces the armed timer of the document", async () => {
         const importHandler = makeImportHandler();
         const handler = new DiagnosticsHandler(vscode.window.createOutputChannel("test"), importHandler, () => false);

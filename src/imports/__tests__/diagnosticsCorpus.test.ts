@@ -12,7 +12,7 @@ interface CorpusEntry {
     /**
      * Per-entry config overrides, keyed the way config.get() is called (e.g.
      * "behavior.ambiguousImports"). Applied only to suggestion extraction -
-     * extractImportsFromDiagnostics never reads configuration, so a settings
+     * extractImportsFromDiagnostics reads no mapping, so a settings
      * override has no effect on the optimize-path assertion below.
      */
     settings?: Record<string, unknown>;
@@ -64,8 +64,8 @@ describe("diagnostics corpus", () => {
                 expect(suggestions.map((suggestion) => suggestion.importStatement)).toEqual(entry.expected.suggestions);
             });
 
-            it.each(corpus.entries.map((entry) => [entry.id, entry] as const))("%s: optimize path extraction", (_id, entry) => {
-                const { paths } = extractor.extractImportsFromDiagnostics([
+            it.each(corpus.entries.map((entry) => [entry.id, entry] as const))("%s: optimize path extraction", async (_id, entry) => {
+                const { paths } = await extractor.extractImportsFromDiagnostics([
                     { message: entry.message, range: new vscode.Range(new vscode.Position(0, 0), new vscode.Position(0, 1)) } as vscode.Diagnostic,
                 ]);
                 expect(paths).toEqual(entry.expected.optimizePaths);

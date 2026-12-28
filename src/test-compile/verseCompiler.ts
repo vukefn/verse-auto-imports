@@ -1,7 +1,7 @@
 import { spawn } from "child_process";
 import * as path from "path";
 import { pathToFileURL } from "url";
-import { createMessageConnection, StreamMessageReader, StreamMessageWriter } from "vscode-jsonrpc/node";
+import { createMessageConnection, MessageConnection, StreamMessageReader, StreamMessageWriter } from "vscode-jsonrpc/node";
 import { VerseSources, withVerseProject } from "./verseProject";
 
 /** How long the server may take to compile a project before the run counts as broken. */
@@ -32,19 +32,35 @@ export interface CompileError {
     range: { start: { line: number; character: number }; end: { line: number; character: number } };
 }
 
+/** What the server says about a project. */
+export interface CompileResult {
+    errors: CompileError[];
+    /**
+     * The server's answers to a workspace symbol search, by the name searched
+     * for: each unknown identifier, and each segment of a path that defines one.
+     */
+    symbols: ReadonlyMap<string, readonly VerseSymbol[]>;
+}
+
+/** A definition as the server names it, e.g. `(/vukefn@fortnite.com/MyGame/ShopUI:)shop_panel`. */
+export interface VerseSymbol {
+    name: string;
+}
+
 interface PublishedDiagnostics {
     uri: string;
     diagnostics: (Omit<CompileError, "file"> & { severity?: number })[];
 }
 
 /**
- * Compiles `sources` as one Verse project and returns the errors in them.
+ * Compiles `sources` as one Verse project and returns the errors in them, with
+ * the symbols that an edit can ask for to fix them.
  *
  * Errors in the digests are left out: Epic's own digests give some, whatever
  * the project holds. Throws when the server ends early or gives no answer, so
  * a compile that did not happen can never read as one without errors.
  */
-export async function compileVerse(serverPath: string, sources: VerseSources, assetsDigest = ""): Promise<CompileError[]> {
+export async function compileVerse(serverPath: string, sources: VerseSources, assetsDigest = ""): Promise<CompileResult> {
     return withVerseProject({ ...sources, [CANARY_FILE]: CANARY_TEXT }, assetsDigest, async ({ contentFolder, workspaceFolders }) => {
         const contentUri = comparableUri(pathToFileURL(contentFolder).href) + "/";
         const fileOf = new Map([...Object.keys(sources), CANARY_FILE].map((file) => [contentUri + comparableUri(encodeURI(file)), file]));
@@ -55,6 +71,7 @@ export async function compileVerse(serverPath: string, sources: VerseSources, as
         const ended = new Promise<void>((resolve) => server.once("close", () => resolve()));
         let timeout: NodeJS.Timeout | undefined;
         let silence: NodeJS.Timeout | undefined;
+        let symbols: CompileResult["symbols"];
 
         try {
             await new Promise<void>((resolve, reject) => {
@@ -99,6 +116,8 @@ export async function compileVerse(serverPath: string, sources: VerseSources, as
                     })
                     .catch(reject);
             });
+            published.delete(CANARY_FILE);
+            symbols = await searchSymbols(connection, [...published.values()].flat());
         } finally {
             clearTimeout(timeout);
             clearTimeout(silence);
@@ -110,9 +129,24 @@ export async function compileVerse(serverPath: string, sources: VerseSources, as
             }
         }
 
-        published.delete(CANARY_FILE);
-        return [...published.values()].flat();
+        return { errors: [...published.values()].flat(), symbols };
     });
+}
+
+async function searchSymbols(connection: MessageConnection, errors: readonly CompileError[]): Promise<Map<string, VerseSymbol[]>> {
+    const symbols = new Map<string, VerseSymbol[]>();
+    const search = async (names: Iterable<string>): Promise<void> => {
+        for (const name of new Set(names)) {
+            if (!symbols.has(name)) {
+                symbols.set(name, (await connection.sendRequest<VerseSymbol[] | null>("workspace/symbol", { query: name })) ?? []);
+            }
+        }
+    };
+
+    const identifiers = errors.flatMap(({ message }) => /Unknown identifier `(\w+)`/.exec(message)?.[1] ?? []);
+    await search(identifiers);
+    await search(identifiers.flatMap((identifier) => symbols.get(identifier)!.flatMap(({ name }) => (name.endsWith(`:)${identifier}`) ? (name.match(/[\w@.]+(?=[/:])/g) ?? []) : []))));
+    return symbols;
 }
 
 /** `uri` in one spelling: the server and Node differ in the drive's case and in escaping its colon. */

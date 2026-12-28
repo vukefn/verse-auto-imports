@@ -1,8 +1,8 @@
 import * as vscode from "vscode";
 import * as path from "path";
 import { logger, settingsFor } from "../utils";
-import { DiagnosticPosition, ImportSuggestion } from "../types";
-import { EditFailure, editFailureReason, ImportHandler } from "../imports";
+import { DiagnosticPosition, ImportSuggestion, ModuleImport } from "../types";
+import { EditFailure, editFailureReason, ImportHandler, SymbolLookup } from "../imports";
 
 /** A number of imports in words, as the import messages show it. */
 export function importCount(count: number): string {
@@ -274,24 +274,37 @@ export class DiagnosticsHandler {
         // asked for it, which is the reading this signal exists to
         // correct.
         const diagnosticPositionsByStatement = new Map<string, DiagnosticPosition[]>();
-        const recordSuggestion = (statement: string, diagnostic: vscode.Diagnostic): void => {
+        const moduleImports = new Map<string, ModuleImport>();
+        const recordSuggestion = ({ importStatement: statement, moduleChain }: ImportSuggestion, diagnostic: vscode.Diagnostic): void => {
+            if (moduleChain) {
+                moduleImports.set(`${moduleChain.join(".")} ${statement}`, { importStatement: statement, moduleChain });
+                return;
+            }
             autoImportSuggestions.add(statement);
             const start = { line: diagnostic.range.start.line, character: diagnostic.range.start.character };
             diagnosticPositionsByStatement.set(statement, [...(diagnosticPositionsByStatement.get(statement) ?? []), start]);
         };
         let hasMultiOptionSuggestions = false;
+        let hasSeveralOwners = false;
 
-        for (const diagnostic of currentDiagnostics) {
-            // Caught here so that one diagnostic that fails does not
-            // cost the file the imports of the others.
-            let suggestions: ImportSuggestion[];
-            try {
-                suggestions = await this.importHandler.extractImportSuggestions(diagnostic.message, document.uri);
-            } catch (error) {
-                logger.error("DiagnosticsHandler", `Error extracting imports from diagnostic: ${diagnostic.message}`, error);
-                continue;
-            }
+        // All at once, so that the time limit of a lookup counts one time for
+        // the pass and not one time for each diagnostic.
+        const symbols = new SymbolLookup();
+        const suggestionsByDiagnostic = await Promise.all(
+            currentDiagnostics.map(async (diagnostic) => {
+                // Caught here so that one diagnostic that fails does not
+                // cost the file the imports of the others.
+                try {
+                    return await this.importHandler.extractImportSuggestions(diagnostic.message, document, symbols);
+                } catch (error) {
+                    logger.error("DiagnosticsHandler", `Error extracting imports from diagnostic: ${diagnostic.message}`, error);
+                    return [];
+                }
+            }),
+        );
 
+        for (const [index, diagnostic] of currentDiagnostics.entries()) {
+            const suggestions = suggestionsByDiagnostic[index];
             if (suggestions.length === 0) {
                 continue;
             }
@@ -301,22 +314,25 @@ export class DiagnosticsHandler {
                 hasMultiOptionSuggestions = true;
                 logger.debug("DiagnosticsHandler", `Multi-option diagnostic found with ${suggestions.length} suggestions - will use quick fixes`);
 
-                if (multiOptionStrategy.startsWith("auto_")) {
+                if (suggestions.some(({ isOneOfSeveralOwners }) => isOneOfSeveralOwners)) {
+                    hasSeveralOwners = true;
+                } else if (multiOptionStrategy.startsWith("auto_")) {
                     const selectedSuggestion = this.selectBestSuggestion(suggestions, multiOptionStrategy);
                     if (selectedSuggestion && mayImport) {
-                        recordSuggestion(selectedSuggestion.importStatement, diagnostic);
+                        recordSuggestion(selectedSuggestion, diagnostic);
                         logger.debug("DiagnosticsHandler", `Auto-selected: ${selectedSuggestion.importStatement}`);
                     }
                 }
-                // Under the quickfix strategy nothing is imported here:
-                // ImportCodeActionProvider offers the options instead.
+                // Under the quickfix strategy, and for a name of several owners,
+                // nothing is imported here: ImportCodeActionProvider offers the
+                // options instead.
                 continue;
             }
 
             const suggestion = configured ?? suggestions[0];
             if (mayImport && suggestion.confidence === "high") {
                 logger.debug("DiagnosticsHandler", `Adding high-confidence import: ${suggestion.importStatement}`);
-                recordSuggestion(suggestion.importStatement, diagnostic);
+                recordSuggestion(suggestion, diagnostic);
             } else {
                 logger.debug("DiagnosticsHandler", `Low confidence or auto-import disabled - will use quick fix for: ${suggestion.importStatement}`);
             }
@@ -331,8 +347,8 @@ export class DiagnosticsHandler {
             return { requested: 0, written: 0, needsChoice: false };
         }
 
-        const needsChoice = hasMultiOptionSuggestions && multiOptionStrategy === "quickfix";
-        const requested = autoImportSuggestions.size;
+        const needsChoice = hasSeveralOwners || (hasMultiOptionSuggestions && multiOptionStrategy === "quickfix");
+        const requested = autoImportSuggestions.size + moduleImports.size;
         if (requested === 0) {
             return { requested, written: 0, needsChoice };
         }
@@ -342,7 +358,14 @@ export class DiagnosticsHandler {
             logger.debug("DiagnosticsHandler", `Will auto-import: ${imp}`);
         });
 
-        const written = await this.importHandler.addImportsToDocument(document, Array.from(autoImportSuggestions), diagnosticPositionsByStatement);
+        let written = autoImportSuggestions.size === 0 ? 0 : await this.importHandler.addImportsToDocument(document, Array.from(autoImportSuggestions), diagnosticPositionsByStatement);
+        for (const moduleImport of moduleImports.values()) {
+            if (typeof written !== "number") {
+                break;
+            }
+            const added = await this.importHandler.addImportToModule(document, moduleImport);
+            written = typeof added === "number" ? written + added : added;
+        }
         if (typeof written !== "number") {
             logger.warn("DiagnosticsHandler", `Failed to auto-import ${requested} statements to ${displayName}: ${written}`);
         }

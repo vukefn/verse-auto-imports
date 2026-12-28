@@ -1,7 +1,9 @@
 import * as vscode from "vscode";
 import { logger, settingsFor } from "../utils";
-import { DiagnosticPosition, ImportSuggestion, ImportSuggestionSource, ImportConfidence, MissingImports, QualifiedNameSuggestion } from "../types";
+import { DiagnosticPosition, ImportSuggestion, MissingImports, ModuleImport, QualifiedNameSuggestion } from "../types";
 import { ImportFormatter } from "./ImportFormatter";
+import { MessageDocument, ResolvedImport, resolveSuggestedModule } from "./ModuleOwnerResolver";
+import { SymbolLookup } from "./SymbolLookup";
 
 // Each entry is documented by the compiler text it matches, since the message
 // wording is the contract these depend on. Precedence between them lives in
@@ -55,6 +57,8 @@ export const DEFAULT_AMBIGUOUS_IMPORTS: Record<string, string> = {};
 interface ImportCandidate {
     path: string;
     description: string;
+    /** The identifier behind `path` in the message. Set only for a path that is relative to the position of the error. */
+    name?: string;
 }
 
 /** One type that an ambiguous identifier can refer to. */
@@ -171,7 +175,7 @@ export class ImportSuggestionExtractor {
             // A qualified name, "Module.ClassName".
             const result = this.splitModulePathAndClass(option);
             if (result && result.modulePath) {
-                candidates.push({ path: result.modulePath, description: `${result.className} from ${result.modulePath}` });
+                candidates.push({ path: result.modulePath, description: `${result.className} from ${result.modulePath}`, name: result.className });
             } else {
                 // A bare identifier, such as a local definition echoed in
                 // the option list, carries no module path to import.
@@ -259,7 +263,7 @@ export class ImportSuggestionExtractor {
         const fullName = didYouMeanMatch[1].trim();
         const result = this.splitModulePathAndClass(fullName);
         if (result && result.modulePath) {
-            return { path: result.modulePath, description: `Inferred import for ${fullName}` };
+            return { path: result.modulePath, description: `Inferred import for ${fullName}`, name: result.className };
         }
         return null;
     }
@@ -273,6 +277,12 @@ export class ImportSuggestionExtractor {
         // Assignment hints ("Did you mean to write 'set ...'") are never import problems
         if (errorMessage.includes("Did you mean to write 'set")) {
             logger.debug("ImportSuggestionExtractor", `Ignoring 'set' suggestion error`);
+            return { kind: "ignored" };
+        }
+
+        // No import reaches a definition that only a later Fortnite version has.
+        if (errorMessage.includes("exists but is only available at Fortnite version")) {
+            logger.debug("ImportSuggestionExtractor", "Ignoring a definition of a later Fortnite version");
             return { kind: "ignored" };
         }
 
@@ -336,12 +346,12 @@ export class ImportSuggestionExtractor {
         return { kind: "none" };
     }
 
-    private createImportSuggestion(importStatement: string, source: ImportSuggestionSource, confidence: ImportConfidence, description?: string): ImportSuggestion {
+    private createImportSuggestion(importStatement: string, description: string): ImportSuggestion {
         const modulePath = this.formatter.extractPathFromImport(importStatement);
         return {
             importStatement,
-            source,
-            confidence,
+            source: "error_message",
+            confidence: "high",
             description,
             modulePath: modulePath || undefined,
         };
@@ -358,6 +368,31 @@ export class ImportSuggestionExtractor {
         const mappings = config.get<Record<string, unknown>>("behavior.ambiguousImports", DEFAULT_AMBIGUOUS_IMPORTS) ?? {};
         const path = Object.prototype.hasOwnProperty.call(mappings, identifier) ? mappings[identifier] : undefined;
         return typeof path === "string" && path.trim() !== "" ? path.trim() : undefined;
+    }
+
+    /** The one import that a message asks for, or undefined when it asks for none or lists several. */
+    private unambiguousCandidate(classification: DiagnosticClassification): ImportCandidate | undefined {
+        switch (classification.kind) {
+            case "singleImport":
+                return classification.candidate;
+
+            case "identifier":
+                return classification.inferred;
+
+            case "multiOption":
+                logger.debug("ImportSuggestionExtractor", `Skipping ambiguous diagnostic with ${classification.candidates.length} candidates`);
+                return undefined;
+
+            case "ambiguousType":
+            case "ignored":
+            case "none":
+                return undefined;
+
+            default: {
+                const exhaustive: never = classification;
+                return exhaustive;
+            }
+        }
     }
 
     /** The import paths the message itself states, without any inferred from a name. */
@@ -394,8 +429,40 @@ export class ImportSuggestionExtractor {
         return !statedPath.startsWith("/") && segments(configuredPath).endsWith(`/${segments(statedPath)}`);
     }
 
-    private suggestCandidate(candidate: ImportCandidate, preferDotSyntax: boolean): ImportSuggestion {
-        return this.createImportSuggestion(this.formatter.formatImportStatement(candidate.path, preferDotSyntax), "error_message", "high", candidate.description);
+    /** The imports behind a candidate, more than one when several modules fit its relative path. */
+    private async resolveCandidate({ path, name }: ImportCandidate, errorMessage: string, document: MessageDocument | undefined, symbols: SymbolLookup): Promise<ResolvedImport[]> {
+        const resolved = name !== undefined && document ? await resolveSuggestedModule(name, path, errorMessage, document, symbols) : undefined;
+        return resolved ?? [{ path }];
+    }
+
+    /** The suggestions behind the candidates, without two that make the same edit. */
+    private async suggestCandidates(
+        candidates: ImportCandidate[],
+        errorMessage: string,
+        document: MessageDocument | undefined,
+        symbols: SymbolLookup,
+        preferDotSyntax: boolean,
+    ): Promise<ImportSuggestion[]> {
+        const suggestions = await Promise.all(
+            candidates.map(async (candidate) => {
+                const resolved = await this.resolveCandidate(candidate, errorMessage, document, symbols);
+                return resolved.map(({ path, moduleChain }): ImportSuggestion => {
+                    const description = path === candidate.path ? candidate.description : `${candidate.name} from ${path}`;
+                    return {
+                        ...this.createImportSuggestion(this.formatter.formatImportStatement(path, preferDotSyntax), description),
+                        ...(moduleChain && { moduleChain }),
+                        ...(resolved.length > 1 && { isOneOfSeveralOwners: true }),
+                    };
+                });
+            }),
+        );
+
+        const byEdit = new Map<string, ImportSuggestion>();
+        for (const suggestion of suggestions.flat()) {
+            const edit = `${suggestion.moduleChain?.join(".") ?? ""} ${suggestion.importStatement}`;
+            byEdit.set(edit, byEdit.get(edit) ?? suggestion);
+        }
+        return [...byEdit.values()];
     }
 
     /**
@@ -411,16 +478,19 @@ export class ImportSuggestionExtractor {
      * Empty for an identifier that several imported modules declare, which
      * extractQualifiedNameSuggestions answers instead.
      *
-     * @param resource The document the message was reported on. Pass it
-     *   wherever one exists: `behavior.importSyntax` is resource-scoped, and a
-     *   statement formatted without it carries the window's syntax while
-     *   ImportDocumentEditor writes the folder's, so in a multi-root workspace
-     *   the quick-fix title stops describing the text the fix inserts.
+     * @param document The document the message was reported on. Pass it
+     *   wherever one exists: without it a relative path stays as the compiler
+     *   wrote it, see resolveSuggestedModule. `behavior.importSyntax` is also
+     *   resource-scoped, and a statement formatted without it carries the
+     *   window's syntax while ImportDocumentEditor writes the folder's, so in a
+     *   multi-root workspace the quick-fix title stops describing the text the
+     *   fix inserts.
+     * @param symbols Pass one instance for all the messages of a pass.
      */
-    async extractImportSuggestions(errorMessage: string, resource?: vscode.Uri): Promise<ImportSuggestion[]> {
+    async extractImportSuggestions(errorMessage: string, document?: MessageDocument, symbols = new SymbolLookup()): Promise<ImportSuggestion[]> {
         logger.debug("ImportSuggestionExtractor", `Extracting import suggestions from error: ${errorMessage}`);
 
-        const config = settingsFor(resource);
+        const config = settingsFor(document?.uri);
         const preferDotSyntax = config.get<string>("behavior.importSyntax", "curly") === "dot";
 
         const classification = this.classifyMessage(errorMessage);
@@ -431,9 +501,9 @@ export class ImportSuggestionExtractor {
         if (configuredPath !== undefined && this.canResolveTo(configuredPath, statedCandidates)) {
             const importStatement = this.formatter.formatImportStatement(configuredPath, preferDotSyntax);
             logger.debug("ImportSuggestionExtractor", `Using configured path for ${unknownIdentifier}: ${importStatement}`);
-            const configured = this.createImportSuggestion(importStatement, "error_message", "high", `Configured import for ${unknownIdentifier}`);
-            const alternatives = statedCandidates.filter(({ path }) => path !== configuredPath).map((candidate) => this.suggestCandidate(candidate, preferDotSyntax));
-            return [{ ...configured, isConfigured: true }, ...alternatives];
+            const configured = this.createImportSuggestion(importStatement, `Configured import for ${unknownIdentifier}`);
+            const alternatives = await this.suggestCandidates(statedCandidates, errorMessage, document, symbols, preferDotSyntax);
+            return [{ ...configured, isConfigured: true }, ...alternatives.filter(({ modulePath }) => modulePath !== configuredPath)];
         }
 
         switch (classification.kind) {
@@ -445,16 +515,16 @@ export class ImportSuggestionExtractor {
 
             case "multiOption":
                 logger.debug("ImportSuggestionExtractor", `Found multi-option pattern with ${classification.candidates.length} options`);
-                return classification.candidates.map((candidate) => this.suggestCandidate(candidate, preferDotSyntax));
+                return this.suggestCandidates(classification.candidates, errorMessage, document, symbols, preferDotSyntax);
 
             case "singleImport":
                 logger.debug("ImportSuggestionExtractor", `Found single import path: ${classification.candidate.path}`);
-                return [this.suggestCandidate(classification.candidate, preferDotSyntax)];
+                return this.suggestCandidates([classification.candidate], errorMessage, document, symbols, preferDotSyntax);
 
             case "identifier":
                 if (classification.inferred) {
                     logger.debug("ImportSuggestionExtractor", `Inferred import path: ${classification.inferred.path}`);
-                    return [this.suggestCandidate(classification.inferred, preferDotSyntax)];
+                    return this.suggestCandidates([classification.inferred], errorMessage, document, symbols, preferDotSyntax);
                 }
 
                 logger.debug("ImportSuggestionExtractor", "No import suggestions found in error message");
@@ -498,8 +568,11 @@ export class ImportSuggestionExtractor {
      * Ambiguous messages are left out rather than resolved: they need a user
      * choice, which belongs to the quick-fix menu. A command that adds imports
      * in bulk has nobody to ask.
+     *
+     * @param document The document the diagnostics were reported on. Without it
+     *   a relative path stays as the compiler wrote it.
      */
-    extractImportsFromDiagnostics(diagnostics: vscode.Diagnostic[]): MissingImports {
+    async extractImportsFromDiagnostics(diagnostics: readonly vscode.Diagnostic[], document?: MessageDocument): Promise<MissingImports> {
         logger.debug("ImportSuggestionExtractor", `Extracting imports from ${diagnostics.length} diagnostics`);
 
         // One collection, so the paths and their evidence cannot disagree about
@@ -509,46 +582,35 @@ export class ImportSuggestionExtractor {
         // diagnostic asking for the same import is further evidence, not a
         // replacement for the first.
         const diagnosticPositionsByPath = new Map<string, DiagnosticPosition[]>();
-        const record = (path: string, diagnostic: vscode.Diagnostic): void => {
+        const moduleImports: ModuleImport[] = [];
+        const preferDotSyntax = settingsFor(document?.uri).get<string>("behavior.importSyntax", "curly") === "dot";
+        const record = ({ path, moduleChain }: ResolvedImport, diagnostic: vscode.Diagnostic): void => {
+            if (moduleChain) {
+                moduleImports.push({ importStatement: this.formatter.formatImportStatement(path, preferDotSyntax), moduleChain });
+                return;
+            }
             const start = { line: diagnostic.range.start.line, character: diagnostic.range.start.character };
             diagnosticPositionsByPath.set(path, [...(diagnosticPositionsByPath.get(path) ?? []), start]);
         };
 
-        for (const diagnostic of diagnostics) {
-            const classification = this.classifyMessage(diagnostic.message);
-
-            switch (classification.kind) {
-                case "singleImport":
-                    record(classification.candidate.path, diagnostic);
-                    logger.debug("ImportSuggestionExtractor", `Found path: ${classification.candidate.path}`);
-                    break;
-
-                case "identifier":
-                    if (classification.inferred) {
-                        record(classification.inferred.path, diagnostic);
-                        logger.debug("ImportSuggestionExtractor", `Found inferred path: ${classification.inferred.path}`);
-                    }
-                    break;
-
-                case "multiOption":
-                    // Ambiguous candidates need a user choice; never bulk-add them
-                    logger.debug("ImportSuggestionExtractor", `Skipping ambiguous diagnostic with ${classification.candidates.length} candidates`);
-                    break;
-
-                case "ambiguousType":
-                case "ignored":
-                case "none":
-                    break;
-
-                default: {
-                    const exhaustive: never = classification;
-                    return exhaustive;
-                }
+        const symbols = new SymbolLookup();
+        const importsByDiagnostic = await Promise.all(
+            diagnostics.map(async ({ message }) => {
+                const candidate = this.unambiguousCandidate(this.classifyMessage(message));
+                return candidate ? this.resolveCandidate(candidate, message, document, symbols) : [];
+            }),
+        );
+        importsByDiagnostic.forEach((resolved, index) => {
+            if (resolved.length === 1) {
+                logger.debug("ImportSuggestionExtractor", `Found path: ${resolved[0].path}`);
+                record(resolved[0], diagnostics[index]);
+            } else if (resolved.length > 1) {
+                logger.debug("ImportSuggestionExtractor", `Skipping a name that ${resolved.length} modules define`);
             }
-        }
+        });
 
         const paths = Array.from(diagnosticPositionsByPath.keys());
         logger.debug("ImportSuggestionExtractor", `Extracted ${paths.length} unique import paths from diagnostics`);
-        return { paths, diagnosticPositionsByPath };
+        return { paths, diagnosticPositionsByPath, moduleImports };
     }
 }

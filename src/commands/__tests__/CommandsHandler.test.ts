@@ -31,7 +31,7 @@ function makeHandler(importHandlerOverrides: Partial<ImportHandler>): CommandsHa
     const importHandler = {
         addImportsToDocument: jest.fn().mockResolvedValue(1),
         organizeImports: jest.fn().mockResolvedValue("applied"),
-        extractImportsFromDiagnostics: jest.fn().mockReturnValue({ paths: [], diagnosticPositionsByPath: new Map() }),
+        extractImportsFromDiagnostics: jest.fn().mockResolvedValue({ paths: [], diagnosticPositionsByPath: new Map(), moduleImports: [] }),
         ...importHandlerOverrides,
     } as unknown as ImportHandler;
 
@@ -325,7 +325,7 @@ describe("CommandsHandler.optimizeImports", () => {
         const organizeImports = jest.fn().mockResolvedValue("applied");
         const handler = makeHandler({
             organizeImports,
-            extractImportsFromDiagnostics: jest.fn().mockReturnValue({ paths: ["Features"], diagnosticPositionsByPath }),
+            extractImportsFromDiagnostics: jest.fn().mockResolvedValue({ paths: ["Features"], diagnosticPositionsByPath, moduleImports: [] }),
         });
 
         await handler.optimizeImports();
@@ -347,13 +347,45 @@ describe("CommandsHandler.organizeImportsInDocument", () => {
         const diagnosticPositionsByPath = new Map([["/Fortnite.com/Devices", [{ line: 3, character: 0 }]]]);
         const handler = makeHandler({
             organizeImports,
-            extractImportsFromDiagnostics: jest.fn().mockReturnValue({ paths: ["/Fortnite.com/Devices"], diagnosticPositionsByPath }),
+            extractImportsFromDiagnostics: jest.fn().mockResolvedValue({ paths: ["/Fortnite.com/Devices"], diagnosticPositionsByPath, moduleImports: [] }),
         });
 
         const applied = await handler.organizeImportsInDocument(document);
 
         expect(applied).toBe(true);
         expect(organizeImports).toHaveBeenCalledWith(document, ["/Fortnite.com/Devices"], diagnosticPositionsByPath);
+    });
+
+    it.each([
+        [1, true],
+        ["rejected", false],
+    ])("writes the imports of modules after the organize, and answers %s with %s", async (written, organized) => {
+        const calls: string[] = [];
+        const moduleImport = { importStatement: "using { Inner }", moduleChain: ["Outer"] };
+        const addImportToModule = jest.fn().mockImplementation(async () => (calls.push("module"), written));
+        const handler = makeHandler({
+            organizeImports: jest.fn().mockImplementation(async () => (calls.push("organize"), "applied")),
+            extractImportsFromDiagnostics: jest.fn().mockResolvedValue({ paths: [], diagnosticPositionsByPath: new Map(), moduleImports: [moduleImport] }),
+            addImportToModule,
+        });
+        const document = makeDocument();
+
+        expect(await handler.organizeImportsInDocument(document)).toBe(organized);
+
+        expect(calls).toEqual(["organize", "module"]);
+        expect(addImportToModule).toHaveBeenCalledWith(document, moduleImport);
+        expect(vscode.window.showWarningMessage).toHaveBeenCalledTimes(organized ? 0 : 1);
+    });
+
+    it("writes a quick fix into the module that it names", async () => {
+        const addImportToModule = jest.fn().mockResolvedValue(1);
+        const handler = makeHandler({ addImportToModule });
+        const document = makeDocument();
+
+        await handler.addSingleImport(document, "using { Inner }", { line: 7, character: 0 }, ["Outer"]);
+
+        expect(addImportToModule).toHaveBeenCalledWith(document, { importStatement: "using { Inner }", moduleChain: ["Outer"] });
+        expect(vscode.window.setStatusBarMessage).toHaveBeenCalledWith("Added import: using { Inner }", expect.any(Number));
     });
 
     it("does not save, and does not fall back to the active editor", async () => {

@@ -1,9 +1,10 @@
 import * as vscode from "vscode";
 import { logger, settingsFor } from "../utils";
-import { DiagnosticPosition, DiagnosticPositionsByPath, DiagnosticPositionsByStatement, QualifiedNameReplacement } from "../types";
+import { DiagnosticPosition, DiagnosticPositionsByPath, DiagnosticPositionsByStatement, ModuleImport, QualifiedNameReplacement } from "../types";
 import { EditFailure, EditOutcome } from "./EditOutcome";
 import { ImportFormatter } from "./ImportFormatter";
 import { verifyOrganizedRewrite } from "./ImportRewriteGuard";
+import { findModuleBody } from "./moduleBody";
 import {
     allUsingPaths,
     braceLeftOpen,
@@ -695,6 +696,36 @@ export class ImportDocumentEditor {
      */
     async addImportsToDocument(document: vscode.TextDocument, importStatements: string[], diagnosticPositionsByStatement?: DiagnosticPositionsByStatement): Promise<number | EditFailure> {
         return this.serialize(document, () => this.applyImports(document, importStatements, diagnosticPositionsByStatement));
+    }
+
+    /**
+     * Writes an import as the first line of a module's body.
+     *
+     * @returns 1, 0 when the body already has it, or "rejected", also when the
+     *   document no longer has a body for it, see findModuleBody.
+     */
+    async addImportToModule(document: vscode.TextDocument, { importStatement, moduleChain }: ModuleImport): Promise<number | EditFailure> {
+        return this.serialize(document, async () => {
+            const text = document.getText();
+            const body = findModuleBody(text, moduleChain);
+            if (!body) {
+                logger.warn("ImportDocumentEditor", `No place for an import in module ${moduleChain.join(".")}`);
+                return "rejected";
+            }
+            const path = this.formatter.extractPathFromImport(importStatement);
+            if (path && body.importedPaths.has(path)) {
+                return 0;
+            }
+
+            const edit = new vscode.WorkspaceEdit();
+            edit.insert(document.uri, new vscode.Position(body.firstLine, 0), body.indent + importStatement + resolveEol(document, text));
+            const isApplied = await this.applyEdit(edit, {
+                applied: `Added an import to module ${moduleChain.join(".")}`,
+                failed: "Failed to add an import to a module",
+                errored: "Error adding an import to a module",
+            });
+            return isApplied ? 1 : "rejected";
+        });
     }
 
     /** addImportsToDocument, without the wait for the writes ahead of it. */

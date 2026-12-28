@@ -126,13 +126,13 @@ export class CommandsHandler {
      *   one that needs it. Optional because a caller that cannot name a
      *   diagnostic must not imply it knows of one - placement then follows the
      *   written order alone.
+     * @param moduleChain The module of the file whose body the import goes
+     *   into, see ModuleImport. Absent for the top of the file.
      */
-    async addSingleImport(document: vscode.TextDocument, importStatement: string, diagnosticPosition?: DiagnosticPosition): Promise<void> {
-        const written = await this.deps.importHandler.addImportsToDocument(
-            document,
-            [importStatement],
-            diagnosticPosition === undefined ? undefined : new Map([[importStatement, [diagnosticPosition]]]),
-        );
+    async addSingleImport(document: vscode.TextDocument, importStatement: string, diagnosticPosition?: DiagnosticPosition, moduleChain?: string[]): Promise<void> {
+        const written = moduleChain
+            ? await this.deps.importHandler.addImportToModule(document, { importStatement, moduleChain })
+            : await this.deps.importHandler.addImportsToDocument(document, [importStatement], diagnosticPosition === undefined ? undefined : new Map([[importStatement, [diagnosticPosition]]]));
 
         if (typeof written !== "number") {
             logger.warn("CommandsHandler", `Failed to add import: ${importStatement}: ${written}`);
@@ -302,8 +302,8 @@ export class CommandsHandler {
             // Read straight from the current diagnostics rather than waiting on
             // the auto-import debounce, so the command does not race it.
             const diagnostics = vscode.languages.getDiagnostics(document.uri);
-            const { paths, diagnosticPositionsByPath } = this.deps.importHandler.extractImportsFromDiagnostics(diagnostics);
-            logger.debug("CommandsHandler", `Found ${paths.length} missing import(s) in current diagnostics`);
+            const { paths, diagnosticPositionsByPath, moduleImports } = await this.deps.importHandler.extractImportsFromDiagnostics(diagnostics, document);
+            logger.debug("CommandsHandler", `Found ${paths.length + moduleImports.length} missing import(s) in current diagnostics`);
 
             // The missing paths are handed to the organizer rather than added
             // first, so the block is rewritten once and the document is never
@@ -317,6 +317,15 @@ export class CommandsHandler {
                 logger.warn("CommandsHandler", `Import organization was not applied to the document: ${outcome}`);
                 vscode.window.showWarningMessage(`Could not optimize imports. ${editFailureReason(outcome)}`);
                 return false;
+            }
+
+            for (const moduleImport of moduleImports) {
+                const written = await this.deps.importHandler.addImportToModule(document, moduleImport);
+                if (typeof written !== "number") {
+                    logger.warn("CommandsHandler", `Failed to add import: ${moduleImport.importStatement}: ${written}`);
+                    vscode.window.showWarningMessage(`Could not add import: ${moduleImport.importStatement}. ${editFailureReason(written)}`);
+                    return false;
+                }
             }
 
             return true;
