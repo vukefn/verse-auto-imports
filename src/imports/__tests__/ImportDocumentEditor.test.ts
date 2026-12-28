@@ -2378,6 +2378,30 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             expect(appliedText(input)).toBe("X := 1; using { Economy.Shop }\nusing { /Verse.org/Simulation }\nusing { Features }\ncode()");
         });
 
+        // A braced clause over several lines, with a statement after its closing
+        // brace and one before its opener. Only what lies inside the clause is
+        // about the import.
+        it.each([
+            { where: "in the statement after the closing brace", line: 2, character: 8, above: false },
+            { where: "in the statement before the opener", line: 0, character: 0, above: false },
+            { where: "on the opener", line: 0, character: 8, above: true },
+            { where: "on the path", line: 1, character: 4, above: true },
+            { where: "on the closing brace", line: 2, character: 0, above: true },
+        ])("places a new import by a diagnostic $where of a multi-line braced clause (#558)", async ({ line, character, above }) => {
+            mockConfig({
+                "behavior.preserveImportLocations": true,
+                "behavior.importGrouping": "none",
+                "behavior.sortImportsAlphabetically": true,
+            });
+            const input = ["Y := 1; using {", "    Economy.Shop", "}; X := 1", "code()"].join("\n");
+
+            const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"], reportedOn("using { Features }", line, character));
+
+            expect(written).toBe(1);
+            const clause = "Y := 1; using {\n    Economy.Shop\n}; X := 1\n";
+            expect(appliedText(input)).toBe(above ? `using { Features }\n${clause}code()` : `${clause}using { Features }\ncode()`);
+        });
+
         // The compiler reports an unresolved path on the path line, so an import
         // is diagnosed over its whole span and not only on its first line.
         it("writes above the pair when the diagnostic is on its second line", async () => {

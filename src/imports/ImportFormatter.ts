@@ -328,6 +328,9 @@ export class ImportFormatter {
      * it can provide its first segment, and one moved there can make that
      * segment ambiguous.
      *
+     * The sort names its locale, so that every user of a project gets the same
+     * order.
+     *
      * @param importGrouping `digestFirst` or `localFirst`; any other value
      *   writes the imports ungrouped
      */
@@ -351,7 +354,7 @@ export class ImportFormatter {
         let run: string[] = [];
         const flushRun = () => {
             for (const group of this.splitByGrouping(run, importGrouping)) {
-                arranged.push(...(sortAlphabetically ? group.sort((a, b) => a.localeCompare(b)) : group));
+                arranged.push(...(sortAlphabetically ? group.sort((a, b) => a.localeCompare(b, "en")) : group));
             }
             run = [];
         };

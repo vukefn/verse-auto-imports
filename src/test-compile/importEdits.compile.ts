@@ -114,6 +114,14 @@ const CASES: ImportEditCase[] = [
         edits: ["Optimize Imports"],
     },
     {
+        name: "error after the closing brace of a using clause, which must stay above the new import",
+        main: lines("using { economy }", "using {", "    shop", "}; ItemCount:int = ToolCount + ShopSize"),
+        otherFiles: {
+            "economy/economy.verse": lines("shop<public> := module:", "    ShopSize<public>:int = 1"),
+            "tools/tools.verse": lines("ToolCount<public>:int = 2", "shop<public> := module:", "    Price<public>:int = 3"),
+        },
+    },
+    {
         name: "asset in a folder and asset in a folder below it",
         main: lines("using { /Verse.org/Assets }", "", "reward := class:", "    First():texture = coin", "    Second():texture = trophy"),
         assetsDigest: ASSETS_DIGEST,
