@@ -11,7 +11,7 @@ export { readUnchanged } from "./readUnchanged";
 export { ImportFormatter } from "./ImportFormatter";
 export { ImportSuggestionExtractor } from "./ImportSuggestionExtractor";
 export { ImportDocumentEditor } from "./ImportDocumentEditor";
-export { ImportPathConverter } from "./ImportPathConverter";
+export { ImportPathConverter, type ConversionReport, type DeclinedConversion, type ImportConversionResult } from "./ImportPathConverter";
 export { ImportCodeActionProvider } from "./ImportCodeActionProvider";
 export { ImportOrganizeCodeActionProvider } from "./ImportOrganizeCodeActionProvider";
 export { ImportCodeLensProvider } from "./ImportCodeLensProvider";

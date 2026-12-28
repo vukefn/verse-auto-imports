@@ -1,8 +1,7 @@
 import * as vscode from "vscode";
 import { logger, settingsFor } from "../utils";
 import { ProjectPathHandler } from "../project";
-import { findContentRoot } from "../services/contentRoot";
-import { toContentRelativeDir } from "../services/moduleLocationLookup";
+import { findContentRoot, toContentRelativeDir } from "../services/contentRoot";
 import { sameFsPath } from "../services/pathCasing";
 import { appendDeclarationBlock, buildDeclarationBlock, nestDeclarationEdit } from "./definitionsContent";
 import { findExplicitModuleDeclarations } from "./moduleDeclarations";
@@ -10,10 +9,10 @@ import { ModuleVisibilityRequest } from "./ModuleVisibilityMessage";
 import { planVisibility, toContentSegments } from "./ModuleVisibilityPlanner";
 import { FoundDeclaration, resolveVisibility, SpecifierEdit, VisibilityConflict } from "./visibilityResolution";
 
-/** The Content folder that anchors every module path, as in ImportPathConverter. */
+/** The Content folder that anchors every module path. */
 const CONTENT_FOLDER = "Content";
 
-/** Files read at a time while scanning for existing declarations, as in ProjectPathScanner. */
+/** Files read at a time while scanning for existing declarations. */
 const SCAN_CONCURRENCY = 8;
 
 /** Why an attempt to publicize a module produced no edit. */
@@ -427,9 +426,9 @@ export class ModuleVisibilityWriter {
      * definitions file, which is a compile error rather than a worse
      * suggestion. The scan is therefore all-or-nothing: a file it cannot open
      * stops it, and the caller must fail closed on that rather than proceed on
-     * a partial answer. Text comes from openTextDocument, as
-     * ProjectPathScanner's does, so an offset addresses the buffer the edit will
-     * be applied to rather than what is currently on disk.
+     * a partial answer. Text comes from openTextDocument, so an offset
+     * addresses the buffer the edit will be applied to rather than what is
+     * currently on disk.
      *
      * @param contentRoot the root the scan sweeps and every path is taken
      * against, resolved once by the caller: deriving it a second time here

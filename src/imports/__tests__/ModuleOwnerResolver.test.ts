@@ -85,6 +85,7 @@ describe("imports of a name that the compiler gives relative to the error", () =
         ["a module inside one that is not around the error", `${PROJECT}/Other/UI`],
     ])("does not take %s for the one in the compiler's text", async (_case, owner) => {
         executeCommand.mockImplementation(async (_command: string, name: string) => (name === "panel" ? [{ name: `(${owner}:)panel` }, { name: `(${PROJECT}/ShopUI:)panel` }] : []));
+        defineFiles("ShopUI/panel.verse", "main.verse");
 
         expect(await statements(message("panel", "/Shop", "UI.panel"), documentAt("main.verse"))).toEqual(["using { ShopUI }"]);
     });
@@ -101,6 +102,7 @@ describe("imports of a name that the compiler gives relative to the error", () =
             get: (key: string, fallback?: unknown) => (key === "behavior.ambiguousImports" ? mapping : fallback),
         } as unknown as vscode.WorkspaceConfiguration);
         defineOwners({ Combat: ["/Systems", "/Features"], Systems: ["/Other"] });
+        defineFiles("Systems/a.verse", "Features/a.verse", "main.verse");
 
         expect(await statements(message("Combat", "/F", "any of: \nSystems.Combat\nFeatures.Combat"), documentAt("main.verse"))).toEqual(["using { Systems }", "using { Features }"]);
     });

@@ -1,5 +1,4 @@
 import { allUsingPaths, classifyLines, LINE_SPLIT, scanModuleAliases, scanModuleImports } from "../../imports/ImportScanner";
-import { ProjectPathScanner } from "../../services/ProjectPathScanner";
 import { findExplicitModuleDeclarations } from "../../visibility/moduleDeclarations";
 import { countBraces, maskCommentsAndStrings } from "../verseText";
 
@@ -297,10 +296,6 @@ describe("verse lexer probe corpus, comments splicing a token", () => {
  * does not survive into an answer.
  */
 describe("verse lexer probe corpus, the readers built on it", () => {
-    type ScannerParams = ConstructorParameters<typeof ProjectPathScanner>;
-    const scanner = new ProjectPathScanner({ appendLine: jest.fn() } as unknown as ScannerParams[0], {} as unknown as ScannerParams[1]);
-
-    const declared = (source: string): string[] => scanner.extractDeclarations(source, "Content/Probe.verse").map((node) => node.fullPath);
     const paths = (source: string): string[] => allUsingPaths(source.split(LINE_SPLIT));
 
     it("keeps what a `<#>` inside a string does not comment out", () => {
@@ -309,7 +304,6 @@ describe("verse lexer probe corpus, the readers built on it", () => {
         const source = 'Label := "a<#>b"\n    Inner := module:\n        using { /Verse.org/Simulation }\n';
 
         expect(paths(source)).toEqual(["/Verse.org/Simulation"]);
-        expect(declared(source)).toEqual(["Label", "Inner"]);
         expect(findExplicitModuleDeclarations(source).map((declaration) => declaration.name)).toEqual(["Inner"]);
     });
 
@@ -317,10 +311,9 @@ describe("verse lexer probe corpus, the readers built on it", () => {
         // The `{` sits inside the literal and is blanked, so leaving its `}` on
         // the line below at code scope returned the depth to zero a line early
         // and closed `Outer`. Every declaration after it was then reported at a
-        // path that does not exist, and collided with any real top-level Inner.
+        // path that does not exist.
         const source = 'Outer := module {\n    Msg := "Score: {\n        Points}"\n    Inner := module {\n        X := 1\n    }\n}\n';
 
-        expect(declared(source)).toEqual(["Outer", "Outer.Msg", "Outer.Inner", "Outer.Inner.X"]);
         expect(findExplicitModuleDeclarations(source).map((declaration) => declaration.chain.join("."))).toEqual(["Outer", "Outer.Inner"]);
     });
 
@@ -328,7 +321,6 @@ describe("verse lexer probe corpus, the readers built on it", () => {
         const source = "<#>\n    using { /Verse.org/Simulation }\n    Hidden := module {}\nReal := module {}\n";
 
         expect(paths(source)).toEqual([]);
-        expect(declared(source)).toEqual(["Real"]);
         expect(findExplicitModuleDeclarations(source).map((declaration) => declaration.name)).toEqual(["Real"]);
     });
 

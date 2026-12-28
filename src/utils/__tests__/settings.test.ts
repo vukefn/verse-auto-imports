@@ -67,7 +67,7 @@ describe("writeTargetFor", () => {
     it("never picks the workspace folder for a window-scoped setting, which update also rejects", () => {
         const config = stubConfiguration({ workspaceFolderValue: true, workspaceValue: true });
 
-        expect(writeTargetFor(config, "cache.enableProjectCache", true)).toBe(vscode.ConfigurationTarget.Workspace);
+        expect(writeTargetFor(config, "general.autoImportScope", true)).toBe(vscode.ConfigurationTarget.Workspace);
     });
 
     it("falls back to user settings when a window-scoped setting has only a folder value", () => {
@@ -112,7 +112,7 @@ describe("writeTargetFor", () => {
     it("treats an explicit false as an override", () => {
         const config = stubConfiguration({ workspaceValue: false });
 
-        expect(writeTargetFor(config, "general.autoImport", true)).toBe(vscode.ConfigurationTarget.Workspace);
+        expect(writeTargetFor(config, "general.autoImportScope", true)).toBe(vscode.ConfigurationTarget.Workspace);
     });
 });
 

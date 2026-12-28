@@ -1,6 +1,7 @@
 import * as path from "path";
 import * as vscode from "vscode";
 import { logger } from "../utils";
+import { definitionPath, nameInPath } from "./importPaths";
 
 /**
  * How long a lookup waits while the server gives no answer at all. The server
@@ -9,8 +10,8 @@ import { logger } from "../utils";
  */
 export const LOOKUP_LIMIT_MS = 1000;
 
-/** The form in which Epic's server names a definition, e.g. `(/vukefn@fortnite.com/MyGame/ShopUI:)shop_panel`. */
-const QUALIFIED_SYMBOL = /^\((\/[^():]+):\)(\w+)$/;
+/** A definition of Epic's own digests, which every project compiles against. */
+const NAME_IN_EVERY_PROJECT = "vector3";
 
 /**
  * The requests that the server has not answered, by name. A request cannot be
@@ -38,6 +39,15 @@ export class SymbolLookup {
      */
     ownersOf(name: string): Promise<string[] | undefined> {
         return askOnce(this.owners, name, () => withinLimit(requestOwners(name), `the owners of ${name}`));
+    }
+
+    /**
+     * Whether the server lists definitions at all. While it starts, its empty
+     * answer for a name looks the same as the one for a name without definitions.
+     */
+    async isReady(): Promise<boolean> {
+        const answers = await Promise.all([...this.owners.values()].map((answer) => answer.then((owners) => !!owners?.length)));
+        return answers.includes(true) || !!(await this.ownersOf(NAME_IN_EVERY_PROJECT))?.length;
     }
 
     /** The workspace folders called `name` that hold Verse files, at any depth. Undefined when the search takes too long. */
@@ -105,9 +115,10 @@ async function fetchOwners(name: string): Promise<string[]> {
     answerCount++;
     const owners = new Set<string>();
     for (const symbol of symbols ?? []) {
-        const qualified = QUALIFIED_SYMBOL.exec(symbol.name);
-        if (qualified && qualified[2] === name) {
-            owners.add(qualified[1]);
+        // The server names a definition with its scope, e.g. `(/vukefn@fortnite.com/MyGame/ShopUI:)shop_panel`.
+        const path = definitionPath(symbol.name);
+        if (path !== null && nameInPath(path) === name) {
+            owners.add(path.slice(0, -name.length - 1));
         }
     }
     return [...owners];

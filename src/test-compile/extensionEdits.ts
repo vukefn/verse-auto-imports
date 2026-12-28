@@ -5,6 +5,7 @@ import { CommandsDependencies, CommandsHandler } from "../commands/CommandsHandl
 import { DiagnosticsHandler } from "../diagnostics/DiagnosticsHandler";
 import { ImportCodeActionProvider, ImportHandler } from "../imports";
 import { QualifiedNameReplacement } from "../types";
+import { applyTextEdits, documentOver, filesBelowFolder, toDiagnostic } from "./documents";
 import { CompileResult } from "./verseCompiler";
 
 /** The project around an edited file. Paths are relative to its `Content` folder. */
@@ -87,12 +88,8 @@ function answerLookups(): void {
         return symbols;
     });
     jest.mocked(vscode.workspace.findFiles).mockImplementation(async (pattern) => {
-        const folder = /^\*\*\/(\w+)\/\*\*\/\*\.verse$/.exec(String(pattern))?.[1];
-        if (folder === undefined) {
-            throw new Error(`The compile test cannot search for ${String(pattern)}`);
-        }
         const { files, contentFolder } = project();
-        return files.filter((file) => file.split("/").slice(0, -1).includes(folder)).map((file) => vscode.Uri.file(path.join(contentFolder, file)));
+        return filesBelowFolder(String(pattern), files, contentFolder);
     });
 }
 
@@ -111,21 +108,11 @@ async function withOpenDocument(text: string, project: EditedProject, edit: (doc
     const uri = vscode.Uri.file(path.join(contentFolder, project.editedFile));
     const state: OpenDocument = {
         text,
-        diagnostics: project.errors.map(({ code, message, range }) => ({ code, message, range, severity: vscode.DiagnosticSeverity.Error }) as vscode.Diagnostic),
+        diagnostics: project.errors.map(toDiagnostic),
     };
     openDocuments.set(uri.toString(), state);
     try {
-        const document = {
-            uri,
-            languageId: "verse",
-            eol: text.includes("\r\n") ? vscode.EndOfLine.CRLF : vscode.EndOfLine.LF,
-            getText: (range?: vscode.Range) => {
-                const offset = offsetsIn(state.text);
-                return range ? state.text.slice(offset(range.start), offset(range.end)) : state.text;
-            },
-            lineAt: (line: number) => ({ text: state.text.split(/\r?\n/)[line] }),
-        } as vscode.TextDocument;
-        await currentProject.run({ ...project, contentFolder }, () => edit(document));
+        await currentProject.run({ ...project, contentFolder }, () => edit(documentOver(uri, () => state.text)));
         return state.text;
     } finally {
         openDocuments.delete(uri.toString());
@@ -138,29 +125,6 @@ function openDocument(uri: vscode.Uri): OpenDocument {
         throw new Error(`The extension used a document that is not open: ${uri.toString()}`);
     }
     return document;
-}
-
-/** A function that gives the offset in `text` of a position. */
-function offsetsIn(text: string): (position: vscode.Position) => number {
-    const lineStarts = [0, ...[...text.matchAll(/\r\n|\n/g)].map((lineEnd) => lineEnd.index + lineEnd[0].length)];
-    return ({ line, character }) => (line < lineStarts.length ? lineStarts[line] + character : text.length);
-}
-
-/** `text` after `edits`, which all name positions in the text as it was, as VS Code applies them. */
-export function applyTextEdits(text: string, edits: readonly vscode.TextEdit[]): string {
-    const offsetAt = offsetsIn(text);
-
-    let result = "";
-    let cursor = 0;
-    const byPosition = edits.map(({ range, newText }) => ({ start: offsetAt(range.start), end: offsetAt(range.end), newText })).sort((a, b) => a.start - b.start);
-    for (const { start, end, newText } of byPosition) {
-        if (start < cursor) {
-            throw new Error("Overlapping ranges are not allowed");
-        }
-        result += text.slice(cursor, start) + newText;
-        cursor = end;
-    }
-    return result + text.slice(cursor);
 }
 
 function newImportHandler(): ImportHandler {

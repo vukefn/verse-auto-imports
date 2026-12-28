@@ -3,6 +3,7 @@ import * as vscode from "vscode";
 import { logger } from "../utils";
 import { findExplicitModuleDeclarations } from "../visibility/moduleDeclarations";
 import { declarationOf, findModuleBody } from "./moduleBody";
+import { relativeForm } from "./relativeForm";
 import { SymbolLookup } from "./SymbolLookup";
 
 /** The document a compiler message was reported on. */
@@ -61,7 +62,7 @@ function canName(statedPath: string, owner: string, place: ErrorPlace | undefine
     if (!place) {
         return cut.endsWith("/");
     }
-    const scope = `/${place.scope.join("/")}`;
+    const scope = versePathOf(place.scope);
     return cut === scope || (cut.endsWith("/") && segmentsOf(cut).length >= PROJECT_PATH_LENGTH && `${scope}/`.startsWith(cut));
 }
 
@@ -72,7 +73,9 @@ async function importOf(owner: string, place: ErrorPlace | undefined, document: 
     const target = segmentsOf(owner);
     const moduleChain = moduleThatMustHoldImport(target, place, document.getText());
     const importingModule = [...place.fileModule, ...(moduleChain ?? [])];
-    return { path: (await relativePath(target, importingModule, place.contentFolder, symbols)) ?? owner, moduleChain };
+    const project = { versePath: versePathOf(place.scope.slice(0, PROJECT_PATH_LENGTH)), contentFolder: place.contentFolder };
+    const form = await relativeForm(owner, versePathOf(importingModule), project, symbols);
+    return { path: "reference" in form ? form.reference : owner, moduleChain };
 }
 
 /**
@@ -104,28 +107,6 @@ function moduleThatMustHoldImport(target: string[], { scope, fileModule }: Error
     return findModuleBody(text, moduleChain) && moduleChain;
 }
 
-/**
- * `target` as `importingModule` names it, or undefined when that could have a
- * second meaning. Any other definition with the first name counts, because an
- * import can bring it into scope.
- */
-async function relativePath(target: string[], importingModule: string[], contentFolder: string, symbols: SymbolLookup): Promise<string | undefined> {
-    const parentLength = commonLength(target, importingModule);
-    if (parentLength < PROJECT_PATH_LENGTH || parentLength === target.length) {
-        return undefined;
-    }
-
-    const firstName = target[parentLength];
-    const [owners, folders] = await Promise.all([symbols.ownersOf(firstName), symbols.foldersNamed(firstName)]);
-    if (!owners || !folders) {
-        return undefined;
-    }
-    const parent = `/${target.slice(0, parentLength).join("/")}`;
-    const ownFolder = path.join(contentFolder, ...target.slice(PROJECT_PATH_LENGTH, parentLength + 1));
-    const hasOneMeaning = owners.every((owner) => owner === parent) && folders.every((folder) => path.relative(folder, ownFolder) === "");
-    return hasOneMeaning ? target.slice(parentLength).join(".") : undefined;
-}
-
 /** Undefined when the message does not name the scope of the error. */
 function placeOf(errorMessage: string, uri: vscode.Uri): ErrorPlace | undefined {
     const scopePath = ERROR_SCOPE.exec(errorMessage)?.[1];
@@ -152,6 +133,10 @@ function placeOf(errorMessage: string, uri: vscode.Uri): ErrorPlace | undefined 
 
 function segmentsOf(versePath: string): string[] {
     return versePath.split("/").filter((segment) => segment !== "");
+}
+
+function versePathOf(segments: readonly string[]): string {
+    return `/${segments.join("/")}`;
 }
 
 function commonLength(a: readonly string[], b: readonly string[]): number {
