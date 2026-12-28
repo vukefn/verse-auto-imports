@@ -10,6 +10,27 @@ Where an entry resolves a tracked issue, it ends with a `[#N]` reference linked 
 
 Pending changes are kept as one file per change under [changelog.d/](changelog.d/) and assembled here at release.
 
+## [0.13.0] - 2026-12-28
+
+### Added
+
+- **Add Missing Imports in Project**: a new command adds the missing imports to every file with an error, including files you have not opened, and leaves the changes unsaved for review. ([#536])
+
+### Changed
+
+- **Bundled Verse API digests**: refreshed to UEFN 44.00 (`++Fortnite+Release-44.00-CL-61084164`), adding the Abilities, Navigation, Perception and Timeline modules and `/UnrealEngine.com/Marketplace`. `quest_objective` and seven other names are gone; code using them needs updating. ([#522])
+- **Automatic imports**: only the files you have open are edited by default. To get the old behavior back, set `general.autoImportScope` to `allFiles`. ([#536])
+
+### Fixed
+
+- **Import warnings**: when the extension stops its own edit because the result fails a safety check, the warning now says so and asks for a bug report, and no longer says that the document changed or is read-only. ([#485])
+- **Asset names**: the extension now reads the `Assets.digest.verse` that UEFN 44.00 writes, including asset classes whose declaration spans several lines, and still reads the digest of earlier UEFN versions. ([#524])
+- **Import order**: adding an import no longer moves the imports already in the file, and **Optimize Imports** sorts and groups only neighboring absolute imports, so a relative import stays below the import it resolves through. ([#534])
+- **Ambiguous names**: `behavior.ambiguousImports` now decides which module is imported when several match, the quick fix for an ambiguous type inserts its qualified name, and names such as `toString` no longer stop auto-import for the file. ([#535])
+- **Auto-import message**: the status bar now reports only the imports that were added, with the correct count, and stays quiet when the file already has them. ([#537])
+- **Project path cache**: opening a workspace no longer opens every Verse file in the project, which slowed the Verse language server; the first import path conversion now scans the project instead. ([#538])
+- **Import order**: when an import needs one that is lower in the file, **Optimize Imports** and the quick fix now move the lower import directly above it. ([#545])
+
 ## [0.12.0] - 2026-12-14
 
 ### Added
@@ -489,7 +510,8 @@ See [GitHub Releases](https://github.com/VukeFN/verse-auto-imports/releases) for
 
 <!-- Version comparisons. The chain starts at 0.6.0: no v0.4.x or v0.5.x tags exist. -->
 
-[Unreleased]: https://github.com/vukefn/verse-auto-imports/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/vukefn/verse-auto-imports/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/vukefn/verse-auto-imports/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/vukefn/verse-auto-imports/compare/v0.11.3...v0.12.0
 [0.11.3]: https://github.com/vukefn/verse-auto-imports/compare/v0.11.2...v0.11.3
 [0.11.2]: https://github.com/vukefn/verse-auto-imports/compare/v0.11.1...v0.11.2
@@ -508,6 +530,15 @@ See [GitHub Releases](https://github.com/VukeFN/verse-auto-imports/releases) for
 
 <!-- Issue references -->
 
+[#485]: https://github.com/VukeFN/verse-auto-imports/issues/485
+[#522]: https://github.com/VukeFN/verse-auto-imports/issues/522
+[#524]: https://github.com/VukeFN/verse-auto-imports/issues/524
+[#534]: https://github.com/VukeFN/verse-auto-imports/issues/534
+[#535]: https://github.com/VukeFN/verse-auto-imports/issues/535
+[#536]: https://github.com/VukeFN/verse-auto-imports/issues/536
+[#537]: https://github.com/VukeFN/verse-auto-imports/issues/537
+[#538]: https://github.com/VukeFN/verse-auto-imports/issues/538
+[#545]: https://github.com/VukeFN/verse-auto-imports/issues/545
 [#361]: https://github.com/VukeFN/verse-auto-imports/issues/361
 [#362]: https://github.com/VukeFN/verse-auto-imports/issues/362
 [#365]: https://github.com/VukeFN/verse-auto-imports/issues/365
