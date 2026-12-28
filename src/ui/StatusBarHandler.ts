@@ -465,7 +465,7 @@ export class StatusBarHandler {
     }
 
     private extendSnooze(minutes: number): void {
-        if (!this.isSnoozeActive()) return;
+        if (this.snoozeEndTime === null || !this.isSnoozeActive()) return;
 
         logger.debug("StatusBarHandler", `Extending snooze by ${minutes} minutes`);
         this.snoozeEndTime += minutes * MS_PER_MINUTE;

@@ -4,6 +4,8 @@ VS Code extension that auto-manages `using` imports in `.verse` files for UEFN, 
 
 ## Commands
 
+Use Node 24.5 or later: `@vscode/test-electron` needs it for the integration tests.
+
 - `npm run compile` — build and type-check, tests included (tsc, no bundler)
 - `npm run build` — empty `out/` and build it without the tests, as the package has it
 - `npm test` — jest suite; `npx jest path/to.test.ts` for one file

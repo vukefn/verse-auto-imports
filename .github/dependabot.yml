@@ -13,6 +13,14 @@ updates:
       # deliberate change to that promise, made together with engines.vscode -
       # and an automerged bump here would undo the guard unnoticed.
       - dependency-name: "@types/vscode"
+      # The integration tests run mocha inside VS Code, and mocha 12 does not
+      # load in the Node 18 of the engines.vscode floor. Remove this when the
+      # floor has Node 20.19 or later.
+      - dependency-name: "mocha"
+        update-types: ["version-update:semver-major"]
+      # ts-jest does not accept TypeScript 7 yet. #568 removes this rule.
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
 
   # The locked vsce of the publish job. A person merges these updates.
   - package-ecosystem: "npm"
