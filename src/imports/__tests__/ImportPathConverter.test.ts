@@ -261,6 +261,9 @@ interface Definitions {
     answer?: () => Promise<unknown>;
 }
 
+/** The file whose warnings the server publishes after each compile. */
+const MARKER = vscode.Uri.file("C:/Digests/Verse/Verse.digest.verse");
+
 /** An ambiguous name, in the compiler's words. */
 const ambiguity = (name: string, ...paths: string[]) => ({
     code: "3588",
@@ -321,10 +324,17 @@ class LiveDocument {
             const path = character < (this.compiled[line] ?? "").length ? this.meaningOf(line)?.path : undefined;
             return path ? [{ contents: [{ value: `\`\`\`verse\n${path.replace(/^(.*)\/([^/]+)$/, "($1:)$2")}\n\`\`\`` }] }] : [];
         });
-        (vscode.languages.getDiagnostics as jest.Mock).mockImplementation(() =>
-            this.compiled.flatMap((_, line) =>
-                (this.meaningOf(line)?.errors ?? []).map(({ code, message, character = 0 }) => ({ code, message, severity: vscode.DiagnosticSeverity.Error, range: { start: { line, character } } })),
-            ),
+        (vscode.languages.getDiagnostics as jest.Mock).mockImplementation((uri: vscode.Uri) =>
+            uri === MARKER
+                ? [{}]
+                : this.compiled.flatMap((_, line) =>
+                      (this.meaningOf(line)?.errors ?? []).map(({ code, message, character = 0 }) => ({
+                          code,
+                          message,
+                          severity: vscode.DiagnosticSeverity.Error,
+                          range: { start: { line, character } },
+                      })),
+                  ),
         );
     }
 
@@ -360,7 +370,7 @@ class LiveDocument {
         const written = [...this.lines];
         setTimeout(() => {
             this.compiled = written;
-            if (this.publishes) this.resultListeners.forEach((listener) => listener({ uris: [this.document.uri] }));
+            if (this.publishes) this.resultListeners.forEach((listener) => listener({ uris: [MARKER] }));
         }, LiveDocument.COMPILE_MS);
     }
 
@@ -633,6 +643,23 @@ describe("ImportPathConverter with the compiler's answers", () => {
 
             expect((await toRelative(live)).declined).toEqual([]);
             expect(live.lines).toEqual(["using { Project }"]);
+        });
+
+        it("does not take a folder that holds the Content root for the module", async () => {
+            const live = new LiveDocument([absolute("Project")], {}, { folders: [] });
+            (vscode.workspace.findFiles as jest.Mock).mockResolvedValue([vscode.Uri.file(path.normalize("C:/Project/Content/other.verse"))]);
+
+            expect((await toRelative(live)).declined[0].reason).toBe(`No module was found at ${PROJECT}/Project.`);
+        });
+
+        it("writes nothing when the last edit is not compiled in time", async () => {
+            const live = new LiveDocument([absolute("Shop")], {}, { folders: ["Shop"] });
+            const converter = converterFor(PROJECT);
+            live.publishes = false;
+            live.insertLines(1, "# note");
+
+            expect((await settle(startRelative(converter, live))).declined).toHaveLength(1);
+            expect(applyEditMock()).not.toHaveBeenCalled();
         });
 
         it.each<[string, string, Definitions, string]>([

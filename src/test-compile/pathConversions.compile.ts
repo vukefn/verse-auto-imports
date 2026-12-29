@@ -6,6 +6,9 @@ import { CompileError } from "./verseServer";
 
 const PROJECT = PROJECT_VERSE_PATH;
 
+const SHELF = lines("Shelf<public> := module:", "    ShelfCount<public>:int = 1");
+const SHELF_GONE = lines("OldCount<public>:int = 1");
+
 /** The modules that the cases import. Two carry the names of Epic's own. */
 const MODULES: VerseSources = {
     "Other/SpatialMath/module.verse": lines("OtherMath<public>:int = 1"),
@@ -25,6 +28,10 @@ const MODULES: VerseSources = {
     "Game/Items/items.verse": lines("ItemCount<public>:int = 1"),
     "Game/Rules/rules.verse": lines("RuleCount<public>:int = 1"),
     "Levels/levels.verse": lines("LevelCount<public>:int = 1"),
+    "Moving/Old/old.verse": SHELF,
+    "Moving/New/new.verse": SHELF_GONE.replace("Old", "New"),
+    "Twin/Twins/twins.verse": lines("First<public>:int = 1"),
+    "Twin/Side/side.verse": lines("SideCount<public>:int = 1"),
     "Hut/Attic/attic.verse": lines("AtticCount<public>:int = 1"),
     "Den/Lair/lair.verse": lines("LairCount<public>:int = 1"),
     "Shop/shop.verse": lines("RootShop<public>:int = 1"),
@@ -34,13 +41,15 @@ const MODULES: VerseSources = {
 };
 
 /** A file whose imports are all converted. The file must compile after it, unless `errorCodes` says otherwise. */
-interface ConversionCase extends Omit<FileConversion, "file"> {
+interface ConversionCase extends Omit<FileConversion, "file" | "typed"> {
     name: string;
     /** The folder of the file, the `Content` folder itself unless given. */
     folder?: string;
     text: string;
     /** The file before the user typed `text` over it. */
     before?: string;
+    /** Other files that the user types over just before the conversion. */
+    typedElsewhere?: VerseSources;
     /** The import block after the conversion. The text as it was when left out. */
     becomes?: string;
     /** For each import that is left as it was, a part of the reason. */
@@ -105,6 +114,7 @@ const CASES: ConversionCase[] = [
         name: "an alias of a quoted path with a space or a semicolon",
         to: "absolute",
         folder: "Aliases",
+        confirms: true,
         text: lines("using { SpacedAlias }", "using { SplitAlias }", "", "CaseI:int = Spaced + Split"),
         becomes: lines(`using { ${PROJECT}/Quoted/S'x y' }`, `using { ${PROJECT}/Quoted/S'x;y' }`, "", "CaseI:int = Spaced + Split"),
     },
@@ -192,6 +202,30 @@ const CASES: ConversionCase[] = [
         becomes: lines("using { /UnrealEngine.com/Temporary }", "using { /UnrealEngine.com/Temporary/UI }"),
     },
     {
+        name: "a module that just moved, by edits of two other files",
+        to: "absolute",
+        folder: "Moving",
+        typedElsewhere: { "Moving/Old/old.verse": SHELF_GONE, "Moving/New/new.verse": SHELF },
+        text: lines(`using { ${PROJECT}/Moving/Old }`, `using { ${PROJECT}/Moving/New }`, "using { Shelf }", "", "CaseW:int = ShelfCount"),
+        becomes: lines(`using { ${PROJECT}/Moving/Old }`, `using { ${PROJECT}/Moving/New }`, `using { ${PROJECT}/Moving/New/Shelf }`, "", "CaseW:int = ShelfCount"),
+    },
+    {
+        name: "a folder whose name another file just took too",
+        to: "relative",
+        folder: "Twin",
+        typedElsewhere: { "Twin/Side/side.verse": lines("Twins<public> := module:", "    Second<public>:int = 1") },
+        text: lines(`using { ${PROJECT}/Twin/Twins }`, "", "CaseX:int = First"),
+        declined: [/'Twins' could also mean .*\/Twin\/Side\/Twins\./],
+    },
+    {
+        name: "a file without errors after an edit",
+        to: "absolute",
+        folder: "Calm",
+        before: lines("using { Levels }", "", "CaseY:int = LevelCount"),
+        text: lines("using { Levels }", "", "CaseY:int = LevelCount + 1"),
+        becomes: lines(`using { ${PROJECT}/Levels }`, "", "CaseY:int = LevelCount + 1"),
+    },
+    {
         name: "a folder whose name is an alias of a quoted path",
         to: "relative",
         folder: "Hut",
@@ -233,7 +267,10 @@ const CASES: ConversionCase[] = [
     },
 ];
 
-const TESTS = CASES.map((testCase, i) => ({ ...testCase, typed: testCase.before && testCase.text, file: `${testCase.folder ? `${testCase.folder}/` : ""}case_${i}.verse` }));
+const TESTS = CASES.map((testCase, i) => {
+    const file = `${testCase.folder ? `${testCase.folder}/` : ""}case_${i}.verse`;
+    return { ...testCase, file, typed: { ...testCase.typedElsewhere, ...(testCase.before && { [file]: testCase.text }) } };
+});
 
 /**
  * One project and one server for all cases, because the server takes longer to
@@ -245,7 +282,11 @@ let errorsAfter: CompileError[];
 beforeAll(async () => {
     const serverPath = findEpicServer();
     converted = await convertFiles(serverPath, { ...MODULES, ...Object.fromEntries(TESTS.map(({ file, before, text }) => [file, before ?? text])) }, TESTS);
-    ({ errors: errorsAfter } = await compileVerse(serverPath, { ...MODULES, ...Object.fromEntries([...converted].map(([file, { text }]) => [file, text])) }));
+    ({ errors: errorsAfter } = await compileVerse(serverPath, {
+        ...MODULES,
+        ...Object.assign({}, ...TESTS.map(({ typedElsewhere }) => typedElsewhere)),
+        ...Object.fromEntries([...converted].map(([file, { text }]) => [file, text])),
+    }));
 });
 
 test.each(TESTS)("to $to: $name", ({ file, text, becomes, declined = [], offered, errorCodes = [] }) => {

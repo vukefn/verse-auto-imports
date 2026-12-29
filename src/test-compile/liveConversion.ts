@@ -10,10 +10,12 @@ import { CompileError, VerseServer, withVerseServer } from "./verseServer";
 export interface FileConversion {
     file: string;
     to: "absolute" | "relative";
-    /** What the user types over the whole file just before the conversion, which the server has not compiled then. */
-    typed?: string;
-    /** The path to take for an import that the compiler calls ambiguous. A single offered path needs none. */
+    /** Files that the user types over just before the conversion, with a text that the server has not compiled then. */
+    typed?: VerseSources;
+    /** The path to take for an import that the compiler calls ambiguous. */
     pick?: string;
+    /** Whether the user confirms a single path that is offered. Without it, such an import stays as it is. */
+    confirms?: boolean;
 }
 
 export interface ConvertedFile {
@@ -40,10 +42,7 @@ export async function convertFiles(serverPath: string, sources: VerseSources, co
             serverPath,
             project,
             Object.keys(sources),
-            (file, errors) => {
-                errorsIn.set(file, errors);
-                resultListeners.forEach((listener) => listener({ uris: [vscode.Uri.file(path.join(project.contentFolder, file))] }));
-            },
+            (file, errors) => errorsIn.set(file, errors),
             async (server) => {
                 const change = async (uri: vscode.Uri, text: string, contentChanges: unknown[]): Promise<void> => {
                     texts.set(fileAt(uri), text);
@@ -60,18 +59,20 @@ export async function convertFiles(serverPath: string, sources: VerseSources, co
                 }
 
                 const converted = new Map<string, ConvertedFile>();
-                for (const { file, to, pick, typed } of conversions) {
+                for (const { file, to, pick, confirms, typed = {} } of conversions) {
                     const document = documentOver(vscode.Uri.file(path.join(project.contentFolder, file)), () => texts.get(file)!);
                     // The server is silent while it compiles the edit before
                     // this one, for longer than a lookup waits.
                     await server.symbols(file);
-                    if (typed !== undefined) await change(document.uri, typed, [{ range: new vscode.Range(0, 0, 0, 0), text: "" }]);
+                    for (const [typedFile, text] of Object.entries(typed)) {
+                        await change(vscode.Uri.file(path.join(project.contentFolder, typedFile)), text, [{ range: new vscode.Range(0, 0, 0, 0), text: "" }]);
+                    }
                     const report = await converter.inTurn(document, async () => {
                         if (to === "relative") return converter.convertToRelativePath(document);
 
                         const resolved = await converter.convertToFullPath(document);
                         for (const conversion of resolved.conversions) {
-                            await converter.applyConversion(document, conversion, pick ?? (conversion.possiblePaths?.length === 1 ? conversion.possiblePaths[0] : undefined));
+                            await converter.applyConversion(document, conversion, pick ?? (confirms ? conversion.possiblePaths?.[0] : undefined));
                         }
                         return resolved;
                     });
@@ -79,6 +80,7 @@ export async function convertFiles(serverPath: string, sources: VerseSources, co
                 }
                 return converted;
             },
+            (digestPath) => resultListeners.forEach((listener) => listener({ uris: [vscode.Uri.file(digestPath)] })),
         );
     });
 }
@@ -102,7 +104,9 @@ function connectVSCode(
     change: (uri: vscode.Uri, text: string, contentChanges: unknown[]) => Promise<void>,
 ): void {
     jest.mocked(vscode.extensions.getExtension).mockReturnValue({} as vscode.Extension<unknown>);
-    jest.mocked(vscode.languages.getDiagnostics as (uri: vscode.Uri) => vscode.Diagnostic[]).mockImplementation((uri) => (errorsIn.get(fileAt(uri)) ?? []).map(toDiagnostic));
+    jest.mocked(vscode.languages.getDiagnostics as (uri: vscode.Uri) => vscode.Diagnostic[]).mockImplementation((uri) =>
+        uri.fsPath.endsWith(".digest.verse") ? [{} as vscode.Diagnostic] : (errorsIn.get(fileAt(uri)) ?? []).map(toDiagnostic),
+    );
     jest.mocked(vscode.commands.executeCommand).mockImplementation(async (command: string, ...args: unknown[]) => {
         if (command === "vscode.executeWorkspaceSymbolProvider") return server.symbols(args[0] as string);
         if (command !== "vscode.executeHoverProvider") throw new Error(`Unexpected command: ${command}`);

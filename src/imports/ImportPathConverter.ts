@@ -69,7 +69,7 @@ const FIRST_COMPILE_TIMEOUT_MS = 30_000;
 /** How long an answer that can be one of an older compile may take to become another one. */
 const SECOND_LOOK_TIMEOUT_MS = 3_000;
 
-/** How long a conversion to absolute waits for the compile of the last edit, before the user has to confirm the path. */
+/** How long a conversion waits for the compile of the last edit. After it, the user has to confirm an absolute path, and an import does not become relative. */
 const COMPILE_TIMEOUT_MS = 10_000;
 
 /** How long a conversion to relative waits for a server that is silent, as it is while it compiles the last edit. */
@@ -201,7 +201,7 @@ export class ImportPathConverter implements vscode.Disposable {
         const report: ConversionReport = { conversions: [], unchanged: imports.length - relative.length, declined: [] };
         if (relative.length === 0) return report;
 
-        await this.compileTracker.whenCurrent(document.uri, COMPILE_TIMEOUT_MS);
+        await this.compileTracker.whenCurrent(COMPILE_TIMEOUT_MS);
 
         const positions = () => this.positionsOf(document, relative);
         // A name that reaches nothing has an error, so silence without any error
@@ -231,7 +231,7 @@ export class ImportPathConverter implements vscode.Disposable {
             answers = second.map((answer, i) => (isDecided(answer) ? answer : answers[i]));
         }
 
-        const canBeOutdated = !this.compileTracker.isCurrent(document.uri);
+        const canBeOutdated = !this.compileTracker.isCurrent();
         relative.forEach((relativeImport, i) => {
             const { statement: originalImport, line } = relativeImport;
             const outcome = isGone(relativeImport) ? { reason: editFailureReason("rejected") } : this.absoluteForm(originalImport, answers[i]);
@@ -337,6 +337,12 @@ export class ImportPathConverter implements vscode.Disposable {
         if (!place) {
             const reason = versePath ? "This file is not in the project's Content folder." : "No .uefnproject file was found for this file.";
             targets.forEach(({ statement }) => decline(statement, reason));
+            return report;
+        }
+
+        // The symbols of an older compile can lack a second module with the name.
+        if (!(await this.compileTracker.whenCurrent(COMPILE_TIMEOUT_MS))) {
+            targets.forEach(({ statement }) => decline(statement, NO_ANSWER));
             return report;
         }
 

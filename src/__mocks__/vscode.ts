@@ -291,6 +291,7 @@ const workspace = {
     // disposed" unassertable: one dispose() call would satisfy all of them.
     onDidChangeConfiguration: jest.fn().mockImplementation(() => ({ dispose: jest.fn() })),
     onDidChangeTextDocument: jest.fn().mockImplementation(() => ({ dispose: jest.fn() })),
+    onDidOpenTextDocument: jest.fn().mockImplementation(() => ({ dispose: jest.fn() })),
     onDidCloseTextDocument: jest.fn().mockImplementation(() => ({ dispose: jest.fn() })),
     onDidSaveTextDocument: jest.fn().mockImplementation(() => ({ dispose: jest.fn() })),
     onWillSaveTextDocument: jest.fn().mockImplementation(() => ({ dispose: jest.fn() })),

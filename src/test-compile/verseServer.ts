@@ -1,6 +1,6 @@
 import { spawn } from "child_process";
 import * as path from "path";
-import { pathToFileURL } from "url";
+import { fileURLToPath, pathToFileURL } from "url";
 import { createMessageConnection, StreamMessageReader, StreamMessageWriter } from "vscode-jsonrpc/node";
 import { VerseProject } from "./verseProject";
 
@@ -47,6 +47,9 @@ export interface VerseServer {
  *
  * @param files The files whose errors `onErrors` gets. It is called with every
  *   error of one file, each time the server publishes them.
+ * @param onWarnedDigest Called with the path of each file outside the project
+ *   that the server publishes with diagnostics, as it does with Epic's digests
+ *   after a compile.
  */
 export async function withVerseServer<T>(
     serverPath: string,
@@ -54,6 +57,7 @@ export async function withVerseServer<T>(
     files: readonly string[],
     onErrors: (file: string, errors: CompileError[]) => void,
     use: (server: VerseServer) => Promise<T>,
+    onWarnedDigest?: (digestPath: string) => void,
 ): Promise<T> {
     const contentUri = comparableUri(pathToFileURL(contentFolder).href) + "/";
     const fileOf = new Map(files.map((file) => [contentUri + comparableUri(encodeURI(file)), file]));
@@ -74,6 +78,8 @@ export async function withVerseServer<T>(
                 file,
                 diagnostics.filter(({ severity }) => severity === LSP_ERROR_SEVERITY).map(({ code, message, range }) => ({ file, code, message, range })),
             );
+        } else if (diagnostics.length > 0) {
+            onWarnedDigest?.(fileURLToPath(uri));
         }
     });
     // The server asks to register its capabilities and waits for an answer.

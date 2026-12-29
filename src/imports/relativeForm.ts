@@ -55,7 +55,7 @@ export async function relativeForm(modulePath: string, scopePath: string, projec
     if (otherFolder !== undefined) {
         return { reason: secondMeaning(firstName, folderName(otherFolder, project)) };
     }
-    return { reference, isFound: owners.length + folders.length > 0 };
+    return { reference, isFound: owners.length > 0 || folders.some((folder) => path.relative(folder, ownFolder) === "") };
 }
 
 /** A folder of the disk that holds the Content root is no module, whatever its name is. */
