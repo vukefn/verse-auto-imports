@@ -5,8 +5,8 @@ export type AutoImportState = { kind: "on" } | { kind: "off" } | { kind: "snooze
 
 /** The icon of each meaning that the hover and the menu both show. */
 export const ICONS = {
-    on: "$(check)",
-    off: "$(blank)",
+    on: "$(pass-filled)",
+    off: "$(circle-large-outline)",
     snooze: "$(clock)",
     cancelSnooze: "$(play)",
     settings: "$(settings-gear)",
@@ -21,6 +21,8 @@ export const ACTION_LABELS = {
 
 export const SETTINGS_COMMAND = "workbench.action.openSettings";
 export const SETTINGS_QUERY = "verseAutoImports";
+
+const STATE_ICONS: Record<AutoImportState["kind"], string> = { on: ICONS.on, off: ICONS.off, snoozed: ICONS.snooze };
 
 interface HoverLink {
     label: string;
@@ -47,21 +49,9 @@ export function describeState(state: AutoImportState): string {
 /** The hover of the status bar item: the state, and the actions that fit it. */
 export function stateHover(state: AutoImportState): vscode.MarkdownString {
     const links = [...stateLinks(state), SETTINGS_LINK];
-    const hover = new vscode.MarkdownString(`${stateIcon(state)}Auto Import is ${describeState(state)}\n\n${links.map(renderLink).join("&nbsp;&nbsp;&nbsp;")}`, true);
+    const hover = new vscode.MarkdownString(`${STATE_ICONS[state.kind]} Auto Import is ${describeState(state)}\n\n${links.map(renderLink).join("&nbsp;&nbsp;&nbsp;")}`, true);
     hover.isTrusted = { enabledCommands: links.map((link) => link.command) };
     return hover;
-}
-
-function stateIcon(state: AutoImportState): string {
-    switch (state.kind) {
-        case "on":
-            return `${ICONS.on} `;
-        case "snoozed":
-            return `${ICONS.snooze} `;
-        case "off":
-            // The menu shows "off" as the missing tick, and one line has nothing to align with.
-            return "";
-    }
 }
 
 function stateLinks(state: AutoImportState): HoverLink[] {

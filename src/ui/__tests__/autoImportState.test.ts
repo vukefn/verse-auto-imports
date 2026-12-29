@@ -25,7 +25,7 @@ describe("stateHover", () => {
     it("offers to turn auto import on while it is off", () => {
         const [state, links] = stateHover({ kind: "off" }).value.split("\n\n");
 
-        expect(state).toMatch(/Auto Import is off$/);
+        expect(state).toBe(`${ICONS.off} Auto Import is off`);
         expect(links).toBe(`[${ICONS.on} Turn On](command:verseAutoImports.toggleAutoImport)${GAP}${SETTINGS_LINK}`);
     });
 
