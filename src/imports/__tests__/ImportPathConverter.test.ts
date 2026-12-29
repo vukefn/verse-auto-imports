@@ -646,6 +646,12 @@ describe("ImportPathConverter with the compiler's answers", () => {
                 expect((await toAbsolute(live)).conversions).toMatchObject([{ isAmbiguous: true, doubt: "outdated", possiblePaths: [`${PROJECT}/Systems/Shop`, `${PROJECT}/Shop`] }]);
             });
 
+            it("keeps the path of another package in the pick", async () => {
+                const live = new LiveDocument(["using { Shop }"], { Shop: { path: "/other@fortnite.com/other/Shop" } }, { folders: ["Shop"] });
+
+                expect((await toAbsolute(live)).conversions).toMatchObject([{ isAmbiguous: true, possiblePaths: [`${PROJECT}/Shop`, "/other@fortnite.com/other/Shop"] }]);
+            });
+
             it("does not offer a module that is gone, nor a class that the compiler dropped", async () => {
                 const old = ambiguity("Shop", "/Fortnite.com/Shop", `${PROJECT}/Systems/Economy/Shop`, `${PROJECT}/Systems/Shop`);
                 const live = new LiveDocument(
@@ -656,6 +662,21 @@ describe("ImportPathConverter with the compiler's answers", () => {
 
                 expect((await toAbsolute(live)).conversions).toMatchObject([{ isAmbiguous: true, doubt: "outdated", possiblePaths: [`${PROJECT}/Systems/Shop`] }]);
             });
+        });
+
+        it.each<[string, string | null, string]>([
+            ["another plugin", PROJECT, "C:/Project/Plugins/Other/Content/a.verse"],
+            ["a workspace without a project file", null, LiveDocument.FILE],
+        ])("checks the answer in %s by the path that the compiler gives", async (_place, projectVersePath, file) => {
+            const inPlugin = file.includes("Plugins") ? "../Plugins/Other/Content/" : "";
+            const meanings = { Shop: { path: "/other@fortnite.com/other/Shop" } };
+            const convert = (files: Record<string, string>) => {
+                const live = new LiveDocument(["using { Shop }"], meanings, { files: Object.fromEntries(Object.entries(files).map(([name, text]) => [inPlugin + name, text])) }, file);
+                return settle(startAbsolute(converterFor(projectVersePath), live));
+            };
+
+            expect((await convert({ "Shop/a.verse": "" })).conversions).toMatchObject([{ isAmbiguous: false, convertedImport: "using { /other@fortnite.com/other/Shop }" }]);
+            expect((await convert({ "Store/a.verse": "" })).conversions).toMatchObject([{ isAmbiguous: true, doubt: "outdated" }]);
         });
 
         it("asks in a file outside Content, where it cannot check the answer", async () => {

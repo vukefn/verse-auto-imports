@@ -25,7 +25,7 @@ export function serveFiles(files: Record<string, string>): void {
     });
     jest.mocked(vscode.workspace.fs.readDirectory).mockImplementation(async ({ fsPath }) => {
         const folder = inContent(fsPath);
-        const below = Object.keys(files).filter((file) => !file.startsWith("..") && isBelow(file, folder));
+        const below = Object.keys(files).filter((file) => isBelow(file, folder) && !(folder === "" && file.startsWith("..")));
         if (below.length === 0 && folder !== "") throw new Error("ENOENT");
         const names = below.map((file) => file.slice(folder === "" ? 0 : folder.length + 1).split("/"));
         return [...new Map(names.map(([name, ...rest]) => [name, rest.length > 0 ? vscode.FileType.Directory : vscode.FileType.File]))];

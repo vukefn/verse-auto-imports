@@ -1,4 +1,4 @@
-import { findExplicitModuleDeclarations } from "../moduleDeclarations";
+import { findExplicitModuleDeclarations, moduleMemberLines } from "../moduleDeclarations";
 
 describe("findExplicitModuleDeclarations", () => {
     it("finds the colon form", () => {
@@ -182,5 +182,18 @@ describe("findExplicitModuleDeclarations", () => {
 
     it("does not match a name that only starts with module", () => {
         expect(findExplicitModuleDeclarations("Inventory := modulex\n")).toEqual([]);
+    });
+});
+
+describe("moduleMemberLines", () => {
+    it.each([
+        ["a colon body, up to the next line at its own indentation", "A := module:\n    X:int = 1\n\n    c := class:\n        Y:int = 1\nZ:int = 1\n", ["X:int = 1", "c := class:"]],
+        ["a braced body, up to its brace", "A := module {\n    X:int = 1\n    c := class { Y:int = 1 }\n}\nZ:int = 1\n", ["X:int = 1", "c := class { Y:int = 1 }"]],
+        ["a body on the line of the declaration", "A := module { X:int = 1 }\nZ:int = 1\n", ["X:int = 1"]],
+        ["the dotted form", "A := module. X:int = 1\nZ:int = 1\n", ["X:int = 1"]],
+        ["an empty body", "A := module {}\n", []],
+        ["a body without its closing brace", "A := module {\n    X:int = 1\n", ["X:int = 1"]],
+    ])("reads %s", (_name, content, members) => {
+        expect(moduleMemberLines(content, findExplicitModuleDeclarations(content)[0])).toEqual(members);
     });
 });

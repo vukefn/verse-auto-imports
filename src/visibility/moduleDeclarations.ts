@@ -4,7 +4,7 @@
  * specifier in place. No VS Code dependencies.
  */
 
-import { countBraces, indentOf, maskCommentsAndStrings } from "../utils/verseText";
+import { countBraces, indentOf, maskCommentsAndStrings, scanBraces } from "../utils/verseText";
 
 /**
  * A declaration in any of the three styles a macro body is written in:
@@ -193,6 +193,24 @@ export function findExplicitModuleDeclarations(content: string): ModuleDeclarati
     }
 
     return declarations;
+}
+
+/**
+ * The first line of each definition directly in the body of a module, without
+ * its indentation. The first of them sets the indentation of all.
+ *
+ * @param searchable The text that has the declaration, with its comments and strings masked.
+ */
+export function moduleMemberLines(searchable: string, { bodyStyle, bodyStart, insertionPoint }: ModuleDeclaration): string[] {
+    const isBraced = bodyStyle === "{";
+    const { closedAt } = isBraced ? scanBraces(searchable, bodyStart, searchable.length, 1) : { closedAt: -1 };
+    const [onDeclarationLine, ...below] = searchable.slice(bodyStart, closedAt === -1 ? undefined : closedAt).split(/\r?\n/);
+    const written = below.filter((line) => line.trim() !== "");
+    const declarationIndent = indentOf(searchable, searchable.lastIndexOf("\n", insertionPoint - 1) + 1);
+    const end = isBraced ? -1 : written.findIndex((line) => indentOf(line, 0) <= declarationIndent);
+    const body = end === -1 ? written : written.slice(0, end);
+    const members = body.filter((line) => indentOf(line, 0) === indentOf(body[0], 0));
+    return [onDeclarationLine, ...members].map((line) => line.trim()).filter((line) => line !== "");
 }
 
 /**

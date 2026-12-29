@@ -104,6 +104,24 @@ describe("presentMeanings", () => {
         expect((await meaningOf("using { Shop }"))?.others).toEqual(isOther ? [`${PROJECT}/Systems/Shop`] : []);
     });
 
+    it.each<[string, Record<string, string>, string[]]>([
+        ["a class", { "Other/a.verse": "Near := module:\n    Shop := class:\n        Count:int = 1\n" }, ["Shop"]],
+        ["a class in a second part of the module", { "Other/Near/a.verse": NOTHING, "Other/a.verse": "Near := module {\n    Shop := class {}\n}\n" }, ["Shop"]],
+        ["an asset class", { "../Digests/mygame-Assets.digest.verse": `Other := module:\n    Near := module:\n        (${PROJECT}/Other/Near:)Shop<scoped {${PROJECT}}> := class:\n` }, ["Shop"]],
+        ["a field of a class", { "Other/a.verse": "Near := module:\n    store := class:\n        Shop:int = 1\n" }, []],
+        ["a definition after the module", { "Other/a.verse": "Near := module:\n    Count:int = 1\nShop:int = 1\n" }, []],
+    ])("looks for other definitions in an imported module: %s", async (_name, present, expected) => {
+        Object.assign(files, present);
+
+        expect((await meaningOf(`using { ${PROJECT}/Other/Near }`, "using { Shop }"))?.others).toEqual(expected.map((name) => `${PROJECT}/Other/Near/${name}`));
+    });
+
+    it("follows an alias inside a module", async () => {
+        Object.assign(files, { "Other/a.verse": `Near := module:\n    Shop := import(${PROJECT}/Store)\n` });
+
+        expect(await modulesOf(`using { ${PROJECT}/Other/Near }`, "using { Shop }")).toEqual(["/Store"]);
+    });
+
     it("takes the unsaved text of the editor, and the disk for a file without unsaved changes", async () => {
         Object.assign(files, { "a.verse": SHOP, "b.verse": NOTHING });
         const saved = { ...unsavedDocument("a.verse", NOTHING), isDirty: false };

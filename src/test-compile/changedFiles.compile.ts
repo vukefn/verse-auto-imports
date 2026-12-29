@@ -6,7 +6,7 @@ import { PROJECT_VERSE_PATH, VerseSources } from "./verseProject";
 const PROJECT = PROJECT_VERSE_PATH;
 
 /** Each case works in a folder of its own, where the module `<folder>Shelf` moves from `<folder>Old` to `<folder>New` or gets a namesake there. */
-const FOLDERS = ["Start", "Opened", "Series", "Lookup", "Moved", "Swapped", "Restored", "Held", "Typed", "Added", "Rewritten", "Gone", "Second", "Assets", "Near"];
+const FOLDERS = ["Start", "Opened", "Series", "Lookup", "Moved", "Swapped", "Restored", "Held", "Typed", "Added", "Rewritten", "Gone", "Second", "Assets", "Near", "Kind"];
 
 const shelfOf = (folder: string) => lines(`${folder}Shelf<public> := module:`, `    ${folder}Count<public>:int = 1`);
 const other = (folder: string, name: string) => lines(`${folder}${name}Count<public>:int = 1`);
@@ -144,6 +144,15 @@ const CASES: ConversionCase[] = [
         text: lines(`using { ${PROJECT}/Second/SecondNew }`, `using { ${PROJECT}/Second/SecondOld }`),
         becomes: lines("using { SecondNew }", `using { ${PROJECT}/Second/SecondOld }`),
         declined: [/'SecondOld' could also mean .*\/Second\/SecondNew\/SecondOld\./],
+    },
+    {
+        name: "a module that got a class as a namesake inside an imported module",
+        to: "relative",
+        folder: "Kind",
+        change: (live) => live.type(newFile("Kind"), lines("KindHolder<public> := module:", "    KindOld<public> := class {}")),
+        text: lines(`using { ${PROJECT}/Kind/KindNew/KindHolder }`, `using { ${PROJECT}/Kind/KindOld }`),
+        becomes: lines("using { KindNew.KindHolder }", `using { ${PROJECT}/Kind/KindOld }`),
+        declined: [/'KindOld' could also mean .*\/Kind\/KindNew\/KindHolder\/KindOld\./],
     },
     {
         name: "a folder that got a namesake in a new folder",

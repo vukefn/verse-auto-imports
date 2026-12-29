@@ -2,7 +2,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 import { logger } from "../utils";
 import { maskCommentsAndStrings } from "../utils/verseText";
-import { findExplicitModuleDeclarations } from "../visibility/moduleDeclarations";
+import { findExplicitModuleDeclarations, moduleMemberLines } from "../visibility/moduleDeclarations";
 import { LINE_SPLIT, scanModuleAliases, scanModuleImports } from "./ImportScanner";
 import { isInProject, nameInPath, pathSegments, referenceSegments } from "./importPaths";
 import { ProjectRoot } from "./relativeForm";
@@ -81,15 +81,16 @@ function openVerseFiles(): vscode.TextDocument[] {
     return vscode.workspace.textDocuments.filter(({ uri }) => uri.scheme === "file" && uri.fsPath.endsWith(".verse"));
 }
 
-/** What one Verse file declares for the module that its folder is. */
-interface Source {
-    /** The chain of each `module` in the file, joined with "/". */
-    modules: ReadonlySet<string>;
-    /** The path that each module alias of the file stands for. */
+/** What one part of a module defines. */
+interface ModulePart {
+    /** The first line of each definition, without comments and strings. */
+    definitions: readonly string[];
+    /** The path that each module alias stands for. */
     aliases: ReadonlyMap<string, string>;
-    /** The text without its comments and strings. */
-    code: string;
 }
+
+/** What one Verse file has: a part of its folder's module at "", and of each explicit module at its names, joined with "/". */
+type Source = ReadonlyMap<string, ModulePart>;
 
 interface Folder {
     path: string;
@@ -108,7 +109,7 @@ interface Folder {
  */
 class PresentModules {
     private readonly folders = new Map<string, Promise<Folder | undefined>>();
-    private assetModules: Promise<ReadonlySet<string>> | undefined;
+    private assets: Promise<Source[]> | undefined;
     private readonly unsaved = openVerseFiles().filter(({ isDirty }) => isDirty);
 
     constructor(
@@ -152,35 +153,38 @@ class PresentModules {
         );
     }
 
-    /** Whether a file of a folder module defines `name` as something other than a module. The server alone knows the definitions inside an explicit module. */
+    /** Whether a module of the project defines `name` as something other than a module. */
     private async definesOther(name: string, scope: string): Promise<boolean> {
-        if (!this.isOwn(scope)) return false;
-        const definition = new RegExp(`^(?:var(?:<[^<>]*>)*\\s+)?(?:\\([^()]*:\\)\\s*)?${name.replace(/[^\w]/g, "\\$&")}(?:\\s*<[^<>]*>)*\\s*(?!:=\\s*(?:module|import)\\b)[:(]`, "m");
-        const folder = await this.folderAt(this.namesInProject(scope));
-        return !!folder?.sources.some(({ code }) => definition.test(code));
+        const definition = new RegExp(`^(?:var(?:<[^<>]*>)*\\s+)?(?:\\([^()]*:\\)\\s*)?${name.replace(/[^\w]/g, "\\$&")}(?:\\s*<[^<>]*>)*\\s*(?!:=\\s*(?:module|import)\\b)[:(]`);
+        return (await this.partsOf(scope)).some(({ definitions }) => definitions.some((line) => definition.test(line)));
     }
 
     /** The module `name` of a scope, and the ones that an alias `name` in it stands for. */
     private async modulesNamed(name: string, scope: string): Promise<string[]> {
         const module = `${scope}/${name}`;
         const own = (await this.isDeclared(module)) ? [module] : [];
-        if (!this.isOwn(scope)) return own;
-        const folder = await this.folderAt(this.namesInProject(scope));
-        return [...own, ...(folder?.sources.flatMap(({ aliases }) => aliases.get(name) ?? []) ?? []).map((aliased) => this.inOneSpelling(aliased))];
+        return [...own, ...(await this.partsOf(scope)).flatMap(({ aliases }) => aliases.get(name) ?? []).map((aliased) => this.inOneSpelling(aliased))];
+    }
+
+    /** The parts that the files and the assets digest have of a module. None for one outside the project. */
+    private async partsOf(module: string): Promise<ModulePart[]> {
+        if (!this.isOwn(module)) return [];
+
+        const names = this.namesInProject(module);
+        const parts: ModulePart[] = [];
+        // The outer names can be folders, and the others modules in a file of the last one.
+        for (let depth = 0; depth <= names.length; depth++) {
+            const folder = await this.folderAt(names.slice(0, depth));
+            const chain = names.slice(depth).join("/");
+            parts.push(...(folder?.sources ?? []).flatMap((source) => source.get(chain) ?? []));
+        }
+        this.assets ??= this.readAssets();
+        return [...parts, ...(await this.assets).flatMap((source) => source.get(names.join("/")) ?? [])];
     }
 
     private async isDeclared(module: string): Promise<boolean> {
         if (!this.isOwn(module)) return this.isListed(module);
-
-        const names = this.namesInProject(module);
-        // The outer names can be folders, and the others modules in a file of the last one.
-        for (let depth = 0; depth < names.length; depth++) {
-            const folder = await this.folderAt(names.slice(0, depth));
-            const chain = names.slice(depth).join("/");
-            if (folder?.sources.some(({ modules }) => modules.has(chain))) return true;
-        }
-        this.assetModules ??= this.readAssetModules();
-        return (await this.assetModules).has(names.join("/")) || this.isFolderModule(names);
+        return (await this.partsOf(module)).length > 0 || this.isFolderModule(this.namesInProject(module));
     }
 
     /** Whether the server lists a module outside the project. Those are in digests of Epic, which do not change while VS Code is open. */
@@ -243,14 +247,14 @@ class PresentModules {
         }
     }
 
-    private async readAssetModules(): Promise<ReadonlySet<string>> {
+    private async readAssets(): Promise<Source[]> {
         const digests = await vscode.workspace.findFiles(ASSETS_DIGESTS, null);
         const texts = await Promise.all(digests.map(({ fsPath }) => readText(fsPath)));
         const own = texts.filter((text) => {
             const versePath = DIGEST_VERSE_PATH.exec(text)?.[1];
             return versePath === undefined || this.isOwn(versePath);
         });
-        return new Set(own.flatMap((text) => [...modulesIn(text)]));
+        return own.map(toSource);
     }
 
     private isOwn(module: string): boolean {
@@ -272,11 +276,15 @@ class PresentModules {
 }
 
 function toSource(text: string): Source {
-    return { modules: modulesIn(text), aliases: scanModuleAliases(text.split(LINE_SPLIT)), code: maskCommentsAndStrings(text) };
-}
-
-function modulesIn(text: string): ReadonlySet<string> {
-    return new Set(findExplicitModuleDeclarations(text).map(({ chain }) => chain.join("/")));
+    const searchable = maskCommentsAndStrings(text);
+    const partOf = (lines: string[]): ModulePart => ({ definitions: lines, aliases: scanModuleAliases(lines) });
+    const source = new Map([["", partOf(searchable.split(LINE_SPLIT).filter((line) => /^\S/.test(line)))]]);
+    // The parts of one module in one file add up.
+    for (const declaration of findExplicitModuleDeclarations(text)) {
+        const chain = declaration.chain.join("/");
+        source.set(chain, partOf([...(source.get(chain)?.definitions ?? []), ...moduleMemberLines(searchable, declaration)]));
+    }
+    return source;
 }
 
 function isBelow(folder: string, file: string): boolean {

@@ -1,4 +1,3 @@
-import * as path from "path";
 import * as vscode from "vscode";
 import { logger } from "../utils";
 import { ProjectPathHandler } from "../project";
@@ -6,7 +5,7 @@ import { askCompiler, CompilerAnswer, CompilerError, compilerErrors, isCompilerA
 import { CompileTracker } from "./CompileTracker";
 import { editFailureReason } from "./EditOutcome";
 import { ImportFormatter } from "./ImportFormatter";
-import { contentRelativeDirectory, definitionPathsIn, firstUnlexableSegment, isInProject, nameInPath, namesSameModule, pathSegments, referenceSegments } from "./importPaths";
+import { contentPlace, definitionPathsIn, firstUnlexableSegment, isInProject, isProjectContent, nameInPath, namesSameModule, pathSegments, referenceSegments } from "./importPaths";
 import { ConvertibleImport, LINE_SPLIT, scanConvertibleImports, scanModuleAliases } from "./ImportScanner";
 import { LineTracker } from "./LineTracker";
 import { presentMeanings, PresentMeaning, PresentMeanings } from "./PresentModules";
@@ -189,7 +188,7 @@ export class ImportPathConverter implements vscode.Disposable {
      */
     isBuiltinModule(importStatement: string): boolean {
         const path = this.extractPathFromImport(importStatement);
-        return path.startsWith("/") && EPIC_ROOTS.includes(pathSegments(path)[0]);
+        return path.startsWith("/") && isEpicPath(path);
     }
 
     /**
@@ -221,9 +220,13 @@ export class ImportPathConverter implements vscode.Disposable {
 
         await this.compileTracker.whenCompiled(COMPILE_TIMEOUT_MS);
 
-        const place = await this.placeOf(document.uri);
+        const knownPlace = await this.placeOf(document.uri);
+        let place = knownPlace;
         const symbols = new SymbolLookup(SYMBOL_LOOKUP_LIMIT_MS);
-        const readFiles = () => this.meaningsNow(document, relative, place, symbols);
+        const readFiles = () => {
+            place = typeof knownPlace === "string" ? (this.placeByAnswers(document.uri, answers) ?? knownPlace) : knownPlace;
+            return this.meaningsNow(document, relative, place, symbols);
+        };
         const positions = () => this.positionsOf(document, relative);
         // A name that reaches nothing has an error, so silence without any error
         // means that the server is still starting.
@@ -408,17 +411,29 @@ export class ImportPathConverter implements vscode.Disposable {
         return report;
     }
 
-    /** Where a file is, or the reason when it is under no Content root that the project's Verse path addresses. */
+    /** Where a file is, or the reason when it is under no Content folder that the project's Verse path addresses. */
     private async placeOf(documentUri: vscode.Uri): Promise<Place | string> {
         const versePath = await this.projectPathHandler.getProjectVersePath(documentUri);
         if (!versePath) return "No .uefnproject file was found for this file.";
 
+        const workspaceFolder = vscode.workspace.getWorkspaceFolder(documentUri)?.uri.fsPath;
+        const content = workspaceFolder === undefined ? null : contentPlace(workspaceFolder, documentUri.fsPath);
+        if (!content || !isProjectContent(content.contentFolder, workspaceFolder!, await this.projectPathHandler.getRootPluginName(documentUri))) {
+            return "This file is not in the project's Content folder.";
+        }
+        return toPlace(versePath, content);
+    }
+
+    /**
+     * Where a file is by the compiler's answers for its imports, for a file of
+     * which the project is not known. A Content folder has a path of two names,
+     * and an answer that is in another package fails the check of the files.
+     */
+    private placeByAnswers(documentUri: vscode.Uri, answers: readonly CompilerAnswer[]): Place | undefined {
         const workspaceFolder = vscode.workspace.getWorkspaceFolder(documentUri);
-        const directory = workspaceFolder && contentRelativeDirectory(workspaceFolder.uri.fsPath, documentUri.fsPath, await this.projectPathHandler.getRootPluginName(documentUri));
-        if (typeof directory !== "string") return "This file is not in the project's Content folder.";
-        const folders = directory.split("/").filter((folder) => folder !== "");
-        const contentFolder = path.resolve(path.dirname(documentUri.fsPath), ...folders.map(() => ".."));
-        return { scopePath: [versePath, ...folders].join("/"), project: { versePath, contentFolder } };
+        const content = workspaceFolder && contentPlace(workspaceFolder.uri.fsPath, documentUri.fsPath);
+        const answered = answers.find(({ path }) => path !== null && !isEpicPath(path))?.path;
+        return content && answered ? toPlace(`/${pathSegments(answered).slice(0, 2).join("/")}`, content) : undefined;
     }
 
     /** `importStatement` with another path, in the style the author wrote. */
@@ -503,6 +518,10 @@ function toLineReplacement({ originalImport, convertedImport, line }: ImportConv
     return { from: originalImport, to: comment ? `${convertedImport} ${comment}` : convertedImport, line };
 }
 
+function toPlace(versePath: string, { contentFolder, directory }: { contentFolder: string; directory: string }): Place {
+    return { scopePath: [versePath, ...directory.split("/").filter((folder) => folder !== "")].join("/"), project: { versePath, contentFolder } };
+}
+
 /** Whether the present files give an import the same modules as the compiler. */
 function agrees(form: AbsolutePaths, meanings: PresentMeanings, place: Place | string): boolean {
     if (typeof place === "string") return false;
@@ -519,10 +538,16 @@ function agrees(form: AbsolutePaths, meanings: PresentMeanings, place: Place | s
     );
 }
 
-/** What the user can pick from when the compiler and the present files do not agree: what the files give, or the compiler's paths when they give nothing. */
+/**
+ * What the user can pick from when the compiler and the present files do not
+ * agree: what the files give, and the compiler's paths when they give nothing.
+ * A path in a third package stays too, because the file itself can be in it.
+ */
 function pathsToConfirm(form: AbsolutePaths, meanings: PresentMeanings, place: Place | string): string[] {
     const present = modulesIn(meanings, form, place).filter((module) => module.isDeclared && isWritable(module));
-    return present.length > 0 ? present.map((module) => module.path) : form.paths;
+    if (present.length === 0 || typeof place === "string") return form.paths;
+    const elsewhere = form.paths.filter((candidate) => !isInProject(candidate, place.project.versePath) && !isEpicPath(candidate));
+    return [...new Set([...present.map((module) => module.path), ...elsewhere])];
 }
 
 /**
@@ -532,6 +557,10 @@ function pathsToConfirm(form: AbsolutePaths, meanings: PresentMeanings, place: P
  */
 function modulesIn({ modules }: PresentMeanings, { dropped }: AbsolutePaths, place: Place | string): PresentMeaning[] {
     return modules.filter((module) => module.path !== dropped || (typeof place !== "string" && isInProject(module.path, place.project.versePath)));
+}
+
+function isEpicPath(path: string): boolean {
+    return EPIC_ROOTS.includes(pathSegments(path)[0]);
 }
 
 function isWritable({ path }: { path: string }): boolean {

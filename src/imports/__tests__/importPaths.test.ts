@@ -1,5 +1,7 @@
+import * as path from "path";
 import {
-    contentRelativeDirectory,
+    contentPlace,
+    isProjectContent,
     definitionPath,
     definitionPathsIn,
     firstUnlexableSegment,
@@ -96,23 +98,27 @@ describe("relativeReference", () => {
     });
 });
 
-describe("contentRelativeDirectory", () => {
-    const ROOT = "/work/Project";
+describe("contentPlace and isProjectContent", () => {
+    const ROOT = path.resolve("/work/Project");
+    const directoryOf = (workspace: string, file: string, rootPlugin: string | null) => {
+        const place = contentPlace(path.join(ROOT, workspace), path.join(ROOT, file));
+        return place && { directory: place.directory, isOwn: isProjectContent(place.contentFolder, path.join(ROOT, workspace), rootPlugin) };
+    };
 
-    it.each([
-        ["Content/a.verse", null, ""],
-        ["Content/Systems/Shop/a.verse", null, "Systems/Shop"],
-        ["Content/Systems/Content/a.verse", null, "Systems/Content"],
-        ["a.verse", null, null],
-        ["Plugins/MyGame/Content/Systems/a.verse", "MyGame", "Systems"],
-        ["Plugins/Other/Content/Systems/a.verse", "MyGame", null],
-        ["Plugins/MyGame/Content/a.verse", null, null],
-        ["../Elsewhere/Content/a.verse", null, null],
-    ])("places %s with root plugin %s in %j", (file, rootPlugin, directory) => {
-        expect(contentRelativeDirectory(ROOT, `${ROOT}/${file}`, rootPlugin)).toBe(directory);
-    });
-
-    it("takes a workspace opened at Content itself as the root", () => {
-        expect(contentRelativeDirectory(`${ROOT}/Content`, `${ROOT}/Content/Systems/a.verse`, null)).toBe("Systems");
+    it.each<[string, string, string | null, { directory: string; isOwn: boolean } | null]>([
+        ["", "Content/a.verse", null, { directory: "", isOwn: true }],
+        ["", "Content/Systems/Shop/a.verse", null, { directory: "Systems/Shop", isOwn: true }],
+        ["", "Content/Systems/Content/a.verse", null, { directory: "Systems/Content", isOwn: true }],
+        ["", "a.verse", null, null],
+        ["", "Plugins/MyGame/Content/Systems/a.verse", "MyGame", { directory: "Systems", isOwn: true }],
+        ["", "Plugins/Other/Content/Systems/a.verse", "MyGame", { directory: "Systems", isOwn: false }],
+        ["", "Plugins/MyGame/Content/a.verse", null, { directory: "", isOwn: false }],
+        ["", "../Elsewhere/Content/a.verse", null, null],
+        ["Content", "Content/Systems/a.verse", null, { directory: "Systems", isOwn: true }],
+        ["Plugins/MyGame/Content", "Plugins/MyGame/Content/Systems/a.verse", null, { directory: "Systems", isOwn: true }],
+        ["Plugins/MyGame/Content", "Plugins/MyGame/Content/Systems/a.verse", "MyGame", { directory: "Systems", isOwn: true }],
+        ["Plugins/Other/Content", "Plugins/Other/Content/Systems/a.verse", "MyGame", { directory: "Systems", isOwn: false }],
+    ])("in the workspace folder '%s', places %s with root plugin %s", (workspace, file, rootPlugin, expected) => {
+        expect(directoryOf(workspace, file, rootPlugin)).toEqual(expected);
     });
 });
