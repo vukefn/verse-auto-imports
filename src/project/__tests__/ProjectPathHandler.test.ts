@@ -86,7 +86,7 @@ describe("ProjectPathHandler", () => {
             return typeof project === "string" ? project : JSON.stringify(project);
         }) as unknown as typeof fs.readFileSync);
 
-        handler = new ProjectPathHandler(vscode.window.createOutputChannel("test"));
+        handler = new ProjectPathHandler();
     });
 
     afterEach(() => {

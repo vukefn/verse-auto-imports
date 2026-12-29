@@ -14,6 +14,12 @@ npm run compile
 npm test
 ```
 
+Then update Epic's Verse extension in VS Code to its newest version, and compile the extension's edits with its language server. This finds a changed compiler message before the users do. It runs only on your machine, because CI has no server:
+
+```bash
+npm run test:compile
+```
+
 If a command fails, stop and fix the cause in its own pull request first.
 
 ## 2. Collect the pending changes

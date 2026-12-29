@@ -24,10 +24,7 @@ export class ImportCodeActionProvider implements vscode.CodeActionProvider {
      */
     static readonly providedCodeActionKinds: readonly vscode.CodeActionKind[] = [vscode.CodeActionKind.QuickFix];
 
-    constructor(
-        private outputChannel: vscode.OutputChannel,
-        private importHandler: ImportHandler,
-    ) {}
+    constructor(private importHandler: ImportHandler) {}
 
     /**
      * A quick fix for everything the diagnostics at this range suggest, or

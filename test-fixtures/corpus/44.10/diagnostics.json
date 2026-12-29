@@ -73,6 +73,68 @@
                 "suggestions": [],
                 "optimizePaths": []
             }
+        },
+        {
+            "id": "no-overload-with-suggestion",
+            "source": "captured",
+            "context": "error 3509; the overload that fits is in a module that is not imported",
+            "message": "No overload of the function `GetRandomFloat` matches the provided arguments (:type{0.000000},:type{1.000000})\nUsed inside function /vukefn@fortnite.com/CompileTest/Roll.\n Did you forget to specify using { /Verse.org/Random }",
+            "expected": {
+                "suggestions": [
+                    "using { /Verse.org/Random }"
+                ],
+                "optimizePaths": [
+                    "/Verse.org/Random"
+                ]
+            }
+        },
+        {
+            "id": "mixed-same-package-and-using-lists",
+            "source": "captured",
+            "context": "error 3506; both candidate kinds in one message, joined on the line of the last same-package path",
+            "message": "Unknown identifier `vector3`.\nUsed inside class /vukefn@fortnite.com/CompileTest/P.\n Did you mean any of: \nB1.vector3\nA1.vector3 or did you forget to specify one of:\nusing { /Verse.org/SpatialMath }\nusing { /UnrealEngine.com/Temporary/SpatialMath }",
+            "expected": {
+                "suggestions": [
+                    "using { B1 }",
+                    "using { A1 }",
+                    "using { /Verse.org/SpatialMath }",
+                    "using { /UnrealEngine.com/Temporary/SpatialMath }"
+                ],
+                "optimizePaths": []
+            }
+        },
+        {
+            "id": "mixed-same-package-and-using-single",
+            "source": "captured",
+            "context": "error 3506; the single-candidate form of the mixed shape",
+            "message": "Unknown identifier `GetRandomFloat`.\nUsed inside function /vukefn@fortnite.com/CompileTest/Roll.\n Did you mean Dice.GetRandomFloat or did you forget to specify using { /Verse.org/Random }",
+            "expected": {
+                "suggestions": [
+                    "using { Dice }",
+                    "using { /Verse.org/Random }"
+                ],
+                "optimizePaths": []
+            }
+        },
+        {
+            "id": "set-assignment-hint",
+            "source": "captured",
+            "context": "error 3653; `:=` on a variable that exists. An assignment hint, never an import problem",
+            "message": "The data (/vukefn@fortnite.com/CompileTest/F:)X in package CompileTest is ambiguous with the data (/vukefn@fortnite.com/CompileTest/F:)X in package CompileTest. Did you mean to write 'set X = ...'?",
+            "expected": {
+                "suggestions": [],
+                "optimizePaths": []
+            }
+        },
+        {
+            "id": "inaccessible-all-references",
+            "source": "captured",
+            "context": "error 3593; two internal overloads of one function. It has no help sentence, so neither the import extractor nor the module-visibility quick fix may act on it",
+            "message": "All references to `Foo` are inaccessible from context `vukefn@fortnite.com.CompileTest.S.Roll` in module `S`.",
+            "expected": {
+                "suggestions": [],
+                "optimizePaths": []
+            }
         }
     ]
 }

@@ -38,7 +38,7 @@ describe("ProjectPathHandler.findAndParseProjectFile under concurrent invocation
             return JSON.stringify(PROJECT);
         }) as unknown as typeof fs.readFileSync);
 
-        handler = new ProjectPathHandler(vscode.window.createOutputChannel("test"));
+        handler = new ProjectPathHandler();
     });
 
     afterEach(() => {

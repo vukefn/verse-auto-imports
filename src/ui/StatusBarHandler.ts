@@ -28,7 +28,7 @@ export class StatusBarHandler {
     private snoozeInterval: NodeJS.Timeout | null = null;
     private readonly configListener: vscode.Disposable;
 
-    constructor(private outputChannel: vscode.OutputChannel) {
+    constructor() {
         this.statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, STATUS_BAR_PRIORITY);
         // Clicking the item invokes this id, which CommandsHandler registers.
         // The registration is pinned by the integration suite, this literal by
@@ -68,10 +68,8 @@ export class StatusBarHandler {
      * this against the autoImport setting; a snooze suppresses imports without
      * touching it, so neither answers the question alone.
      *
-     * Snooze state is deliberately in-memory only: it is ephemeral and
-     * time-boxed, so it must not outlive the extension host. Persisting it (or
-     * mirroring it into user settings) is what could leave auto imports off
-     * forever after a reload mid-snooze.
+     * Snooze state is in memory only, because a reload costs the user at most
+     * the rest of the snooze.
      */
     isSnoozeActive(): boolean {
         return this.snoozeEndTime !== null && Date.now() < this.snoozeEndTime;
@@ -279,7 +277,7 @@ export class StatusBarHandler {
             label: "$(output) View Output Logs",
             description: "Open extension output channel",
             action: () => {
-                this.outputChannel.show();
+                logger.showUserChannel();
             },
         });
 

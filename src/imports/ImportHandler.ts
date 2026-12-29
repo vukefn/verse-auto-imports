@@ -28,10 +28,10 @@ export class ImportHandler {
     private suggestionExtractor: ImportSuggestionExtractor;
     private documentEditor: ImportDocumentEditor;
 
-    constructor(private outputChannel: vscode.OutputChannel) {
+    constructor() {
         this.formatter = new ImportFormatter();
         this.suggestionExtractor = new ImportSuggestionExtractor(this.formatter);
-        this.documentEditor = new ImportDocumentEditor(outputChannel, this.formatter);
+        this.documentEditor = new ImportDocumentEditor(this.formatter);
     }
 
     /**

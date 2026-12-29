@@ -87,8 +87,6 @@ export class ProjectPathHandler {
     /** Whether {@link setupFileWatcher} is active, which gates all anchoring. */
     private watching = false;
 
-    constructor(private outputChannel: vscode.OutputChannel) {}
-
     /**
      * The parsed `.uefnproject` that owns `resource`, or the first one in the
      * workspace when nothing names a folder.

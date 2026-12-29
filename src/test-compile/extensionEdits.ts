@@ -20,7 +20,7 @@ export type ExtensionEdit = (text: string, project: EditedProject) => Promise<st
 /** The import the extension adds by itself when the compiler reports a missing one. */
 export const autoImport: ExtensionEdit = (text, project) =>
     withOpenDocument(text, project, async (document) => {
-        const handler = new DiagnosticsHandler(outputChannel(), newImportHandler(), () => false);
+        const handler = new DiagnosticsHandler(newImportHandler(), () => false);
         handler.setDelay(0);
         try {
             await handler.handle(document);
@@ -44,7 +44,7 @@ export const optimizeImports: ExtensionEdit = (text, project) =>
 export const replaceWithQualifiedName: ExtensionEdit = (text, project) =>
     withOpenDocument(text, project, async (document) => {
         const importHandler = newImportHandler();
-        const provider = new ImportCodeActionProvider(outputChannel(), importHandler);
+        const provider = new ImportCodeActionProvider(importHandler);
         // The command reads no other collaborator.
         const commands = new CommandsHandler({ importHandler } as CommandsDependencies);
         const token = { isCancellationRequested: false } as vscode.CancellationToken;
@@ -128,11 +128,7 @@ function openDocument(uri: vscode.Uri): OpenDocument {
 }
 
 function newImportHandler(): ImportHandler {
-    return new ImportHandler(outputChannel());
-}
-
-function outputChannel(): vscode.OutputChannel {
-    return vscode.window.createOutputChannel("compile test");
+    return new ImportHandler();
 }
 
 /** Waits until the handler has no timer armed and no document in work. */

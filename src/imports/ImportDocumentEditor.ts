@@ -365,10 +365,7 @@ export class ImportDocumentEditor {
      */
     private readonly writes = new Map<string, Promise<void>>();
 
-    constructor(
-        private outputChannel: vscode.OutputChannel,
-        formatter: ImportFormatter,
-    ) {
+    constructor(formatter: ImportFormatter) {
         this.formatter = formatter;
     }
 

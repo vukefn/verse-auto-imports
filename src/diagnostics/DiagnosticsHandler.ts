@@ -40,7 +40,6 @@ export class DiagnosticsHandler {
     private disposed = false;
 
     constructor(
-        private outputChannel: vscode.OutputChannel,
         importHandler: ImportHandler,
         // Consulted when a debounce timer fires, not when it is scheduled, so
         // a snooze started, or a file closed, while a timer is already pending

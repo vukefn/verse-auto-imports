@@ -16,7 +16,7 @@ const provideFor = async (suggestions: ImportSuggestion[], message = "Unknown id
         extractQualifiedNameSuggestions: () => [],
         canMoveImportUp: () => false,
     } as unknown as ImportHandler;
-    const provider = new ImportCodeActionProvider({ appendLine: jest.fn() } as unknown as vscode.OutputChannel, importHandler);
+    const provider = new ImportCodeActionProvider(importHandler);
 
     const actions = await provider.provideCodeActions(
         { uri: { toString: () => "file:///Project/Content/Scripts/device.verse" } } as unknown as vscode.TextDocument,
@@ -74,8 +74,8 @@ describe("ImportCodeActionProvider quick fix titles", () => {
         }));
 
         try {
-            const importHandler = new ImportHandler({ appendLine: jest.fn() } as unknown as vscode.OutputChannel);
-            const provider = new ImportCodeActionProvider({ appendLine: jest.fn() } as unknown as vscode.OutputChannel, importHandler);
+            const importHandler = new ImportHandler();
+            const provider = new ImportCodeActionProvider(importHandler);
 
             const actions = await provider.provideCodeActions(
                 { uri: { toString: () => `${folder}device.verse` }, getText: () => "" } as unknown as vscode.TextDocument,
@@ -152,13 +152,10 @@ describe("ImportCodeActionProvider preferred action", () => {
 describe("ImportCodeActionProvider cancellation", () => {
     const driveWith = async (isCancellationRequested: boolean, diagnosticCount: number) => {
         const extractImportSuggestions = jest.fn().mockResolvedValue([]);
-        const provider = new ImportCodeActionProvider(
-            { appendLine: jest.fn() } as unknown as vscode.OutputChannel,
-            {
-                extractImportSuggestions,
-                extractQualifiedNameSuggestions: () => [],
-            } as unknown as ImportHandler,
-        );
+        const provider = new ImportCodeActionProvider({
+            extractImportSuggestions,
+            extractQualifiedNameSuggestions: () => [],
+        } as unknown as ImportHandler);
         const diagnostics = Array.from({ length: diagnosticCount }, () => ({
             message: "Unknown identifier `button_device`",
             range: { start: { line: 7 } },
@@ -176,10 +173,7 @@ describe("ImportCodeActionProvider cancellation", () => {
 
     it("asks for all diagnostics at one time", () => {
         const extractImportSuggestions = jest.fn().mockReturnValue(new Promise(() => {}));
-        const provider = new ImportCodeActionProvider(
-            { appendLine: jest.fn() } as unknown as vscode.OutputChannel,
-            { extractImportSuggestions, extractQualifiedNameSuggestions: () => [] } as unknown as ImportHandler,
-        );
+        const provider = new ImportCodeActionProvider({ extractImportSuggestions, extractQualifiedNameSuggestions: () => [] } as unknown as ImportHandler);
         const diagnostics = ["a", "b"].map((name) => ({ message: `Unknown identifier \`${name}\``, range: { start: { line: 7 } } }));
 
         void provider.provideCodeActions({} as vscode.TextDocument, {} as vscode.Range, { diagnostics } as unknown as vscode.CodeActionContext, {} as vscode.CancellationToken);
@@ -220,10 +214,9 @@ describe("ImportCodeActionProvider for a type that several imported modules decl
     });
 
     const actionsFor = async (messages: string[], textAtRange = "vector3", prepare?: (handler: ImportHandler) => void): Promise<vscode.CodeAction[]> => {
-        const outputChannel = { appendLine: jest.fn() } as unknown as vscode.OutputChannel;
-        const handler = new ImportHandler(outputChannel);
+        const handler = new ImportHandler();
         prepare?.(handler);
-        const actions = await new ImportCodeActionProvider(outputChannel, handler).provideCodeActions(
+        const actions = await new ImportCodeActionProvider(handler).provideCodeActions(
             { uri: vscode.Uri.file("/Project/Content/device.verse"), getText: () => textAtRange, lineAt: () => ({ text: LINE }) } as unknown as vscode.TextDocument,
             RANGE,
             { diagnostics: messages.map((message) => ({ message, range: RANGE })) } as unknown as vscode.CodeActionContext,
@@ -317,10 +310,9 @@ describe("ImportCodeActionProvider for a module that the resolver found", () => 
 
 describe("ImportCodeActionProvider for an import that needs an import below it (#545)", () => {
     const actionsFor = async (text: string): Promise<vscode.CodeAction[]> => {
-        const outputChannel = { appendLine: jest.fn() } as unknown as vscode.OutputChannel;
         const range = new vscode.Range(new vscode.Position(0, 8), new vscode.Position(0, 14));
         const message = "Unknown identifier `Random`. Did you forget to specify using { /Verse.org }";
-        const actions = await new ImportCodeActionProvider(outputChannel, new ImportHandler(outputChannel)).provideCodeActions(
+        const actions = await new ImportCodeActionProvider(new ImportHandler()).provideCodeActions(
             { uri: vscode.Uri.file("/Project/Content/device.verse"), eol: vscode.EndOfLine.LF, getText: () => text } as unknown as vscode.TextDocument,
             range,
             { diagnostics: [{ message, range }] } as unknown as vscode.CodeActionContext,

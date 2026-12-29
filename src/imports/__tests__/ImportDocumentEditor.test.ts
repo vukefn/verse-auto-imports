@@ -184,8 +184,7 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
     const curlySorted = { ...curlyNoSort, sortAlphabetically: true };
 
     beforeEach(() => {
-        const outputChannel = vscode.window.createOutputChannel("test");
-        editor = new ImportDocumentEditor(outputChannel, new ImportFormatter());
+        editor = new ImportDocumentEditor(new ImportFormatter());
     });
 
     it("returns null when there are no imports and nothing to add", () => {
@@ -1349,8 +1348,7 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
     const reportedOn = (statement: string, line: number, character = 0): ReadonlyMap<string, readonly { line: number; character: number }[]> => new Map([[statement, [{ line, character }]]]);
 
     beforeEach(() => {
-        const outputChannel = vscode.window.createOutputChannel("test");
-        editor = new ImportDocumentEditor(outputChannel, new ImportFormatter());
+        editor = new ImportDocumentEditor(new ImportFormatter());
         applyEditMock().mockClear();
     });
 
@@ -2693,7 +2691,7 @@ describe("import order in a file with absolute and relative imports", () => {
     let editor: ImportDocumentEditor;
 
     beforeEach(() => {
-        editor = new ImportDocumentEditor(vscode.window.createOutputChannel("test"), new ImportFormatter());
+        editor = new ImportDocumentEditor(new ImportFormatter());
         (vscode.workspace.applyEdit as unknown as jest.Mock).mockClear();
     });
 
@@ -2754,8 +2752,7 @@ describe("one conflict rule across both entry points", () => {
     const resolved = "using { Features }\nusing { Economy.Shop } <#> note\n    the marker body\nusing { Features2 }; X := 1\ncode()";
 
     beforeEach(() => {
-        const outputChannel = vscode.window.createOutputChannel("test");
-        editor = new ImportDocumentEditor(outputChannel, new ImportFormatter());
+        editor = new ImportDocumentEditor(new ImportFormatter());
         (vscode.workspace.applyEdit as unknown as jest.Mock).mockClear();
     });
 
@@ -2800,8 +2797,7 @@ describe("ImportDocumentEditor rewrite verification", () => {
     const applyEditMock = () => vscode.workspace.applyEdit as unknown as jest.Mock;
 
     beforeEach(() => {
-        const outputChannel = vscode.window.createOutputChannel("test");
-        editor = new ImportDocumentEditor(outputChannel, new ImportFormatter());
+        editor = new ImportDocumentEditor(new ImportFormatter());
         applyEditMock().mockClear();
     });
 
@@ -2955,8 +2951,7 @@ describe("ImportDocumentEditor.buildPreservedContent", () => {
     const defaults = { preferDotSyntax: false, sortAlphabetically: true, importGrouping: "none" };
 
     beforeEach(() => {
-        const outputChannel = vscode.window.createOutputChannel("test");
-        editor = new ImportDocumentEditor(outputChannel, new ImportFormatter());
+        editor = new ImportDocumentEditor(new ImportFormatter());
     });
 
     it("returns null for a path the document already imports", () => {
@@ -2988,8 +2983,7 @@ describe("ImportDocumentEditor.organizeImports carries the diagnostic evidence",
     let editor: ImportDocumentEditor;
 
     beforeEach(() => {
-        const outputChannel = vscode.window.createOutputChannel("test");
-        editor = new ImportDocumentEditor(outputChannel, new ImportFormatter());
+        editor = new ImportDocumentEditor(new ImportFormatter());
         (vscode.workspace.applyEdit as unknown as jest.Mock).mockClear();
     });
 
@@ -3026,8 +3020,7 @@ describe("ImportDocumentEditor.ensureEmptyLinesAfterImports", () => {
     const applyEditMock = () => vscode.workspace.applyEdit as unknown as jest.Mock;
 
     beforeEach(() => {
-        const outputChannel = vscode.window.createOutputChannel("test");
-        editor = new ImportDocumentEditor(outputChannel, new ImportFormatter());
+        editor = new ImportDocumentEditor(new ImportFormatter());
         applyEditMock().mockClear();
     });
 
@@ -3093,8 +3086,7 @@ describe("ImportDocumentEditor.computeEmptyLinesAfterImportsEdits", () => {
     }
 
     beforeEach(() => {
-        const outputChannel = vscode.window.createOutputChannel("test");
-        editor = new ImportDocumentEditor(outputChannel, new ImportFormatter());
+        editor = new ImportDocumentEditor(new ImportFormatter());
         (vscode.workspace.applyEdit as unknown as jest.Mock).mockClear();
     });
 
@@ -3217,7 +3209,7 @@ describe("ImportDocumentEditor.moveImportUp", () => {
     let editor: ImportDocumentEditor;
 
     beforeEach(() => {
-        editor = new ImportDocumentEditor(vscode.window.createOutputChannel("test"), new ImportFormatter());
+        editor = new ImportDocumentEditor(new ImportFormatter());
         applyEditMock().mockReset();
         applyEditMock().mockResolvedValue(true);
     });
@@ -3264,7 +3256,7 @@ describe("ImportDocumentEditor.replaceWithQualifiedName (#551)", () => {
     let editor: ImportDocumentEditor;
 
     beforeEach(() => {
-        editor = new ImportDocumentEditor(vscode.window.createOutputChannel("test"), new ImportFormatter());
+        editor = new ImportDocumentEditor(new ImportFormatter());
         applyEditMock().mockReset();
         applyEditMock().mockResolvedValue(true);
     });
@@ -3311,8 +3303,7 @@ describe("ImportDocumentEditor.replaceWithQualifiedName (#551)", () => {
 
 describe("ImportDocumentEditor.addImportToModule", () => {
     const applyEditMock = () => vscode.workspace.applyEdit as unknown as jest.Mock;
-    const add = (text: string, moduleChain = ["Outer"]) =>
-        new ImportDocumentEditor(vscode.window.createOutputChannel("test"), new ImportFormatter()).addImportToModule(fakeDocument(text), { importStatement: "using { Inner }", moduleChain });
+    const add = (text: string, moduleChain = ["Outer"]) => new ImportDocumentEditor(new ImportFormatter()).addImportToModule(fakeDocument(text), { importStatement: "using { Inner }", moduleChain });
 
     beforeEach(() => {
         applyEditMock().mockReset();
@@ -3418,8 +3409,7 @@ describe("ImportDocumentEditor write serialization", () => {
     };
 
     beforeEach(() => {
-        const outputChannel = vscode.window.createOutputChannel("test");
-        editor = new ImportDocumentEditor(outputChannel, new ImportFormatter());
+        editor = new ImportDocumentEditor(new ImportFormatter());
         trace = [];
         pendingApplies = [];
         applyEditMock().mockReset();

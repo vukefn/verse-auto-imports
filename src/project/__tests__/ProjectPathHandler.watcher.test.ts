@@ -87,7 +87,7 @@ describe("ProjectPathHandler project watching", () => {
         }) as unknown as typeof fs.readFileSync);
 
         createFileSystemWatcher.mockClear();
-        handler = new ProjectPathHandler(vscode.window.createOutputChannel("test"));
+        handler = new ProjectPathHandler();
     });
 
     afterEach(() => {

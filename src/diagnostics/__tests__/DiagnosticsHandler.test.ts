@@ -193,7 +193,7 @@ describe("DiagnosticsHandler auto-import suppression", () => {
 
     it("auto-imports when nothing suppresses it", async () => {
         const importHandler = makeImportHandler();
-        const handler = new DiagnosticsHandler(vscode.window.createOutputChannel("test"), importHandler, () => false);
+        const handler = new DiagnosticsHandler(importHandler, () => false);
         handler.setDelay(DELAY_MS);
 
         await handler.handle(makeDocument());
@@ -209,7 +209,7 @@ describe("DiagnosticsHandler auto-import suppression", () => {
             { message: "Unknown identifier `toString`.", range: { start: { line: 3 } } },
             { message: "Unknown identifier `button_device`.", range: { start: { line: 7 } } },
         ]);
-        const handler = new DiagnosticsHandler(vscode.window.createOutputChannel("test"), importHandler, () => false);
+        const handler = new DiagnosticsHandler(importHandler, () => false);
         handler.setDelay(DELAY_MS);
 
         await handler.handle(makeDocument());
@@ -224,7 +224,7 @@ describe("DiagnosticsHandler auto-import suppression", () => {
             { importStatement: "using { /UnrealEngine.com/Temporary/SpatialMath }", source: "error_message", confidence: "high", isConfigured: true },
             { importStatement: "using { /Verse.org/SpatialMath }", source: "error_message", confidence: "high" },
         ]);
-        const handler = new DiagnosticsHandler(vscode.window.createOutputChannel("test"), importHandler, () => false);
+        const handler = new DiagnosticsHandler(importHandler, () => false);
         handler.setDelay(DELAY_MS);
 
         await handler.handle(makeDocument());
@@ -240,7 +240,7 @@ describe("DiagnosticsHandler auto-import suppression", () => {
     it("does not auto-import when a snooze starts after the timer is scheduled", async () => {
         const importHandler = makeImportHandler();
         let snoozed = false;
-        const handler = new DiagnosticsHandler(vscode.window.createOutputChannel("test"), importHandler, () => snoozed);
+        const handler = new DiagnosticsHandler(importHandler, () => snoozed);
         handler.setDelay(DELAY_MS);
 
         await handler.handle(makeDocument());
@@ -272,7 +272,7 @@ describe("DiagnosticsHandler debounce keying", () => {
 
     it("does not let one file's diagnostics cancel a same-named file's pending timer", async () => {
         const importHandler = makeImportHandler();
-        const handler = new DiagnosticsHandler(vscode.window.createOutputChannel("test"), importHandler, () => false);
+        const handler = new DiagnosticsHandler(importHandler, () => false);
         handler.setDelay(DELAY_MS);
 
         const weaponsUtils = makeDocument(WEAPONS_UTILS);
@@ -297,7 +297,7 @@ describe("DiagnosticsHandler debounce keying", () => {
                 }),
         );
 
-        const handler = new DiagnosticsHandler(vscode.window.createOutputChannel("test"), importHandler, () => false);
+        const handler = new DiagnosticsHandler(importHandler, () => false);
         handler.setDelay(DELAY_MS);
 
         const weaponsUtils = makeDocument(WEAPONS_UTILS);
@@ -331,7 +331,7 @@ describe("DiagnosticsHandler.importNow", () => {
 
     it("imports at once while automatic imports are suppressed, and shows no message", async () => {
         const importHandler = makeImportHandler();
-        const handler = new DiagnosticsHandler(vscode.window.createOutputChannel("test"), importHandler, () => true);
+        const handler = new DiagnosticsHandler(importHandler, () => true);
 
         await expect(handler.importNow(makeDocument())).resolves.toEqual({ written: 1, needsChoice: false });
 
@@ -344,7 +344,7 @@ describe("DiagnosticsHandler.importNow", () => {
             { importStatement: "using { /UnrealEngine.com/Temporary/SpatialMath }", source: "error_message", confidence: "high" },
             { importStatement: "using { /Verse.org/SpatialMath }", source: "error_message", confidence: "high" },
         ]);
-        const handler = new DiagnosticsHandler(vscode.window.createOutputChannel("test"), importHandler, () => false);
+        const handler = new DiagnosticsHandler(importHandler, () => false);
 
         await expect(handler.importNow(makeDocument())).resolves.toEqual({ written: 0, needsChoice: true });
     });
@@ -359,7 +359,7 @@ describe("DiagnosticsHandler.importNow", () => {
             { importStatement: "using { GameUI }", source: "error_message", confidence: "high", isOneOfSeveralOwners: true },
         ]);
         (vscode.workspace.getConfiguration as jest.Mock).mockReturnValueOnce({ get: () => strategy });
-        const handler = new DiagnosticsHandler(vscode.window.createOutputChannel("test"), importHandler, () => false);
+        const handler = new DiagnosticsHandler(importHandler, () => false);
 
         await expect(handler.importNow(makeDocument())).resolves.toEqual({ written: 0, needsChoice });
         expect(importHandler.addImportsToDocument).not.toHaveBeenCalled();
@@ -374,7 +374,7 @@ describe("DiagnosticsHandler.importNow", () => {
         const moduleImport = { importStatement: "using { Inner }", moduleChain: ["Outer"] };
         (importHandler.extractImportSuggestions as jest.Mock).mockResolvedValue([{ ...moduleImport, source: "error_message", confidence: "high" }]);
         (vscode.languages.getDiagnostics as jest.Mock).mockReturnValueOnce(["A", "B"].map((name) => ({ message: `Unknown identifier \`${name}\`.`, range: { start: { line: 7 } } })));
-        const handler = new DiagnosticsHandler(vscode.window.createOutputChannel("test"), importHandler, () => false);
+        const handler = new DiagnosticsHandler(importHandler, () => false);
         const document = makeDocument();
 
         await expect(handler.importNow(document)).resolves.toEqual({ ...result, needsChoice: false });
@@ -387,14 +387,14 @@ describe("DiagnosticsHandler.importNow", () => {
         const suggestions = [{ importStatement: "using { A }" }, { importStatement: "using { B }", moduleChain: ["M"] }, { importStatement: "using { C }", moduleChain: ["M"] }];
         suggestions.forEach((suggestion) => (importHandler.extractImportSuggestions as jest.Mock).mockResolvedValueOnce([{ ...suggestion, source: "error_message", confidence: "high" }]));
         (vscode.languages.getDiagnostics as jest.Mock).mockReturnValueOnce(suggestions.map(() => ({ message: "Unknown identifier `x`.", range: { start: { line: 7 } } })));
-        const handler = new DiagnosticsHandler(vscode.window.createOutputChannel("test"), importHandler, () => false);
+        const handler = new DiagnosticsHandler(importHandler, () => false);
 
         await expect(handler.importNow(makeDocument())).resolves.toEqual({ written: 2, failed: { count: 1, reason: "rejected" }, needsChoice: false });
     });
 
     it("replaces the armed timer of the document", async () => {
         const importHandler = makeImportHandler();
-        const handler = new DiagnosticsHandler(vscode.window.createOutputChannel("test"), importHandler, () => false);
+        const handler = new DiagnosticsHandler(importHandler, () => false);
         handler.setDelay(DELAY_MS);
 
         await handler.handle(makeDocument());
@@ -413,7 +413,7 @@ describe("DiagnosticsHandler.importNow", () => {
                     releaseFirstImport = () => resolve(1);
                 }),
         );
-        const handler = new DiagnosticsHandler(vscode.window.createOutputChannel("test"), importHandler, () => false);
+        const handler = new DiagnosticsHandler(importHandler, () => false);
 
         const first = handler.importNow(makeDocument());
         const second = handler.importNow(makeDocument());
@@ -439,7 +439,7 @@ describe("DiagnosticsHandler, a change while the language server is asked", () =
         importHandler = makeImportHandler();
         (importHandler.extractImportSuggestions as jest.Mock).mockImplementationOnce(() => new Promise((resolve) => (answer = () => resolve([suggestion]))));
         isSuppressed = false;
-        handler = new DiagnosticsHandler(vscode.window.createOutputChannel("test"), importHandler, () => isSuppressed);
+        handler = new DiagnosticsHandler(importHandler, () => isSuppressed);
         handler.setDelay(DELAY_MS);
     });
 
@@ -500,7 +500,7 @@ describe("DiagnosticsHandler auto-import reporting", () => {
         const importHandler = makeImportHandler();
         (importHandler.addImportsToDocument as jest.Mock).mockResolvedValue(written);
 
-        const handler = new DiagnosticsHandler(vscode.window.createOutputChannel("test"), importHandler, () => false);
+        const handler = new DiagnosticsHandler(importHandler, () => false);
         handler.setDelay(DELAY_MS);
 
         await handler.handle(makeDocument());
@@ -527,7 +527,7 @@ describe("DiagnosticsHandler auto-import reporting", () => {
     it("shows an error when the import fails with an internal error (#558)", async () => {
         const importHandler = makeImportHandler();
         (importHandler.addImportsToDocument as jest.Mock).mockRejectedValue(new Error("scan failed"));
-        const handler = new DiagnosticsHandler(vscode.window.createOutputChannel("test"), importHandler, () => false);
+        const handler = new DiagnosticsHandler(importHandler, () => false);
         handler.setDelay(DELAY_MS);
 
         await handler.handle(makeDocument());
@@ -576,7 +576,7 @@ describe("DiagnosticsHandler teardown", () => {
 
     it("cancels a pending debounce timer on dispose", async () => {
         const importHandler = makeImportHandler();
-        const handler = new DiagnosticsHandler(vscode.window.createOutputChannel("test"), importHandler, () => false);
+        const handler = new DiagnosticsHandler(importHandler, () => false);
         handler.setDelay(DELAY_MS);
 
         await handler.handle(makeDocument());
@@ -602,7 +602,7 @@ describe("DiagnosticsHandler teardown", () => {
                 }),
         );
 
-        const handler = new DiagnosticsHandler(vscode.window.createOutputChannel("test"), importHandler, () => false);
+        const handler = new DiagnosticsHandler(importHandler, () => false);
         handler.setDelay(DELAY_MS);
 
         await handler.handle(makeDocument());
@@ -620,7 +620,7 @@ describe("DiagnosticsHandler teardown", () => {
         // handle, so a continuation can resume after teardown and put back
         // the very timer dispose just cancelled.
         const importHandler = makeImportHandler();
-        const handler = new DiagnosticsHandler(vscode.window.createOutputChannel("test"), importHandler, () => false);
+        const handler = new DiagnosticsHandler(importHandler, () => false);
         handler.setDelay(DELAY_MS);
 
         handler.dispose();

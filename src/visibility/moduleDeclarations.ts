@@ -9,8 +9,7 @@ import { countBraces, indentOf, maskCommentsAndStrings } from "../utils/verseTex
 /**
  * A declaration in any of the three styles a macro body is written in:
  * `module:`, `module { }` with the brace on that line or the next, and the
- * dotted `module. Inner := ...`. `>` is accepted after the keyword alongside
- * them.
+ * dotted `module. Inner := ...`.
  *
  * Group 1 is the declared name with any quoted suffix; group 2 is the whole
  * stacked specifier block, of which at most one entry is a visibility.
@@ -23,7 +22,7 @@ import { countBraces, indentOf, maskCommentsAndStrings } from "../utils/verseTex
  * edits a name that declares nothing and misses the module it was looking for.
  * The body still spans lines, because a `scoped{...}` list may be wrapped.
  */
-const MODULE_DECLARATION = /\b([A-Za-z_][A-Za-z0-9_]*(?:'[^']*')?)((?:\s*<[^<>]+>)*)\s*:=\s*module\s*[:>{.]/g;
+const MODULE_DECLARATION = /\b([A-Za-z_][A-Za-z0-9_]*(?:'[^']*')?)((?:\s*<[^<>]+>)*)\s*:=\s*module\s*[:{.]/g;
 
 /** One entry of a stacked specifier block, spelled as MODULE_DECLARATION's group 2 spells it. */
 const SPECIFIER_ENTRY = /<[^>]+>/g;
@@ -74,7 +73,7 @@ export interface ModuleDeclaration {
     insertionPoint: number;
 
     /** The character the declaration head ends at, naming its body style. */
-    bodyStyle: ":" | "{" | "." | ">";
+    bodyStyle: ":" | "{" | ".";
 
     /** Offset just past that character, where the body's own text begins. */
     bodyStart: number;
@@ -92,7 +91,7 @@ export interface ModuleDeclaration {
  * An enclosing module the scan is still inside, and what will close it.
  *
  * `closeDepth` is the brace depth just outside a braced body, and null when
- * indentation closes the entry instead - the colon, dotted and `>` forms.
+ * indentation closes the entry instead - the colon and dotted forms.
  * `line` is held because a declaration sharing its parent's line is inside it,
  * which is what the dotted chain means.
  */
@@ -205,8 +204,9 @@ export function findExplicitModuleDeclarations(content: string): ModuleDeclarati
  *
  * An entry that is only a bare identifier is reported rather than passed over,
  * because passing one over is indistinguishable from no specifier at all and a
- * caller then stacks its own beside it - two access levels on one definition,
- * which is error 3543. Callers refuse on every keyword but `public` and
+ * caller then stacks its own beside it. Two access levels on one definition do
+ * not compile: error 3543 for different levels, 3642 for the same one twice.
+ * Callers refuse on every keyword but `public` and
  * `internal`, so an ordinary attribute caught here costs a refusal the user can
  * act on, never a broken edit.
  */

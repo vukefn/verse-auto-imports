@@ -17,7 +17,6 @@ export class ImportCodeLensProvider implements vscode.CodeLensProvider {
     /** The pending hide timer per document; an entry exists only while one is armed. */
     private readonly hideTimers = new Map<string, NodeJS.Timeout>();
     private readonly isHoveringImport = new Map<string, boolean>();
-    private refreshTimeout: NodeJS.Timeout | null = null;
     private readonly disposables: vscode.Disposable[] = [];
 
     constructor(private readonly importPathConverter: ImportPathConverter) {
@@ -33,11 +32,6 @@ export class ImportCodeLensProvider implements vscode.CodeLensProvider {
 
             vscode.workspace.onDidChangeTextDocument((e) => {
                 if (e.document.languageId === "verse" && this.isHoveringImport.get(e.document.uri.toString())) {
-                    if (this.refreshTimeout) {
-                        clearTimeout(this.refreshTimeout);
-                        this.refreshTimeout = null;
-                    }
-
                     this._onDidChangeCodeLenses.fire();
                 }
             }),
@@ -246,11 +240,6 @@ export class ImportCodeLensProvider implements vscode.CodeLensProvider {
             disposable.dispose();
         }
         this.disposables.length = 0;
-
-        if (this.refreshTimeout) {
-            clearTimeout(this.refreshTimeout);
-            this.refreshTimeout = null;
-        }
 
         for (const timeout of this.hideTimers.values()) {
             clearTimeout(timeout);

@@ -74,42 +74,12 @@
             }
         },
         {
-            "id": "set-assignment-hint",
-            "source": "synthetic",
-            "context": "assignment hint, never an import problem; guards the greedy Did-you-mean fallback",
-            "message": "This variable can only be modified with 'set'. Did you mean to write 'set Foo.Bar = 1'?",
-            "expected": {
-                "suggestions": [],
-                "optimizePaths": []
-            }
-        },
-        {
             "id": "forget-one-of-two-paths",
             "source": "synthetic",
             "context": "ambiguous inline list; Optimize must not bulk-add both",
             "message": "Unknown identifier `thing`. Did you forget to specify one of:\nusing { /GameA/Combat }\nusing { /GameB/Combat }",
             "expected": {
                 "suggestions": ["using { /GameA/Combat }", "using { /GameB/Combat }"],
-                "optimizePaths": []
-            }
-        },
-        {
-            "id": "mixed-same-package-and-using-lists",
-            "source": "synthetic",
-            "context": "both candidate kinds in one message, joined inline so the last same-package path shares its line with the joiner; awaiting live capture",
-            "message": "Unknown identifier `Combat`.\nUsed inside module /vukefn@fortnite.com/VerseAutoImports/Scripts.\n Did you mean any of: \nSystems.Combat\nFeatures.Combat or did you forget to specify one of:\nusing { /GameA/Combat }\nusing { /GameB/Combat }",
-            "expected": {
-                "suggestions": ["using { Systems }", "using { Features }", "using { /GameA/Combat }", "using { /GameB/Combat }"],
-                "optimizePaths": []
-            }
-        },
-        {
-            "id": "mixed-same-package-and-using-single",
-            "source": "synthetic",
-            "context": "the single-candidate form of the mixed shape, joined the same way; awaiting live capture",
-            "message": "Unknown identifier `Combat`.\nUsed inside module /vukefn@fortnite.com/VerseAutoImports/Scripts.\n Did you mean Systems.Combat or did you forget to specify using { /GameA/Combat }",
-            "expected": {
-                "suggestions": ["using { Systems }", "using { /GameA/Combat }"],
                 "optimizePaths": []
             }
         },
@@ -141,16 +111,6 @@
             "source": "captured",
             "context": "error 3593 from a cross-branch import of an implicit folder module. No import fixes it, so extraction must stay empty; the module-visibility quick fix keys on the help sentence, which the compiler appends only for an internal module.",
             "message": "Invalid access of internal module `(/vukefn@fortnite.com/VerseAutoImports/Gadgets:)Tools` from module `/vukefn@fortnite.com/VerseAutoImports/Scripts`. Consider setting the module's access specifier to <public> to make it accessible from other modules within your project.",
-            "expected": {
-                "suggestions": [],
-                "optimizePaths": []
-            }
-        },
-        {
-            "id": "inaccessible-all-references",
-            "source": "synthetic",
-            "context": "the sibling shape under the same error code 3593, composed at a different call site and carrying no help sentence; awaiting live capture. Neither the import extractor nor the module-visibility quick fix may act on it.",
-            "message": "All references to `Tools` are inaccessible from context `/vukefn@fortnite.com/VerseAutoImports/Scripts/main` in module `/vukefn@fortnite.com/VerseAutoImports/Gadgets`.",
             "expected": {
                 "suggestions": [],
                 "optimizePaths": []

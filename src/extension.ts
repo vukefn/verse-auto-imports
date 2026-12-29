@@ -46,23 +46,17 @@ export function activate(context: vscode.ExtensionContext) {
     logger.info("Extension", `Verse Auto Imports ${environment.extensionVersion} is now active (${formatHostSummary(environment, sessionState)})`);
     logger.debug("Extension", "Settings at activation", sessionState.settings);
 
-    // Handlers take this channel but log through the `logger` singleton. The
-    // parameter survives from before the logger existed and is threaded down
-    // the whole handler tree; the only thing anyone does with it at the end is
-    // StatusBarHandler showing the channel.
-    const outputChannel = logger.getUserChannel();
-
     const config = settingsFor();
 
     logger.debug("Extension", "Creating handlers");
-    const projectPathHandler = new ProjectPathHandler(outputChannel);
-    const importHandler = new ImportHandler(outputChannel);
-    const statusBarHandler = new StatusBarHandler(outputChannel);
+    const projectPathHandler = new ProjectPathHandler();
+    const importHandler = new ImportHandler();
+    const statusBarHandler = new StatusBarHandler();
     const importPathConverter = new ImportPathConverter(projectPathHandler);
     context.subscriptions.push(importPathConverter);
-    const diagnosticsHandler = new DiagnosticsHandler(outputChannel, importHandler, (uri) => statusBarHandler.isSnoozeActive() || !DiagnosticsHandler.isStillEditable(uri));
+    const diagnosticsHandler = new DiagnosticsHandler(importHandler, (uri) => statusBarHandler.isSnoozeActive() || !DiagnosticsHandler.isStillEditable(uri));
     const importCodeLensProvider = new ImportCodeLensProvider(importPathConverter);
-    const moduleVisibilityWriter = new ModuleVisibilityWriter(outputChannel, projectPathHandler);
+    const moduleVisibilityWriter = new ModuleVisibilityWriter(projectPathHandler);
 
     const commandsDeps: CommandsDependencies = {
         importHandler,
@@ -88,7 +82,7 @@ export function activate(context: vscode.ExtensionContext) {
     // of it: registerCodeLensProvider disposes the registration only, leaving
     // the provider's own listeners and hide timers live after deactivation.
     context.subscriptions.push(
-        vscode.languages.registerCodeActionsProvider({ language: "verse" }, new ImportCodeActionProvider(outputChannel, importHandler), {
+        vscode.languages.registerCodeActionsProvider({ language: "verse" }, new ImportCodeActionProvider(importHandler), {
             providedCodeActionKinds: ImportCodeActionProvider.providedCodeActionKinds,
         }),
         vscode.languages.registerCodeActionsProvider({ language: "verse" }, new ModuleVisibilityCodeActionProvider(), {

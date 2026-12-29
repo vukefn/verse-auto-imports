@@ -153,14 +153,6 @@ export class Logger {
         this.debugChannel.clear();
     }
 
-    /**
-     * The user channel itself, for the callers that need to show it or hand it
-     * on. Logging goes through this class, not through the returned channel.
-     */
-    public getUserChannel(): vscode.OutputChannel {
-        return this.userChannel;
-    }
-
     public getBufferSize(): number {
         return this.logBuffer.length;
     }
