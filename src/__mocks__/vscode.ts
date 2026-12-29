@@ -216,6 +216,10 @@ class RelativePattern {
         public readonly base: unknown,
         public readonly pattern: string,
     ) {}
+
+    get baseUri(): unknown {
+        return (this.base as { uri?: unknown }).uri ?? this.base;
+    }
 }
 
 class Disposable {
@@ -326,6 +330,7 @@ const workspace = {
             .filter(({ root }) => normalized === root || normalized.startsWith(`${root}/`))
             .sort((a, b) => b.root.length - a.root.length)[0]?.folder;
     }),
+    textDocuments: [],
     // Rejecting is the "no such file" answer, which is what production code
     // reads a missing file as. A resolving default would make an absent
     // definitions file look like an empty existing one.

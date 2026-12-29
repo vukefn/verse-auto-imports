@@ -26,6 +26,8 @@ export type VerseSources = Readonly<Record<string, string>>;
 /** A Verse project on disk, laid out as UEFN writes one. */
 export interface VerseProject {
     contentFolder: string;
+    /** What UEFN generates for the project's assets. */
+    assetsDigestFile: string;
     /** The folders UEFN lists in the workspace file it opens VS Code with. */
     workspaceFolders: { name: string; uri: string }[];
 }
@@ -60,7 +62,8 @@ function writeProject(root: string, sources: VerseSources, assetsDigest: string)
         fs.writeFileSync(file, text);
     }
 
-    fs.writeFileSync(path.join(assetsFolder, `${PROJECT_NAME}-Assets.digest.verse`), assetsDigest);
+    const assetsDigestFile = path.join(assetsFolder, `${PROJECT_NAME}-Assets.digest.verse`);
+    fs.writeFileSync(assetsDigestFile, assetsDigest);
 
     // A package is a folder, and a file found twice declares everything twice,
     // so each digest gets a folder of its own.
@@ -80,6 +83,7 @@ function writeProject(root: string, sources: VerseSources, assetsDigest: string)
 
     return {
         contentFolder,
+        assetsDigestFile,
         workspaceFolders: [
             { name: `${PROJECT_VERSE_PATH} (${PROJECT_NAME})`, folder: contentFolder },
             { name: `${PROJECT_VERSE_PATH} (${assetsPackage})`, folder: assetsFolder },

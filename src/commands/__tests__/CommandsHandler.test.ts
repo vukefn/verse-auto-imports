@@ -532,6 +532,14 @@ describe("CommandsHandler path conversion", () => {
         expect(statusMessages()).toHaveLength(1);
     });
 
+    it("says in the pick that a single path may be out of date", async () => {
+        const { handler } = makeConversionHandler({ conversions: [{ ...ambiguousConversion(), possiblePaths: [ABSOLUTE_PATH], canBeOutdated: true }] });
+
+        await handler.convertToFullPath(makeDocument(), "using { Gadgets.Tools }", 4);
+
+        expect(vscode.window.showQuickPick).toHaveBeenCalledWith([{ label: ABSOLUTE_PATH, path: ABSOLUTE_PATH }], expect.objectContaining({ title: "Path may be out of date" }));
+    });
+
     it("writes the conversion in the turn that resolved it", async () => {
         const { handler, converter } = makeConversionHandler({ conversions: [makeConversion()] });
         let inTurn = false;

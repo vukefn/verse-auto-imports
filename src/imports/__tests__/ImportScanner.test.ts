@@ -1367,32 +1367,35 @@ describe("scanConvertibleImports", () => {
 });
 
 describe("scanModuleAliases", () => {
-    it("reads the name a file binds with import(...)", () => {
-        expect(scanModuleAliases(["Utils := import(/MyGame/Utilities)", "code()"])).toEqual(new Set(["Utils"]));
+    it("reads the name a file binds with import(...), and its path", () => {
+        expect(scanModuleAliases(["Utils := import(/MyGame/Utilities)", "code()"])).toEqual(new Map([["Utils", "/MyGame/Utilities"]]));
     });
 
     it("reads an alias carrying an access specifier", () => {
-        expect(scanModuleAliases(["Utils<public> := import(/MyGame/Utilities)"])).toEqual(new Set(["Utils"]));
+        expect(scanModuleAliases(["Utils<public> := import(/MyGame/Utilities)"])).toEqual(new Map([["Utils", "/MyGame/Utilities"]]));
     });
 
     it("reads an alias declared after a definition on the same line", () => {
         // `;` separates definitions in a scope exactly as a newline does, so an
         // alias need not open its line.
-        expect(scanModuleAliases(["MyVal := 5; Utils := import(/MyGame/Utilities)"])).toEqual(new Set(["Utils"]));
+        expect(scanModuleAliases(["MyVal := 5; Utils := import(/MyGame/Utilities)"])).toEqual(new Map([["Utils", "/MyGame/Utilities"]]));
     });
 
     it("reads every alias a file declares", () => {
         const lines = ["Utils := import(/MyGame/Utilities)", "Gfx := import(/MyGame/Graphics)", "code()"];
-        expect(scanModuleAliases(lines)).toEqual(new Set(["Utils", "Gfx"]));
+        expect([...scanModuleAliases(lines)]).toEqual([
+            ["Utils", "/MyGame/Utilities"],
+            ["Gfx", "/MyGame/Graphics"],
+        ]);
     });
 
     it("declares nothing from a commented-out alias", () => {
-        expect(scanModuleAliases(["# Utils := import(/MyGame/Utilities)", "code()"])).toEqual(new Set());
-        expect(scanModuleAliases(["<#", "Utils := import(/MyGame/Utilities)", "#>", "code()"])).toEqual(new Set());
+        expect(scanModuleAliases(["# Utils := import(/MyGame/Utilities)", "code()"])).toEqual(new Map());
+        expect(scanModuleAliases(["<#", "Utils := import(/MyGame/Utilities)", "#>", "code()"])).toEqual(new Map());
     });
 
     it("declares nothing from an alias written as string text", () => {
-        expect(scanModuleAliases(['Doc := "Utils := import(/MyGame/Utilities)"', "code()"])).toEqual(new Set());
+        expect(scanModuleAliases(['Doc := "Utils := import(/MyGame/Utilities)"', "code()"])).toEqual(new Map());
     });
 
     // Nothing replaces a removed comment, so the code of this line starts with
@@ -1400,28 +1403,28 @@ describe("scanModuleAliases", () => {
     // raw line drops a column-0 alias, and a dropped alias leaves the `using`
     // naming it open to being rewritten as a path.
     it("reads an alias written after a closed comment on its own line", () => {
-        expect(scanModuleAliases(["<# note #>Utils := import(/MyGame/Utilities)", "code()"])).toEqual(new Set(["Utils"]));
+        expect(scanModuleAliases(["<# note #>Utils := import(/MyGame/Utilities)", "code()"])).toEqual(new Map([["Utils", "/MyGame/Utilities"]]));
     });
 
     it("reads an alias carrying a trailing comment", () => {
-        expect(scanModuleAliases(["Utils := import(/MyGame/Utilities) # the shop helpers", "code()"])).toEqual(new Set(["Utils"]));
+        expect(scanModuleAliases(["Utils := import(/MyGame/Utilities) # the shop helpers", "code()"])).toEqual(new Map([["Utils", "/MyGame/Utilities"]]));
     });
 
     // An alias inside a module body binds in that module's scope, so it is not
     // what a column-0 `using` names.
     it("declares nothing from an alias indented inside a module body", () => {
-        expect(scanModuleAliases(["MyModule := module:", "    Utils := import(/MyGame/Utilities)"])).toEqual(new Set());
+        expect(scanModuleAliases(["MyModule := module:", "    Utils := import(/MyGame/Utilities)"])).toEqual(new Map());
     });
 
     it("declares nothing from a line that aliases no module", () => {
         // The argument must be a path literal, which is absolute, so neither of
         // these names a module to alias.
-        expect(scanModuleAliases(["Utils := import(MyGame.Utilities)"])).toEqual(new Set());
-        expect(scanModuleAliases(["Utils := import(Utilities)"])).toEqual(new Set());
+        expect(scanModuleAliases(["Utils := import(MyGame.Utilities)"])).toEqual(new Map());
+        expect(scanModuleAliases(["Utils := import(Utilities)"])).toEqual(new Map());
         // A dotted left side is refused outright by the compiler.
-        expect(scanModuleAliases(["Outer.Utils := import(/MyGame/Utilities)"])).toEqual(new Set());
+        expect(scanModuleAliases(["Outer.Utils := import(/MyGame/Utilities)"])).toEqual(new Map());
         // A call of something else that merely reads like one.
-        expect(scanModuleAliases(["Utils := reimport(/MyGame/Utilities)"])).toEqual(new Set());
+        expect(scanModuleAliases(["Utils := reimport(/MyGame/Utilities)"])).toEqual(new Map());
     });
 
     // Read in the safe direction rather than refused. The compiler rejects the
@@ -1429,15 +1432,22 @@ describe("scanModuleAliases", () => {
     // brackets, so the source does not show it being refused - and a missed
     // alias leaves the defect live where a spurious one only withholds a lens.
     it("reads an alias whichever way the import is invoked", () => {
-        expect(scanModuleAliases(["Utils := import[/MyGame/Utilities]"])).toEqual(new Set(["Utils"]));
+        expect(scanModuleAliases(["Utils := import[/MyGame/Utilities]"])).toEqual(new Map([["Utils", "/MyGame/Utilities"]]));
     });
 
     it("reads an alias of a path with a space, a bracket or a semicolon in quotes", () => {
-        expect(scanModuleAliases(["A := import(/MyGame/S'x y')", "B := import(/MyGame/S'x)y'/Z)", "C := import(/MyGame/S'x;y'); D := import(/MyGame/D)"])).toEqual(new Set(["A", "B", "C", "D"]));
+        expect(scanModuleAliases(["A := import(/MyGame/S'x y')", "B := import(/MyGame/S'x)y'/Z)", "C := import(/MyGame/S'x;y'); D := import(/MyGame/D)"])).toEqual(
+            new Map([
+                ["A", "/MyGame/S'x y'"],
+                ["B", "/MyGame/S'x)y'/Z"],
+                ["C", "/MyGame/S'x;y'"],
+                ["D", "/MyGame/D"],
+            ]),
+        );
     });
 
     it("reads an alias whose left side carries a path qualifier", () => {
-        expect(scanModuleAliases(["(/MyGame/Utilities:)Utils := import(/MyGame/Utilities)"])).toEqual(new Set(["Utils"]));
+        expect(scanModuleAliases(["(/MyGame/Utilities:)Utils := import(/MyGame/Utilities)"])).toEqual(new Map([["Utils", "/MyGame/Utilities"]]));
     });
 });
 

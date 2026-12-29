@@ -2,6 +2,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 import type { ProjectPathHandler } from "../../project";
 import { ConversionReport, ImportPathConverter } from "../ImportPathConverter";
+import { clearFiles, serveFiles, showDocuments, unsavedDocument, uriOf } from "./projectFiles";
 
 const PROJECT = "/mygame@fortnite.com/mygame";
 
@@ -249,12 +250,14 @@ interface Meaning {
     errors?: { code: string; message: string; character?: number }[];
 }
 
-/** What a symbol lookup finds, in a project whose Content folder is `C:/Project/Content`. */
+/** What the server lists, and what the disk has. */
 interface Definitions {
     /** The scopes that define a name. */
     owners?: Record<string, string[]>;
-    /** Folders of the project that hold Verse files. */
+    /** Folders of the project that hold Verse files. The ones that the server's answers name when left out. */
     folders?: string[];
+    /** Other files of the project. */
+    files?: Record<string, string>;
     /** Whether the server has read Epic's digests. */
     isReady?: boolean;
     /** Resolves when the server answers a lookup. */
@@ -270,6 +273,9 @@ const ambiguity = (name: string, ...paths: string[]) => ({
     message: `Identifier ${name} is ambiguous; could be one of:\n${paths.map((path) => `    ${path.replace(/^(.*)\/([^/]+)$/, "($1:)$2")}`).join("\n")}`,
 });
 
+/** The folders of the project's modules in the server's answers. */
+const foldersIn = (meanings: Record<string, Meaning>) => Object.values(meanings).flatMap(({ path }) => (path?.startsWith(`${PROJECT}/`) ? [path.slice(PROJECT.length + 1)] : []));
+
 /**
  * A document in a project, with a language server that answers for the text as
  * it was `COMPILE_MS` earlier, as Epic's does.
@@ -284,15 +290,17 @@ class LiveDocument {
     private readonly resultListeners = new Set<(event: vscode.DiagnosticChangeEvent) => void>();
     private readonly changeListeners = new Set<(event: vscode.TextDocumentChangeEvent) => void>();
     readonly document: vscode.TextDocument;
+    /** The disk. */
+    readonly files: Record<string, string>;
 
     constructor(
         public lines: string[],
         private readonly meanings: Record<string, Meaning>,
-        { owners = {}, folders = [], isReady = true, answer = async () => undefined }: Definitions = {},
+        { owners = {}, folders = foldersIn(meanings), files = {}, isReady = true, answer = async () => undefined }: Definitions = {},
         fsPath = LiveDocument.FILE,
     ) {
         this.compiled = [...lines];
-        this.document = { uri: vscode.Uri.file(fsPath), version: 1, isClosed: false, getText: () => this.lines.join("\n") } as unknown as vscode.TextDocument;
+        this.document = { uri: vscode.Uri.file(fsPath), version: 1, isClosed: false, isDirty: true, getText: () => this.lines.join("\n") } as unknown as vscode.TextDocument;
 
         (vscode.workspace.onDidChangeTextDocument as jest.Mock).mockImplementation((listener: (event: vscode.TextDocumentChangeEvent) => void) => {
             this.changeListeners.add(listener);
@@ -310,9 +318,9 @@ class LiveDocument {
                 this.compileLater();
                 return true;
             });
-        (vscode.workspace.findFiles as jest.Mock).mockImplementation(async (pattern: string) =>
-            folders.filter((folder) => folder.split("/").includes(pattern.split("/")[1])).map((folder) => vscode.Uri.file(path.normalize(`C:/Project/Content/${folder}/module.verse`))),
-        );
+        this.files = { ...Object.fromEntries(folders.map((folder) => [`${folder}/module.verse`, ""])), ...files };
+        serveFiles(this.files);
+        showDocuments(this.document);
         (vscode.commands.executeCommand as jest.Mock).mockImplementation(async (command: string, subject: unknown, position?: vscode.Position) => {
             if (command === "vscode.executeWorkspaceSymbolProvider") {
                 await answer();
@@ -398,7 +406,7 @@ describe("ImportPathConverter with the compiler's answers", () => {
         (vscode.workspace.onDidChangeTextDocument as jest.Mock).mockReset().mockReturnValue({ dispose: jest.fn() });
         (vscode.languages.onDidChangeDiagnostics as jest.Mock).mockReset().mockReturnValue({ dispose: jest.fn() });
         (vscode.commands.executeCommand as jest.Mock).mockReset().mockResolvedValue(undefined);
-        (vscode.workspace.findFiles as jest.Mock).mockReset().mockResolvedValue([]);
+        clearFiles();
         (vscode.languages.getDiagnostics as jest.Mock).mockReset().mockReturnValue([]);
     });
 
@@ -416,7 +424,11 @@ describe("ImportPathConverter with the compiler's answers", () => {
 
     describe("convertToFullPath", () => {
         it("takes the module that the compiler resolved, not a namesake", async () => {
-            const live = new LiveDocument(["using { /Verse.org }", "using { SpatialMath }"], { SpatialMath: { path: "/Verse.org/SpatialMath" } });
+            const live = new LiveDocument(
+                ["using { /Verse.org }", "using { SpatialMath }"],
+                { SpatialMath: { path: "/Verse.org/SpatialMath" } },
+                { folders: ["Other/SpatialMath"], owners: { SpatialMath: ["/Verse.org"] } },
+            );
 
             const report = await toAbsolute(live);
 
@@ -437,9 +449,11 @@ describe("ImportPathConverter with the compiler's answers", () => {
         });
 
         it("drops the meaning that the compiler says is not a module", async () => {
-            const live = new LiveDocument(["using { Shop }"], {
-                Shop: { path: `${PROJECT}/Shop`, errors: [ambiguity("Shop", `${PROJECT}/Shop`, `${PROJECT}/Systems/Shop`), { code: "3614", message: "Not a module" }] },
-            });
+            const live = new LiveDocument(
+                ["using { /Fortnite.com }", "using { Shop }"],
+                { Shop: { path: "/Fortnite.com/Shop", errors: [ambiguity("Shop", "/Fortnite.com/Shop", `${PROJECT}/Systems/Shop`), { code: "3614", message: "Not a module" }] } },
+                { folders: ["Systems/Shop"], owners: { Shop: ["/Fortnite.com"] } },
+            );
 
             expect((await toAbsolute(live)).conversions).toMatchObject([{ convertedImport: `using { ${PROJECT}/Systems/Shop }`, isAmbiguous: false }]);
         });
@@ -511,9 +525,8 @@ describe("ImportPathConverter with the compiler's answers", () => {
         });
 
         describe("right after an edit that gives the name another meaning", () => {
-            // The server resolves `UI` to Epic's module as long as the first line is `/Fortnite.com`.
             const editedDocument = () => {
-                const live = new LiveDocument(["using { UI }"], { UI: { path: "/Fortnite.com/UI" } });
+                const live = new LiveDocument(["using { UI }"], { UI: { path: "/Fortnite.com/UI" } }, { folders: ["UI"] });
                 const converter = converterFor(PROJECT);
                 return { live, converter };
             };
@@ -529,12 +542,12 @@ describe("ImportPathConverter with the compiler's answers", () => {
                 expect((await settle(startAbsolute(converter, live))).conversions).toMatchObject([{ isAmbiguous: false, convertedImport: `using { ${PROJECT}/UI }` }]);
             });
 
-            it("lets the user confirm the path when no compile shows up", async () => {
+            it("offers the module of the present files when no compile shows up", async () => {
                 const { live, converter } = editedDocument();
                 live.publishes = false;
                 live.insertLines(1, "# note");
 
-                expect((await settle(startAbsolute(converter, live))).conversions).toMatchObject([{ isAmbiguous: true, possiblePaths: ["/Fortnite.com/UI"] }]);
+                expect((await settle(startAbsolute(converter, live))).conversions).toMatchObject([{ isAmbiguous: true, canBeOutdated: true, possiblePaths: [`${PROJECT}/UI`] }]);
             });
         });
 
@@ -585,10 +598,59 @@ describe("ImportPathConverter with the compiler's answers", () => {
             expect([await settle(first), await settle(second)]).toMatchObject([{ declined: [] }, { conversions: [], declined: [], unchanged: 1 }]);
         });
 
-        it("asks the user to confirm a module of another name", async () => {
-            const live = new LiveDocument(["using { Gfx }"], { Gfx: { path: `${PROJECT}/Graphics` } });
+        it("takes the module of an alias in another file, and asks when no file has the alias", async () => {
+            const meanings = { Gfx: { path: `${PROJECT}/Graphics` } };
+            const live = new LiveDocument(["using { Gfx }"], meanings, { files: { "Systems/aliases.verse": `Gfx := import(${PROJECT}/Graphics)` } });
+            expect((await toAbsolute(live)).conversions).toMatchObject([{ convertedImport: `using { ${PROJECT}/Graphics }`, isAmbiguous: false }]);
 
-            expect((await toAbsolute(live)).conversions).toMatchObject([{ convertedImport: "", isAmbiguous: true, possiblePaths: [`${PROJECT}/Graphics`] }]);
+            expect((await toAbsolute(new LiveDocument(["using { Gfx }"], meanings))).conversions).toMatchObject([{ isAmbiguous: true, possiblePaths: [`${PROJECT}/Graphics`] }]);
+        });
+
+        describe("when the server has not read the present files", () => {
+            const SHOP = "Shop := module:\n    Count:int = 1\n";
+            /** The server says that `Shop` is the one in `Systems`. */
+            const stale = (files: Record<string, string>) => new LiveDocument(["using { Shop }"], { Shop: { path: `${PROJECT}/Systems/Shop` } }, { folders: [], files });
+
+            it.each<[string, Record<string, string>, string[]]>([
+                ["moved", { "a.verse": SHOP }, ["Shop"]],
+                ["is gone", {}, ["Systems/Shop"]],
+                ["got a second meaning", { "Systems/a.verse": SHOP, "Shop/a.verse": "" }, ["Systems/Shop", "Shop"]],
+            ])("asks for the path of a module that %s", async (_name, files, offered) => {
+                expect((await toAbsolute(stale(files))).conversions).toMatchObject([
+                    { convertedImport: "", isAmbiguous: true, canBeOutdated: true, possiblePaths: offered.map((module) => `${PROJECT}/${module}`) },
+                ]);
+            });
+
+            it("asks when another file changes during the lookup", async () => {
+                const live = stale({ "Systems/a.verse": SHOP });
+                const conversion = startAbsolute(converterFor(PROJECT), live);
+                showDocuments(live.document, unsavedDocument("Systems/a.verse", ""), unsavedDocument("b.verse", SHOP));
+
+                expect((await settle(conversion)).conversions).toMatchObject([{ isAmbiguous: true, possiblePaths: [`${PROJECT}/Shop`] }]);
+            });
+
+            it("asks when a file cannot be read", async () => {
+                const live = stale({ "Systems/a.verse": SHOP });
+                jest.mocked(vscode.workspace.fs.readFile).mockRejectedValue(new Error("EBUSY"));
+
+                expect((await toAbsolute(live)).conversions).toMatchObject([{ isAmbiguous: true, possiblePaths: [`${PROJECT}/Systems/Shop`] }]);
+            });
+
+            it("adds the module of the present files to the ones that the server calls ambiguous", async () => {
+                const live = new LiveDocument(
+                    ["using { Shop }"],
+                    { Shop: { errors: [ambiguity("Shop", `${PROJECT}/Systems/Economy/Shop`, `${PROJECT}/Systems/Shop`)] } },
+                    { folders: ["Shop", "Systems/Shop"] },
+                );
+
+                expect((await toAbsolute(live)).conversions).toMatchObject([{ isAmbiguous: true, possiblePaths: [`${PROJECT}/Systems/Shop`, `${PROJECT}/Shop`, `${PROJECT}/Systems/Economy/Shop`] }]);
+            });
+        });
+
+        it("asks in a file outside Content, where it cannot check the answer", async () => {
+            const live = new LiveDocument(["using { Shop }"], { Shop: { path: `${PROJECT}/Shop` } }, {}, "C:/Project/Feature.verse");
+
+            expect((await toAbsolute(live)).conversions).toMatchObject([{ isAmbiguous: true, possiblePaths: [`${PROJECT}/Shop`] }]);
         });
     });
 
@@ -606,7 +668,11 @@ describe("ImportPathConverter with the compiler's answers", () => {
         });
 
         it("converts a module that is declared in a file, in any spelling of the project's path", async () => {
-            const live = new LiveDocument(["using { /MyGame@fortnite.com/MyGame/Arena/Rooms }"], {}, { owners: { Arena: [PROJECT] } });
+            const live = new LiveDocument(
+                ["using { /MyGame@fortnite.com/MyGame/Arena/Rooms }"],
+                {},
+                { owners: { Arena: [PROJECT] }, files: { "arena.verse": "Arena := module:\n    Rooms := module:\n        Size:int = 1\n" } },
+            );
 
             expect((await toRelative(live)).declined).toEqual([]);
             expect(live.lines).toEqual(["using { Arena.Rooms }"]);
@@ -647,19 +713,44 @@ describe("ImportPathConverter with the compiler's answers", () => {
 
         it("does not take a folder that holds the Content root for the module", async () => {
             const live = new LiveDocument([absolute("Project")], {}, { folders: [] });
-            (vscode.workspace.findFiles as jest.Mock).mockResolvedValue([vscode.Uri.file(path.normalize("C:/Project/Content/other.verse"))]);
+            live.files["other.verse"] = "";
+            const find = jest.mocked(vscode.workspace.findFiles).getMockImplementation()!;
+            jest.mocked(vscode.workspace.findFiles).mockImplementation(async (pattern) => find(pattern === "**/Project/**/*.verse" ? new vscode.RelativePattern(uriOf("."), "**/*.verse") : pattern));
 
             expect((await toRelative(live)).declined[0].reason).toBe(`No module was found at ${PROJECT}/Project.`);
         });
 
-        it("writes nothing when the last edit is not compiled in time", async () => {
+        it("needs no compile of the last edit when the present files agree", async () => {
             const live = new LiveDocument([absolute("Shop")], {}, { folders: ["Shop"] });
             const converter = converterFor(PROJECT);
             live.publishes = false;
             live.insertLines(1, "# note");
 
-            expect((await settle(startRelative(converter, live))).declined).toHaveLength(1);
+            expect((await settle(startRelative(converter, live))).declined).toEqual([]);
+            expect(live.lines[0]).toBe("using { Shop }");
+        });
+
+        it.each<[string, Record<string, string>, string]>([
+            ["another module has the name", { "Systems/a.verse": "Shop := module:\n    Count:int = 1\n" }, `'Shop' could also mean ${PROJECT}/Systems/Shop.`],
+            ["a class has the name", { "Systems/a.verse": "Shop := class:\n    Count:int = 1\n" }, `'Shop' could also mean ${PROJECT}/Systems/Shop.`],
+        ])("writes nothing when %s in a file that the server has not read", async (_name, files, reason) => {
+            const live = new LiveDocument([absolute("Shop")], {}, { folders: ["Shop"], files });
+
+            expect((await toRelative(live)).declined).toEqual([{ originalImport: absolute("Shop"), reason }]);
             expect(applyEditMock()).not.toHaveBeenCalled();
+        });
+
+        it("writes nothing when a module that the server lists is gone", async () => {
+            const live = new LiveDocument([absolute("Arena/Rooms")], {}, { owners: { Arena: [PROJECT] }, folders: ["Arena"] });
+
+            expect((await toRelative(live)).declined[0].reason).toBe(`No module was found at ${PROJECT}/Arena/Rooms.`);
+        });
+
+        it("writes nothing when a file cannot be read", async () => {
+            const live = new LiveDocument([absolute("Shop")], {}, { folders: ["Shop"] });
+            jest.mocked(vscode.workspace.fs.readFile).mockRejectedValue(new Error("EBUSY"));
+
+            expect((await toRelative(live)).declined[0].reason).toBe("The project's Verse files could not be read. Try again in a moment.");
         });
 
         it.each<[string, string, Definitions, string]>([

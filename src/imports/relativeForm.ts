@@ -10,13 +10,7 @@ export interface ProjectRoot {
 }
 
 /** The relative reference to a module, or the sentence that tells the user why it needs its absolute path. */
-export type RelativeForm =
-    | {
-          reference: string;
-          /** Whether the lookup found the module that the reference starts with. False says that the absolute path can be wrong. */
-          isFound: boolean;
-      }
-    | { reason: string };
+export type RelativeForm = { reference: string } | { reason: string };
 
 /**
  * The reference by which the module at `scopePath` can import `modulePath`.
@@ -25,9 +19,10 @@ export type RelativeForm =
  * meaning. Any other definition or folder with that name counts as a second
  * one, wherever it is, because an import can bring it into scope. The lookup
  * does not list module aliases: `aliases` holds those of the importing file,
- * and one of another file goes unnoticed.
+ * and one of another file goes unnoticed. Nor does it say whether the module
+ * itself exists.
  */
-export async function relativeForm(modulePath: string, scopePath: string, project: ProjectRoot, symbols: SymbolLookup, aliases: ReadonlySet<string>): Promise<RelativeForm> {
+export async function relativeForm(modulePath: string, scopePath: string, project: ProjectRoot, symbols: SymbolLookup, aliases: ReadonlyMap<string, string>): Promise<RelativeForm> {
     const reference = isInProject(modulePath, project.versePath) ? relativeReference(modulePath, scopePath, project.versePath) : null;
     if (reference === null) {
         return { reason: "Only modules inside this project have a relative path." };
@@ -55,7 +50,7 @@ export async function relativeForm(modulePath: string, scopePath: string, projec
     if (otherFolder !== undefined) {
         return { reason: secondMeaning(firstName, folderName(otherFolder, project)) };
     }
-    return { reference, isFound: owners.length > 0 || folders.some((folder) => path.relative(folder, ownFolder) === "") };
+    return { reference };
 }
 
 /** A folder of the disk that holds the Content root is no module, whatever its name is. */
@@ -63,7 +58,8 @@ function isAtOrAbove(folder: string, contentFolder: string): boolean {
     return /^(\.\.([\\/]|$))*$/.test(path.relative(contentFolder, folder));
 }
 
-function secondMeaning(name: string, other: string): string {
+/** Says that a name does not decide between two definitions. */
+export function secondMeaning(name: string, other: string): string {
     return `'${name}' could also mean ${other}.`;
 }
 

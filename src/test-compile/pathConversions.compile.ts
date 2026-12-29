@@ -1,8 +1,5 @@
-import { ConvertedFile, convertFiles, FileConversion } from "./liveConversion";
-import { findEpicServer } from "./epicServer";
-import { compileVerse } from "./verseCompiler";
+import { ConversionCase, lines, testConversions } from "./conversionCases";
 import { PROJECT_VERSE_PATH, VerseSources } from "./verseProject";
-import { CompileError } from "./verseServer";
 
 const PROJECT = PROJECT_VERSE_PATH;
 
@@ -39,26 +36,6 @@ const MODULES: VerseSources = {
     "Aliases/aliases.verse": lines(`SpacedAlias := import(${PROJECT}/Quoted/S'x y')`, `SplitAlias := import(${PROJECT}/Quoted/S'x;y')`),
     "Near/Shop/shop.verse": lines("NearShop<public>:int = 1"),
 };
-
-/** A file whose imports are all converted. The file must compile after it, unless `errorCodes` says otherwise. */
-interface ConversionCase extends Omit<FileConversion, "file" | "typed"> {
-    name: string;
-    /** The folder of the file, the `Content` folder itself unless given. */
-    folder?: string;
-    text: string;
-    /** The file before the user typed `text` over it. */
-    before?: string;
-    /** Other files that the user types over just before the conversion. */
-    typedElsewhere?: VerseSources;
-    /** The import block after the conversion. The text as it was when left out. */
-    becomes?: string;
-    /** For each import that is left as it was, a part of the reason. */
-    declined?: RegExp[];
-    /** The paths offered for an ambiguous import. */
-    offered?: string[];
-    /** The errors that the file has before and after it. */
-    errorCodes?: number[];
-}
 
 const CASES: ConversionCase[] = [
     {
@@ -210,11 +187,12 @@ const CASES: ConversionCase[] = [
         becomes: lines(`using { ${PROJECT}/Moving/Old }`, `using { ${PROJECT}/Moving/New }`, `using { ${PROJECT}/Moving/New/Shelf }`, "", "CaseW:int = ShelfCount"),
     },
     {
-        name: "a folder whose name another file just took too",
+        name: "a folder whose name an imported file just took too",
         to: "relative",
         folder: "Twin",
         typedElsewhere: { "Twin/Side/side.verse": lines("Twins<public> := module:", "    Second<public>:int = 1") },
-        text: lines(`using { ${PROJECT}/Twin/Twins }`, "", "CaseX:int = First"),
+        text: lines(`using { ${PROJECT}/Twin/Side }`, `using { ${PROJECT}/Twin/Twins }`, "", "CaseX:int = First"),
+        becomes: lines("using { Side }", `using { ${PROJECT}/Twin/Twins }`, "", "CaseX:int = First"),
         declined: [/'Twins' could also mean .*\/Twin\/Side\/Twins\./],
     },
     {
@@ -267,39 +245,4 @@ const CASES: ConversionCase[] = [
     },
 ];
 
-const TESTS = CASES.map((testCase, i) => {
-    const file = `${testCase.folder ? `${testCase.folder}/` : ""}case_${i}.verse`;
-    return { ...testCase, file, typed: { ...testCase.typedElsewhere, ...(testCase.before && { [file]: testCase.text }) } };
-});
-
-/**
- * One project and one server for all cases, because the server takes longer to
- * start than to convert. An error of one file changes no answer in another one.
- */
-let converted: Map<string, ConvertedFile>;
-let errorsAfter: CompileError[];
-
-beforeAll(async () => {
-    const serverPath = findEpicServer();
-    converted = await convertFiles(serverPath, { ...MODULES, ...Object.fromEntries(TESTS.map(({ file, before, text }) => [file, before ?? text])) }, TESTS);
-    ({ errors: errorsAfter } = await compileVerse(serverPath, {
-        ...MODULES,
-        ...Object.assign({}, ...TESTS.map(({ typedElsewhere }) => typedElsewhere)),
-        ...Object.fromEntries([...converted].map(([file, { text }]) => [file, text])),
-    }));
-});
-
-test.each(TESTS)("to $to: $name", ({ file, text, becomes, declined = [], offered, errorCodes = [] }) => {
-    const { text: after, report } = converted.get(file)!;
-
-    expect(after).toBe(becomes ?? text);
-    expect(report.declined.map(({ reason }) => reason)).toEqual(declined.map((reason) => expect.stringMatching(reason)));
-    if (offered) {
-        expect([...(report.conversions[0].possiblePaths ?? [])].sort()).toEqual([...offered].sort());
-    }
-    expect(errorsAfter.filter((error) => error.file === file).map(({ code }) => Number(code))).toEqual(errorCodes);
-});
-
-function lines(...text: string[]): string {
-    return text.join("\n") + "\n";
-}
+testConversions(MODULES, CASES);

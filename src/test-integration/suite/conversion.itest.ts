@@ -61,8 +61,10 @@ describe("path conversion", () => {
         edit.replace(document.uri, new vscode.Range(0, 0, document.lineCount, 0), `${RELATIVE}\n# edited\n`);
         await vscode.workspace.applyEdit(edit);
 
-        // Without the sign, the command would wait for the user to confirm the path.
+        // Without the sign, the command waits ten seconds.
+        const start = Date.now();
         await vscode.commands.executeCommand("verseAutoImports.convertToFullPath", document, RELATIVE, 0);
         assert.strictEqual(document.lineAt(0).text, ABSOLUTE);
+        assert.ok(Date.now() - start < 8_000);
     });
 });

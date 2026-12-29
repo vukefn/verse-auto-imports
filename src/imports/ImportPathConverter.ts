@@ -6,10 +6,11 @@ import { askCompiler, CompilerAnswer, CompilerError, compilerErrors, isCompilerA
 import { CompileTracker } from "./CompileTracker";
 import { editFailureReason } from "./EditOutcome";
 import { ImportFormatter } from "./ImportFormatter";
-import { contentRelativeDirectory, definitionPathsIn, firstUnlexableSegment, nameInPath, pathSegments, referenceSegments } from "./importPaths";
+import { contentRelativeDirectory, definitionPathsIn, firstUnlexableSegment, isInProject, nameInPath, namesSameModule, pathSegments, referenceSegments } from "./importPaths";
 import { ConvertibleImport, LINE_SPLIT, scanConvertibleImports, scanModuleAliases } from "./ImportScanner";
 import { LineTracker } from "./LineTracker";
-import { ProjectRoot, relativeForm } from "./relativeForm";
+import { PlacedReference, presentMeanings, PresentMeanings } from "./PresentModules";
+import { ProjectRoot, relativeForm, secondMeaning } from "./relativeForm";
 import { SymbolLookup } from "./SymbolLookup";
 
 /** A conversion resolved but not yet written, ready for applyConversion. */
@@ -21,6 +22,8 @@ export interface ImportConversionResult {
     /** Whether the user must confirm one of `possiblePaths` before anything can be written. */
     isAmbiguous: boolean;
     possiblePaths?: string[];
+    /** Whether the user must confirm because the server's answer does not agree with the present files. */
+    canBeOutdated?: boolean;
     /**
      * The line the conversion acts on, where the caller knows it, as it was when
      * the turn began. Statement text is not unique in a document, so this is what
@@ -42,6 +45,20 @@ export interface ConversionReport {
     /** How many imports already had the wanted form. */
     unchanged: number;
     declined: DeclinedConversion[];
+}
+
+/** The folder module that a file is in, and its project. */
+interface Place {
+    scopePath: string;
+    project: ProjectRoot;
+}
+
+/** The paths that a relative import can mean. One can still be ambiguous, when no `using` can write the other ones. */
+interface AbsolutePaths {
+    paths: string[];
+    isAmbiguous: boolean;
+    /** The path of a meaning that the compiler dropped because it is no module, such as a class. */
+    dropped?: string;
 }
 
 /** One import line as it is, without its indentation, and as it has to become. */
@@ -69,18 +86,20 @@ const FIRST_COMPILE_TIMEOUT_MS = 30_000;
 /** How long an answer that can be one of an older compile may take to become another one. */
 const SECOND_LOOK_TIMEOUT_MS = 3_000;
 
-/** How long a conversion waits for the compile of the last edit. After it, the user has to confirm an absolute path, and an import does not become relative. */
+/** How long a conversion waits for the compile of the last edit. */
 const COMPILE_TIMEOUT_MS = 10_000;
 
-/** How long a conversion to relative waits for a server that is silent, as it is while it compiles the last edit. */
-const RELATIVE_LOOKUP_LIMIT_MS = 10_000;
+/** How long a symbol lookup waits for a server that is silent, as it is while it compiles the last edit. */
+const SYMBOL_LOOKUP_LIMIT_MS = 10_000;
 
 const NO_ANSWER = "The Verse language server gave no answer for this import. Fix any syntax errors in the file, then try again.";
+const FILES_NOT_READ = "The project's Verse files could not be read. Try again in a moment.";
 
 /**
  * Converts a `using` between the absolute Verse path of a module and the
- * relative reference to it, with the compiler's answers as the only evidence
- * of which module a name means. Nothing is written before the answers are in.
+ * relative reference to it. The compiler says which module a name means, and
+ * the present files have to agree before anything is written, because the
+ * compiler can have read an older state of them.
  */
 export class ImportPathConverter implements vscode.Disposable {
     private readonly formatter = new ImportFormatter();
@@ -189,9 +208,8 @@ export class ImportPathConverter implements vscode.Disposable {
      * in a turn, together with the `applyConversion` calls for its result.
      *
      * A name that the compiler calls ambiguous comes back `isAmbiguous`, with
-     * the modules it could be in `possiblePaths`. So does one that resolves to a
-     * module of another name, and each one when the server has not shown in time
-     * that it compiled the last edit.
+     * the modules it could be in `possiblePaths`. So does one that does not mean
+     * the same in the present files, with the modules that it means there.
      *
      * @param imports The imports to convert; every one of the document when omitted.
      */
@@ -201,8 +219,11 @@ export class ImportPathConverter implements vscode.Disposable {
         const report: ConversionReport = { conversions: [], unchanged: imports.length - relative.length, declined: [] };
         if (relative.length === 0) return report;
 
-        await this.compileTracker.whenCurrent(COMPILE_TIMEOUT_MS);
+        await this.compileTracker.whenCompiled(COMPILE_TIMEOUT_MS);
 
+        const place = await this.placeOf(document.uri);
+        const symbols = new SymbolLookup(SYMBOL_LOOKUP_LIMIT_MS);
+        const readFiles = () => this.meaningsNow(document, relative, place, symbols);
         const positions = () => this.positionsOf(document, relative);
         // A name that reaches nothing has an error, so silence without any error
         // means that the server is still starting.
@@ -214,12 +235,15 @@ export class ImportPathConverter implements vscode.Disposable {
         const isGone = ({ statement, line }: ConvertibleImport) => this.lineOf(document, statement, line) === -1;
         let answers = await askCompiler(document, positions, (all) => all.every((answer, i) => isDecided(answer) || isGone(relative[i])), timeoutMs);
 
-        // The text can be newer than the compile, and a path or an error is then
-        // the one for the text before it. An alias gives another name too. A
-        // second look cannot always tell them apart, so the user has to confirm
-        // the other name that is left.
-        const isOtherName = ({ path }: CompilerAnswer, i: number) => path !== null && !this.endsInReference(path, relative[i].statement);
-        const canBeOld = (answer: CompilerAnswer, i: number) => !isGone(relative[i]) && (isOtherName(answer, i) || "reason" in this.absoluteForm(relative[i].statement, answer));
+        // The files can be newer than the compile. A path or an error is then the
+        // one for the text before it, and another compile can follow.
+        let meanings = await readFiles();
+        const canBeOld = (answer: CompilerAnswer, i: number) => {
+            if (isGone(relative[i])) return false;
+            const form = this.absoluteForm(relative[i].statement, answer);
+            const meaning = meanings[i];
+            return "reason" in form || (meaning !== undefined && !agrees(form, meaning, place));
+        };
         if (answers.some((answer, i) => isDecided(answer) && canBeOld(answer, i))) {
             const second = await askCompiler(
                 document,
@@ -229,9 +253,9 @@ export class ImportPathConverter implements vscode.Disposable {
             );
             // An import that lost its answer meanwhile keeps the one it had.
             answers = second.map((answer, i) => (isDecided(answer) ? answer : answers[i]));
+            meanings = await readFiles();
         }
 
-        const canBeOutdated = !this.compileTracker.isCurrent();
         relative.forEach((relativeImport, i) => {
             const { statement: originalImport, line } = relativeImport;
             const outcome = isGone(relativeImport) ? { reason: editFailureReason("rejected") } : this.absoluteForm(originalImport, answers[i]);
@@ -240,32 +264,31 @@ export class ImportPathConverter implements vscode.Disposable {
                 report.declined.push({ originalImport, reason: outcome.reason });
                 return;
             }
-            const { paths } = outcome;
-            const isAmbiguous = outcome.isAmbiguous || canBeOutdated || isOtherName(answers[i], i);
+            const canBeOutdated = !agrees(outcome, meanings[i], place);
+            const isAmbiguous = outcome.isAmbiguous || canBeOutdated;
+            const paths = canBeOutdated ? pathsToConfirm(outcome, meanings[i]) : outcome.paths;
             report.conversions.push({
                 originalImport,
                 convertedImport: isAmbiguous ? "" : this.restate(originalImport, paths[0]),
                 moduleName: this.lastSegmentOf(originalImport),
                 isAmbiguous,
                 possiblePaths: isAmbiguous ? paths : undefined,
+                canBeOutdated,
                 line,
             });
         });
         return report;
     }
 
-    /** Whether the last segments of an absolute path are the ones that a relative import names. */
-    private endsInReference(path: string, importStatement: string): boolean {
-        const names = referenceSegments(this.extractPathFromImport(importStatement)).map(({ text }) => text);
-        const tail = pathSegments(path).slice(-names.length);
-        return names.length === tail.length && names.every((name, i) => name === tail[i]);
+    /** What relative imports mean in the present files, each undefined when that cannot be told. */
+    private async meaningsNow(document: vscode.TextDocument, imports: readonly ConvertibleImport[], place: Place | string, symbols: SymbolLookup): Promise<(PresentMeanings | undefined)[]> {
+        if (typeof place === "string") return imports.map(() => undefined);
+        const references = imports.map(({ statement, line }) => ({ reference: this.extractPathFromImport(statement), line: this.lineOf(document, statement, line) }));
+        return presentMeanings(document, references, place.scopePath, place.project, symbols);
     }
 
-    /**
-     * The paths a relative import can mean, or why there is none to write. One
-     * path can still be ambiguous, when no `using` can write the other ones.
-     */
-    private absoluteForm(importStatement: string, answer: CompilerAnswer): { paths: string[]; isAmbiguous: boolean } | { reason: string } {
+    /** The paths a relative import can mean by the compiler's answer, or why there is none to write. */
+    private absoluteForm(importStatement: string, answer: CompilerAnswer): AbsolutePaths | { reason: string } {
         const { path, errors, column } = answer;
         const notAModule = errors.find(({ code }) => code === ERROR_NOT_A_MODULE);
         const ambiguous = errors.find(({ code }) => code === ERROR_AMBIGUOUS);
@@ -287,7 +310,8 @@ export class ImportPathConverter implements vscode.Disposable {
         }
 
         const writable = paths.filter((candidate) => firstUnlexableSegment(candidate) === null);
-        return writable.length > 0 ? { paths: writable, isAmbiguous: paths.length > 1 } : { reason: `'${firstUnlexableSegment(paths[0])}' cannot appear in a Verse path.` };
+        const dropped = notAModule && path !== null ? path : undefined;
+        return writable.length > 0 ? { paths: writable, isAmbiguous: paths.length > 1, dropped } : { reason: `'${firstUnlexableSegment(paths[0])}' cannot appear in a Verse path.` };
     }
 
     /**
@@ -311,8 +335,9 @@ export class ImportPathConverter implements vscode.Disposable {
 
     /**
      * Writes the relative form of absolute imports as one edit. An import stays
-     * absolute when its relative form could name another module, and all of them
-     * do when the document changes before the edit.
+     * absolute when its relative form could name another module, by the server or
+     * by the present files, and all of them do when the document changes before
+     * the edit.
      *
      * Epic's own modules have no relative form, and count as nothing at all.
      * Call it in a turn.
@@ -332,35 +357,36 @@ export class ImportPathConverter implements vscode.Disposable {
             report.declined.push({ originalImport, reason });
         };
 
-        const versePath = await this.projectPathHandler.getProjectVersePath(document.uri);
-        const place = versePath && (await this.placeOf(document.uri, versePath));
-        if (!place) {
-            const reason = versePath ? "This file is not in the project's Content folder." : "No .uefnproject file was found for this file.";
-            targets.forEach(({ statement }) => decline(statement, reason));
+        const place = await this.placeOf(document.uri);
+        if (typeof place === "string") {
+            targets.forEach(({ statement }) => decline(statement, place));
             return report;
         }
 
-        // The symbols of an older compile can lack a second module with the name.
-        if (!(await this.compileTracker.whenCurrent(COMPILE_TIMEOUT_MS))) {
-            targets.forEach(({ statement }) => decline(statement, NO_ANSWER));
-            return report;
-        }
+        await this.compileTracker.whenCompiled(COMPILE_TIMEOUT_MS);
 
-        const symbols = new SymbolLookup(RELATIVE_LOOKUP_LIMIT_MS);
+        const symbols = new SymbolLookup(SYMBOL_LOOKUP_LIMIT_MS);
         const aliases = scanModuleAliases(linesOf(document));
         const forms = await Promise.all(targets.map(({ statement }) => relativeForm(this.extractPathFromImport(statement), place.scopePath, place.project, symbols, aliases)));
-        const candidates: ImportConversionResult[] = [];
+        const converted: (ConvertibleImport & PlacedReference)[] = [];
         targets.forEach(({ statement, line }, i) => {
             const form = forms[i];
             if ("reason" in form) {
                 decline(statement, form.reason);
-                return;
+            } else {
+                converted.push({ statement, line, reference: form.reference });
             }
-            if (!form.isFound) {
-                decline(statement, `No module was found at ${this.extractPathFromImport(statement)}.`);
-                return;
+        });
+
+        const meanings = await presentMeanings(document, converted, place.scopePath, place.project, symbols);
+        const candidates: ImportConversionResult[] = [];
+        converted.forEach(({ statement, line, reference }, i) => {
+            const obstacle = obstacleTo(reference, this.extractPathFromImport(statement), meanings[i], place);
+            if (obstacle === undefined) {
+                candidates.push({ originalImport: statement, convertedImport: this.restate(statement, reference), moduleName: this.lastSegmentOf(statement), isAmbiguous: false, line });
+            } else {
+                decline(statement, obstacle);
             }
-            candidates.push({ originalImport: statement, convertedImport: this.restate(statement, form.reference), moduleName: this.lastSegmentOf(statement), isAmbiguous: false, line });
         });
 
         const replacements = candidates.map(toLineReplacement);
@@ -375,13 +401,14 @@ export class ImportPathConverter implements vscode.Disposable {
         return report;
     }
 
-    /** The folder module that a file is in and its project, or null when the file is under no Content root that the project's Verse path addresses. */
-    private async placeOf(documentUri: vscode.Uri, versePath: string): Promise<{ scopePath: string; project: ProjectRoot } | null> {
-        const workspaceFolder = vscode.workspace.getWorkspaceFolder(documentUri);
-        if (!workspaceFolder) return null;
+    /** Where a file is, or the reason when it is under no Content root that the project's Verse path addresses. */
+    private async placeOf(documentUri: vscode.Uri): Promise<Place | string> {
+        const versePath = await this.projectPathHandler.getProjectVersePath(documentUri);
+        if (!versePath) return "No .uefnproject file was found for this file.";
 
-        const directory = contentRelativeDirectory(workspaceFolder.uri.fsPath, documentUri.fsPath, await this.projectPathHandler.getRootPluginName(documentUri));
-        if (directory === null) return null;
+        const workspaceFolder = vscode.workspace.getWorkspaceFolder(documentUri);
+        const directory = workspaceFolder && contentRelativeDirectory(workspaceFolder.uri.fsPath, documentUri.fsPath, await this.projectPathHandler.getRootPluginName(documentUri));
+        if (typeof directory !== "string") return "This file is not in the project's Content folder.";
         const folders = directory.split("/").filter((folder) => folder !== "");
         const contentFolder = path.resolve(path.dirname(documentUri.fsPath), ...folders.map(() => ".."));
         return { scopePath: [versePath, ...folders].join("/"), project: { versePath, contentFolder } };
@@ -467,6 +494,37 @@ export class ImportPathConverter implements vscode.Disposable {
 function toLineReplacement({ originalImport, convertedImport, line }: ImportConversionResult): LineReplacement {
     const comment = ImportFormatter.extractTrailingComment(originalImport);
     return { from: originalImport, to: comment ? `${convertedImport} ${comment}` : convertedImport, line };
+}
+
+/** Whether the present files give an import the same module as the compiler, or no other choice than the compiler. */
+function agrees({ paths, isAmbiguous, dropped }: AbsolutePaths, meanings: PresentMeanings | undefined, place: Place | string): boolean {
+    if (!meanings || typeof place === "string") return false;
+    const isSame = (a: string, b: string) => namesSameModule(a, b, place.project.versePath);
+    // What is outside the project comes from the server's list, which holds more
+    // than modules. A definition there does not change, so the compiler is right.
+    const modules = meanings.modules.filter((module) => module.path !== dropped || isInProject(module.path, place.project.versePath));
+    if (isAmbiguous) return modules.filter(isWritable).every((module) => paths.some((candidate) => isSame(candidate, module.path)));
+    return modules.length === 1 && modules[0].isDeclared && isSame(modules[0].path, paths[0]);
+}
+
+/** What the user can pick from when the compiler and the present files do not agree: what the files give, as far as they give anything. */
+function pathsToConfirm({ paths, isAmbiguous }: AbsolutePaths, meanings: PresentMeanings | undefined): string[] {
+    const present = (meanings?.modules ?? []).filter((module) => module.isDeclared && isWritable(module)).map((module) => module.path);
+    return present.length === 0 ? paths : [...new Set([...present, ...(isAmbiguous ? paths : [])])];
+}
+
+function isWritable({ path }: { path: string }): boolean {
+    return firstUnlexableSegment(path) === null;
+}
+
+/** Why `reference` cannot replace the absolute path `target` in the present files, or undefined when it can. */
+function obstacleTo(reference: string, target: string, meanings: PresentMeanings | undefined, { project }: Place): string | undefined {
+    if (!meanings) return FILES_NOT_READ;
+    const isTarget = ({ path }: { path: string }) => namesSameModule(path, target, project.versePath);
+    const { modules, others } = meanings;
+    if (!modules.some((module) => module.isDeclared && isTarget(module))) return `No module was found at ${target}.`;
+    if (modules.length > 1) return secondMeaning(reference, (modules.find((module) => !isTarget(module)) ?? modules[0]).path);
+    return others.length > 0 ? secondMeaning(referenceSegments(reference)[0].text, others[0]) : undefined;
 }
 
 /** Whether an error says that an import does not reach its module. */

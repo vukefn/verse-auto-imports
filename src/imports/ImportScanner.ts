@@ -1364,25 +1364,22 @@ export function allUsingPaths(lines: string[]): string[] {
  * show `import[...]` being refused - and guessing wrong in that direction drops
  * an alias, where reading one the compiler would reject only withholds a lens.
  * The qualifier is admitted on the same terms: nothing checks it here.
- *
- * The aliased path is matched but not captured. Nothing may read it - see
- * scanModuleAliases - and a capture is an invitation to.
  */
 const MODULE_ALIAS_STATEMENT =
-    /^(?:\([^()]*:\)\s*)?([A-Za-z_][A-Za-z0-9_]*(?:'[^']*')?)(?:\s*<[^<>\n]+>)*\s*:=\s*import\s*(?:\(\s*\/(?:[^\s()[\]']|'[^']*')*\s*\)|\[\s*\/(?:[^\s()[\]']|'[^']*')*\s*\])$/;
+    /^(?:\([^()]*:\)\s*)?([A-Za-z_][A-Za-z0-9_]*(?:'[^']*')?)(?:\s*<[^<>\n]+>)*\s*:=\s*import\s*(?:\(\s*(\/(?:[^\s()[\]']|'[^']*')*)\s*\)|\[\s*(\/(?:[^\s()[\]']|'[^']*')*)\s*\])$/;
 
 /**
- * The names a file binds to a module with `Name := import(/Path)`, at column 0.
+ * The names a file binds to a module with `Name := import(/Path)`, at column 0,
+ * each with the path of its module.
  *
- * The names alone, never the modules they alias. An alias does not bring its
- * module's members into scope - it binds one name to one module - so a file
- * that aliases `/A/B` still needs `using { /A/B }` to use that module's
- * members unqualified, and a diagnostic asking for one is right to. Offering
- * the aliased path here is what invites a reader to treat it as an import
- * already present, which suppresses an import the file needs.
+ * Never take an aliased path for an import that is already present. An alias
+ * does not bring its module's members into scope - it binds one name to one
+ * module - so a file that aliases `/A/B` still needs `using { /A/B }` to use
+ * that module's members unqualified, and a diagnostic asking for one is right
+ * to.
  *
- * What the names are for is the opposite question: which `using` statements
- * name something that is not a module path. By content alone, `using { Gfx }`
+ * What the names are for is which `using` statements name something that is not
+ * a module path. By content alone, `using { Gfx }`
  * naming an alias is indistinguishable from one naming a same-directory folder
  * module. See scanConvertibleImports.
  *
@@ -1411,8 +1408,8 @@ const MODULE_ALIAS_STATEMENT =
  * An alias this misses can make a relative path ambiguous that a conversion or
  * an auto-import writes, because nothing else lists the aliases of a file.
  */
-export function scanModuleAliases(lines: string[]): Set<string> {
-    const aliases = new Set<string>();
+export function scanModuleAliases(lines: string[]): Map<string, string> {
+    const aliases = new Map<string, string>();
     const classifications = classifyLines(lines);
 
     for (let i = 0; i < lines.length; i++) {
@@ -1422,7 +1419,7 @@ export function scanModuleAliases(lines: string[]): Set<string> {
         for (const { text: statement } of splitOutsideQuotes(classifications[i].codeOutsideLiterals, ";")) {
             const match = statement.trim().match(MODULE_ALIAS_STATEMENT);
             if (match) {
-                aliases.add(match[1]);
+                aliases.set(match[1], match[2] ?? match[3]);
             }
         }
     }
@@ -1440,7 +1437,7 @@ export function scanModuleAliases(lines: string[]): Set<string> {
  * An absolute path never is: it starts with `/`, which no identifier may, so it
  * resolves from the global registry and names no alias whatever a file declares.
  */
-function rootsAtModuleAlias(path: string, aliases: ReadonlySet<string>): boolean {
+function rootsAtModuleAlias(path: string, aliases: ReadonlyMap<string, string>): boolean {
     if (path.startsWith("/")) {
         return false;
     }
