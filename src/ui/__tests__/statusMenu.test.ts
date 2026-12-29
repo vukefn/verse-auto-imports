@@ -1,0 +1,207 @@
+import * as vscode from "vscode";
+import { FakeQuickPick } from "../../__mocks__/vscode";
+import { logger } from "../../utils";
+import { ICONS } from "../autoImportState";
+import { StatusBarHandler } from "../StatusBarHandler";
+
+const TOGGLE_SETTINGS: Record<string, (current: unknown) => unknown> = {
+    "general.autoImport": (current) => !(current ?? true),
+    "behavior.preserveImportLocations": (current) => !(current ?? true),
+};
+const TOGGLE_COMMANDS: Record<string, string> = {
+    "verseAutoImports.toggleAutoImport": "general.autoImport",
+    "verseAutoImports.togglePreserveLocations": "behavior.preserveImportLocations",
+};
+
+describe("the status menu", () => {
+    const getConfiguration = vscode.workspace.getConfiguration as jest.Mock;
+    const executeCommand = vscode.commands.executeCommand as jest.Mock;
+    const originalConfiguration = getConfiguration.getMockImplementation();
+    let settings: Record<string, unknown>;
+    let handler: StatusBarHandler;
+
+    beforeEach(() => {
+        jest.clearAllMocks();
+        jest.useFakeTimers();
+        settings = {};
+        const write = async (key: string, value: unknown) => {
+            settings[key] = value;
+            const listeners = (vscode.workspace.onDidChangeConfiguration as jest.Mock).mock.calls;
+            listeners.forEach(([listener]) => listener({ affectsConfiguration: (section: string) => `verseAutoImports.${key}`.startsWith(section) }));
+        };
+        getConfiguration.mockImplementation(() => ({
+            get: (key: string, fallback: unknown) => settings[key] ?? fallback,
+            inspect: () => undefined,
+            update: jest.fn(write),
+        }));
+        executeCommand.mockImplementation(async (command: string) => {
+            const key = TOGGLE_COMMANDS[command];
+            if (key) {
+                await write(key, TOGGLE_SETTINGS[key](settings[key]));
+            }
+        });
+        handler = new StatusBarHandler();
+    });
+
+    afterEach(() => {
+        handler.dispose();
+        jest.useRealTimers();
+        getConfiguration.mockImplementation(originalConfiguration);
+        executeCommand.mockReset().mockResolvedValue(undefined);
+        jest.clearAllMocks();
+    });
+
+    function openMenu(): FakeQuickPick {
+        handler.showMenu();
+        return (vscode.window.createQuickPick as jest.Mock).mock.results[0].value;
+    }
+
+    /** The rows as "label | description", without the separators. */
+    function rows(menu: FakeQuickPick): string[] {
+        return menu.items.filter((item) => item.kind === undefined).map((item) => [item.label, (item as vscode.QuickPickItem).description].filter(Boolean).join(" | "));
+    }
+
+    const SETTING_ROWS = [
+        `${ICONS.on} Preserve Import Locations`,
+        `${ICONS.on} Sort Imports Alphabetically`,
+        `${ICONS.off} Dot Syntax | using. /Path`,
+        "$(list-unordered) Import Grouping | None $(chevron-right)",
+        `${ICONS.on} Path Conversion Helper`,
+        "$(eye) CodeLens Visibility | On Hover $(chevron-right)",
+        "$(output) View Output Logs",
+        "$(export) Export Debug Logs",
+        `${ICONS.settings} Open Settings`,
+    ];
+
+    it("lists its rows while auto import is on", () => {
+        expect(rows(openMenu())).toEqual(["$(file-code) Optimize Imports", `${ICONS.on} Auto Import`, `${ICONS.snooze} Snooze | 5 minutes`, ...SETTING_ROWS]);
+    });
+
+    it("lists the snooze rows while snoozed", () => {
+        handler.startSnooze(5);
+
+        expect(rows(openMenu())).toEqual([
+            "$(file-code) Optimize Imports",
+            expect.stringMatching(/ Auto Import \| Snoozed until \d/),
+            `${ICONS.cancelSnooze} Cancel Snooze`,
+            "$(add) Add 5 Minutes",
+            ...SETTING_ROWS,
+        ]);
+    });
+
+    it("offers no snooze while auto import is off", () => {
+        settings["general.autoImport"] = false;
+
+        expect(rows(openMenu())).toEqual(["$(file-code) Optimize Imports", `${ICONS.off} Auto Import`, ...SETTING_ROWS]);
+    });
+
+    it.each(["Auto Import", "Preserve Import Locations", "Sort Imports Alphabetically"])("stays open after %s, with the new state and the same row selected", async (label) => {
+        const menu = openMenu();
+
+        await menu.accept(label);
+        expect(menu.visible).toBe(true);
+        expect(menu.activeItems[0].label).toBe(`${ICONS.off} ${label}`);
+
+        await menu.accept(label);
+        expect(menu.activeItems[0].label).toBe(`${ICONS.on} ${label}`);
+    });
+
+    it("runs two quick choices of one toggle one after the other", async () => {
+        const menu = openMenu();
+
+        await Promise.all([menu.accept("Sort Imports"), menu.accept("Sort Imports")]);
+
+        expect(settings["behavior.sortImportsAlphabetically"]).toBe(true);
+    });
+
+    it("starts, extends and cancels a snooze without closing", async () => {
+        const menu = openMenu();
+
+        await menu.accept("Snooze");
+        expect(handler.isSnoozeActive()).toBe(true);
+        expect(menu.activeItems[0].label).toContain("Cancel Snooze");
+
+        await menu.accept("Add 5 Minutes");
+        jest.advanceTimersByTime(9 * 60 * 1000);
+        expect(handler.isSnoozeActive()).toBe(true);
+
+        await menu.accept("Cancel Snooze");
+        expect(handler.isSnoozeActive()).toBe(false);
+        expect(menu.visible).toBe(true);
+    });
+
+    it("shows the end of a snooze while it is open", () => {
+        handler.startSnooze(5);
+        const menu = openMenu();
+
+        jest.advanceTimersByTime(5 * 60 * 1000);
+
+        expect(rows(menu)).toContain(`${ICONS.on} Auto Import`);
+    });
+
+    it.each([
+        ["Optimize Imports", ["verseAutoImports.optimizeImports"]],
+        ["Export Debug Logs", ["verseAutoImports.exportDebugLogs"]],
+        ["Open Settings", ["workbench.action.openSettings", "verseAutoImports"]],
+    ])("closes before %s runs", async (label, command) => {
+        const menu = openMenu();
+        executeCommand.mockImplementation(async () => expect(menu.visible).toBe(false));
+
+        await menu.accept(label);
+
+        expect(executeCommand).toHaveBeenCalledWith(...command);
+        expect(menu.dispose).toHaveBeenCalled();
+        expect(vscode.window.showErrorMessage).not.toHaveBeenCalled();
+    });
+
+    it("opens the user log channel and closes", async () => {
+        const showUserChannel = jest.spyOn(logger, "showUserChannel").mockImplementation(() => {});
+        const menu = openMenu();
+
+        await menu.accept("View Output Logs");
+
+        expect(showUserChannel).toHaveBeenCalledTimes(1);
+        expect(menu.visible).toBe(false);
+        showUserChannel.mockRestore();
+    });
+
+    it.each([
+        ["Import Grouping", "Digest First", "behavior.importGrouping", "digestFirst"],
+        ["CodeLens Visibility", "Always", "pathConversion.codeLensVisibility", "always"],
+    ])("writes a choice of %s and goes back to its row", async (submenu, option, setting, value) => {
+        const menu = openMenu();
+
+        await menu.accept(submenu);
+        expect(menu.title).toBe(submenu);
+        expect(menu.buttons).toEqual([vscode.QuickInputButtons.Back]);
+        expect(menu.activeItems[0].label.startsWith(ICONS.on)).toBe(true);
+
+        await menu.accept(option);
+        expect(settings[setting]).toBe(value);
+        expect(menu.title).toBe("Verse Auto Imports");
+        expect(menu.buttons).toEqual([]);
+        expect(menu.activeItems[0]).toMatchObject({ label: expect.stringContaining(submenu), description: `${option} $(chevron-right)` });
+    });
+
+    it("goes back without a change on the back button", async () => {
+        const menu = openMenu();
+        await menu.accept("Import Grouping");
+
+        menu.back();
+
+        expect(menu.title).toBe("Verse Auto Imports");
+        expect(menu.activeItems[0].label).toContain("Import Grouping");
+        expect(settings).toEqual({});
+    });
+
+    it("shows the error of an action that fails and stays usable", async () => {
+        const menu = openMenu();
+        executeCommand.mockRejectedValueOnce(new Error("read-only settings"));
+
+        await menu.accept("Preserve Import Locations");
+        expect(vscode.window.showErrorMessage).toHaveBeenCalledWith("Action failed: read-only settings");
+
+        await menu.accept("Preserve Import Locations");
+        expect(settings["behavior.preserveImportLocations"]).toBe(false);
+    });
+});

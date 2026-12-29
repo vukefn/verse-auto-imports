@@ -72,6 +72,91 @@ class EventEmitter<T> {
     }
 }
 
+class MarkdownString {
+    isTrusted?: boolean | { readonly enabledCommands: readonly string[] };
+
+    constructor(
+        public value = "",
+        public supportThemeIcons = false,
+    ) {}
+}
+
+const QuickInputButtons = {
+    Back: { iconPath: "back" },
+};
+
+interface FakeQuickPickItem {
+    label: string;
+    kind?: number;
+}
+
+/**
+ * Stands in for the host side of a quick pick: a test drives it with `accept`,
+ * `back` and `hide`. As in VS Code, new items make the first row active until
+ * the extension sets another one.
+ */
+class FakeQuickPick {
+    title: string | undefined;
+    value = "";
+    buttons: unknown[] = [];
+    matchOnDescription = false;
+    keepScrollPosition = false;
+    activeItems: FakeQuickPickItem[] = [];
+    selectedItems: FakeQuickPickItem[] = [];
+    visible = false;
+    private rows: FakeQuickPickItem[] = [];
+    private readonly accepted = new EventEmitter<void>();
+    private readonly triggered = new EventEmitter<unknown>();
+    private readonly hidden = new EventEmitter<void>();
+    readonly onDidAccept = this.accepted.event;
+    readonly onDidTriggerButton = this.triggered.event;
+    readonly onDidHide = this.hidden.event;
+    readonly dispose = jest.fn();
+
+    get items(): FakeQuickPickItem[] {
+        return this.rows;
+    }
+
+    set items(rows: FakeQuickPickItem[]) {
+        this.rows = rows;
+        this.activeItems = rows.filter((row) => row.kind !== QuickPickItemKind.Separator).slice(0, 1);
+    }
+
+    show(): void {
+        this.visible = true;
+    }
+
+    hide(): void {
+        if (this.visible) {
+            this.visible = false;
+            this.hidden.fire();
+        }
+    }
+
+    /** Chooses the row whose label contains `label`, and waits until its action is done. */
+    async accept(label: string): Promise<void> {
+        const row = this.rows.find((candidate) => candidate.label.includes(label));
+        if (!row) {
+            throw new Error(`No row "${label}" in: ${this.rows.map((candidate) => candidate.label).join(", ")}`);
+        }
+        this.activeItems = [row];
+        this.selectedItems = [row];
+        this.accepted.fire();
+        await flushPromises();
+    }
+
+    back(): void {
+        this.triggered.fire(QuickInputButtons.Back);
+    }
+}
+
+/** Runs every promise callback that is ready, also while a test fakes the timers. */
+async function flushPromises(): Promise<void> {
+    for (let turn = 0; turn < 20; turn++) {
+        await Promise.resolve();
+    }
+}
+
 interface WorkspaceEditEntryMetadata {
     needsConfirmation: boolean;
     label: string;
@@ -404,6 +489,7 @@ const window = {
     showWarningMessage: jest.fn(),
     showErrorMessage: jest.fn(),
     showQuickPick: jest.fn(),
+    createQuickPick: jest.fn().mockImplementation(() => new FakeQuickPick()),
     // Settable, like workspaceFolders. Command surfaces scope a setting to the
     // file in front of the user, so undefined here is the real "no editor
     // open" case rather than a gap - a test that needs one assigns it.
@@ -534,6 +620,9 @@ export {
     StatusBarAlignment,
     ConfigurationTarget,
     QuickPickItemKind,
+    QuickInputButtons,
+    FakeQuickPick,
+    MarkdownString,
     ProgressLocation,
     EndOfLine,
     FileType,
