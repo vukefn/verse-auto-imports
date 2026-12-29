@@ -131,6 +131,16 @@ export function relativeReference(versePath: string, scopePath: string, projectV
     return segments.slice(Math.min(shared, segments.length - 1)).join(".");
 }
 
+/** The names of the folders from `folder` down to `target`, empty for the folder itself, or null when `target` is not in it. */
+function segmentsBelow(folder: string, target: string): string[] | null {
+    const relativePath = path.relative(folder, target);
+    const segments = relativePath.split(/[\\/]/);
+
+    // On Windows, path.relative returns a target on another drive as it is.
+    if (segments[0] === ".." || path.isAbsolute(relativePath)) return null;
+    return segments.filter((segment) => segment !== "");
+}
+
 /**
  * The shallowest Content folder around a file, and the directory of the file in
  * it, with forward slashes and `""` for the folder itself. A Content folder
@@ -138,22 +148,22 @@ export function relativeReference(versePath: string, scopePath: string, projectV
  * has none that the project's Verse path addresses: that is its own one and the
  * root plugin's, and another plugin has a path of its own.
  *
+ * @param projectDirectory The folder of the `.uefnproject` file. The project itself can be in a folder called Plugins, so only the one directly below this folder holds its plugins.
  * @param rootPluginName Null when it is not known.
  */
-export function contentPlace(workspaceFolderPath: string, filePath: string, rootPluginName: string | null): { contentFolder: string; directory: string } | null {
-    const relativeFilePath = path.relative(workspaceFolderPath, filePath).replace(/\\/g, "/");
+export function contentPlace(workspaceFolderPath: string, filePath: string, projectDirectory: string, rootPluginName: string | null): { contentFolder: string; directory: string } | null {
+    const directories = segmentsBelow(workspaceFolderPath, filePath)?.slice(0, -1);
+    if (!directories) return null;
 
-    // On Windows, path.relative returns a target on another drive as it is.
-    if (relativeFilePath === ".." || relativeFilePath.startsWith("../") || path.isAbsolute(relativeFilePath)) return null;
-
-    const directories = relativeFilePath.split("/").slice(0, -1);
     const isWorkspace = sameFsSegment(path.basename(workspaceFolderPath), CONTENT_FOLDER);
     const depth = isWorkspace ? 0 : directories.findIndex((segment) => sameFsSegment(segment, CONTENT_FOLDER)) + 1;
     if (!isWorkspace && depth === 0) return null;
 
     const contentFolder = path.join(workspaceFolderPath, ...directories.slice(0, depth));
-    const pluginDirectory = path.dirname(contentFolder);
-    const isInPlugin = foldAscii(path.basename(path.dirname(pluginDirectory))) === foldAscii(PLUGINS_FOLDER);
-    const isOwn = isInPlugin && rootPluginName ? foldAscii(path.basename(pluginDirectory)) === foldAscii(rootPluginName) : depth <= 1;
+    const inProject = segmentsBelow(projectDirectory, contentFolder);
+    if (!inProject) return null;
+
+    const isInPlugin = inProject.length === 3 && foldAscii(inProject[0]) === foldAscii(PLUGINS_FOLDER);
+    const isOwn = isInPlugin && rootPluginName ? foldAscii(inProject[1]) === foldAscii(rootPluginName) : depth <= 1;
     return isOwn ? { contentFolder, directory: directories.slice(depth).join("/") } : null;
 }

@@ -10,6 +10,7 @@ const PROJECT = "/mygame@fortnite.com/mygame";
 function converterFor(projectVersePath: string | null): ImportPathConverter {
     return new ImportPathConverter({
         getProjectVersePath: async () => projectVersePath,
+        getProjectFileDirectory: async () => (projectVersePath === null ? null : "C:/Project"),
         getRootPluginName: async () => null,
     } as unknown as ProjectPathHandler);
 }
