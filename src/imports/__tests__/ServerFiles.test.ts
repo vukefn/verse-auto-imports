@@ -65,8 +65,32 @@ describe("ServerFiles", () => {
         expect(await files.areRead()).toBe(true);
     });
 
+    it("counts a file as read that is made in a folder with Verse files only below it", async () => {
+        write(`${CONTENT}/root.verse`, "");
+        expect(await files.areRead()).toBe(true);
+    });
+
+    it("counts a file as read when its first text comes back", async () => {
+        const text = disk.get(OLD)!;
+        write(OLD, "");
+        expect(await files.areRead()).toBe(false);
+        write(OLD, text);
+        expect(await files.areRead()).toBe(true);
+    });
+
+    it("counts a file as read when its event comes after the one of the project file", async () => {
+        disk.set(`${CONTENT}/Made/made.verse`, "");
+        projectFiles.fireChange("C:/Project/Project.vproject");
+        verseFiles.fireCreate(`${CONTENT}/Made/made.verse`);
+        expect(await files.areRead()).toBe(true);
+    });
+
     it("does not count a file in a new folder as read", async () => {
         write(`${CONTENT}/Made/made.verse`, "");
+        expect(await files.areRead()).toBe(false);
+
+        setOpen(`${CONTENT}/Made/made.verse`);
+        close(`${CONTENT}/Made/made.verse`, "");
         expect(await files.areRead()).toBe(false);
     });
 

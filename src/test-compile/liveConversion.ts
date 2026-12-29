@@ -158,8 +158,8 @@ function connectVSCode(
 ): void {
     jest.mocked(vscode.workspace.fs.readFile).mockImplementation(async ({ fsPath }) => fs.promises.readFile(fsPath));
     jest.mocked(vscode.extensions.getExtension).mockReturnValue({} as vscode.Extension<unknown>);
-    jest.mocked(vscode.languages.getDiagnostics as (uri: vscode.Uri) => vscode.Diagnostic[]).mockImplementation((uri) =>
-        uri.fsPath.endsWith(".digest.verse") ? [{} as vscode.Diagnostic] : (errorsIn.get(fileAt(uri)) ?? []).map(toDiagnostic),
+    jest.mocked(vscode.languages.getDiagnostics as (uri: vscode.Uri) => vscode.Diagnostic[]).mockImplementation((uri?) =>
+        uri === undefined ? [] : uri.fsPath.endsWith(".digest.verse") ? [{} as vscode.Diagnostic] : (errorsIn.get(fileAt(uri)) ?? []).map(toDiagnostic),
     );
     jest.mocked(vscode.commands.executeCommand).mockImplementation(async (command: string, ...args: unknown[]) => {
         if (command === "vscode.executeWorkspaceSymbolProvider") return server.symbols(args[0] as string);

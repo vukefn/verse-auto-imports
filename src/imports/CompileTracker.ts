@@ -7,6 +7,9 @@ const COMPILE_MARKER = "Verse.digest.verse";
 /** Added to the time that a compile takes, to see whether another one follows it. */
 const NEXT_COMPILE_MARGIN_MS = 2_000;
 
+/** What a compile is taken to last until one is measured. */
+const UNMEASURED_COMPILE_MS = 30_000;
+
 const POLL_INTERVAL_MS = 100;
 
 /** A compile that the server runs. */
@@ -30,15 +33,15 @@ export class CompileTracker implements vscode.Disposable {
     /** How many changes there were. A lookup is of one state when it is the same before and after it. */
     changeCount = 0;
 
-    /** At the start, the server compiles the project. */
-    private run: Run | undefined = { since: Date.now(), isCertain: true };
+    /** At its start, the server compiles the project. When it already has a result, it can still be in another compile. */
+    private run: Run | undefined = { since: Date.now(), isCertain: !vscode.languages.getDiagnostics().some(([uri]) => isCompileMarker(uri)) };
     /** Whether something arrived during the run, so that another one follows it. */
     private isAnotherDue = vscode.workspace.textDocuments.filter(({ uri }) => isVerseFile(uri)).length > 1;
     /** How many compiles have to end before one contains the last change. */
     private compilesLeft = 0;
     /** Whether the last compile stopped at a syntax error. The server does not show the end of the ones after it that stop too. */
     private hasSyntaxError = false;
-    private durationMs = Infinity;
+    private durationMs = UNMEASURED_COMPILE_MS;
     private readonly subscriptions: vscode.Disposable[];
 
     constructor() {
@@ -97,8 +100,10 @@ export class CompileTracker implements vscode.Disposable {
 
     /** Records what makes the server compile, but changes no meaning. */
     private recordTrigger(): void {
-        if (this.isRunning()) {
+        if (this.run && this.isRunning()) {
             this.isAnotherDue = true;
+            // Also when the expected compile does not run, one starts now.
+            this.run.isCertain = true;
             return;
         }
         this.run = { since: Date.now(), isCertain: true };

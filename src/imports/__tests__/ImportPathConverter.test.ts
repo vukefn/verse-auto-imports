@@ -332,17 +332,19 @@ class LiveDocument {
             const path = character < (this.compiled[line] ?? "").length ? this.meaningOf(line)?.path : undefined;
             return path ? [{ contents: [{ value: `\`\`\`verse\n${path.replace(/^(.*)\/([^/]+)$/, "($1:)$2")}\n\`\`\`` }] }] : [];
         });
-        (vscode.languages.getDiagnostics as jest.Mock).mockImplementation((uri: vscode.Uri) =>
-            uri === MARKER
-                ? [{}]
-                : this.compiled.flatMap((_, line) =>
-                      (this.meaningOf(line)?.errors ?? []).map(({ code, message, character = 0 }) => ({
-                          code,
-                          message,
-                          severity: vscode.DiagnosticSeverity.Error,
-                          range: { start: { line, character } },
-                      })),
-                  ),
+        (vscode.languages.getDiagnostics as jest.Mock).mockImplementation((uri?: vscode.Uri) =>
+            uri === undefined
+                ? []
+                : uri === MARKER
+                  ? [{}]
+                  : this.compiled.flatMap((_, line) =>
+                        (this.meaningOf(line)?.errors ?? []).map(({ code, message, character = 0 }) => ({
+                            code,
+                            message,
+                            severity: vscode.DiagnosticSeverity.Error,
+                            range: { start: { line, character } },
+                        })),
+                    ),
         );
     }
 
@@ -541,6 +543,18 @@ describe("ImportPathConverter with the compiler's answers", () => {
                 changeMeaning(live);
 
                 expect((await settle(startAbsolute(converter, live))).conversions).toMatchObject([{ isAmbiguous: false, convertedImport: `using { ${PROJECT}/UI }` }]);
+            });
+
+            it("lets the user confirm the path when another file changes and is compiled during the lookup", async () => {
+                const { live, converter } = editedDocument();
+                const conversion = startAbsolute(converter, live);
+                await jest.advanceTimersByTimeAsync(0);
+                const files: vscode.Uri[] = [];
+                (vscode.workspace.findFiles as jest.Mock).mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve(files), 5_000)));
+                await jest.advanceTimersByTimeAsync(1_000);
+                live.editOther();
+
+                expect((await settle(conversion)).conversions).toMatchObject([{ isAmbiguous: true, possiblePaths: ["/Fortnite.com/UI"] }]);
             });
 
             it("lets the user confirm the path when the server has not read a file on the disk", async () => {

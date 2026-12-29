@@ -7,7 +7,8 @@ import { isVerseFile, PROJECT_FILES, VERSE_FILES } from "./verseFiles";
  * Knows whether the language server has read the Verse files as they are on the
  * disk. A compile is no sign of it, because some changes never reach the server:
  *
- * - It reads a new file only in a folder that it already knows.
+ * - It reads a new file only in a folder that it already knows, which is one
+ *   with a Verse file at any depth.
  * - It sees nothing of a renamed folder, and goes on to give the old path.
  * - It keeps the text that it has of a closed file, whether the file changed on
  *   the disk or was closed without saving, until an edit in the editor.
@@ -15,14 +16,12 @@ import { isVerseFile, PROJECT_FILES, VERSE_FILES } from "./verseFiles";
  * It reads everything again when a project file changes.
  */
 export class ServerFiles implements vscode.Disposable {
-    /** The files that the server knows, by URI. */
-    private readonly files = new Set<string>();
-    /** The folders of these files. One stays known when its last file goes. */
+    /** The files that the server knows, by URI, with the text that it has. Undefined for a text that is not known here. */
+    private readonly serverTexts = new Map<string, string | undefined>();
+    /** The folders that the server knows. One stays known when its last file goes. */
     private readonly folders = new Set<string>();
     /** The files of which the server has another text than the disk. */
     private readonly outdated = new Set<string>();
-    /** The text that the server has of the files that were open and are closed now. */
-    private readonly closedTexts = new Map<string, string>();
     /** The events are handled one by one, because most of them need the disk. */
     private work: Promise<void> = Promise.resolve();
     private readonly subscriptions: vscode.Disposable[];
@@ -54,7 +53,7 @@ export class ServerFiles implements vscode.Disposable {
         await this.work;
         if (this.outdated.size > 0) return false;
         const present = new Set((await findSources()).map(String));
-        return present.size === this.files.size && [...present].every((file) => this.files.has(file));
+        return present.size === this.serverTexts.size && [...present].every((file) => this.serverTexts.has(file));
     }
 
     dispose(): void {
@@ -67,29 +66,29 @@ export class ServerFiles implements vscode.Disposable {
 
     private async load(): Promise<void> {
         const sources = await findSources();
-        [this.files, this.folders, this.outdated, this.closedTexts].forEach((known) => known.clear());
-        sources.forEach((uri) => this.add(uri));
-    }
-
-    private add(uri: vscode.Uri): void {
-        this.files.add(uri.toString());
-        this.folders.add(folderOf(uri));
+        const texts = await Promise.all(sources.map(readText));
+        [this.serverTexts, this.folders, this.outdated].forEach((known) => known.clear());
+        vscode.workspace.workspaceFolders?.forEach(({ uri }) => this.folders.add(uri.fsPath));
+        sources.forEach((uri, i) => {
+            this.serverTexts.set(uri.toString(), texts[i]);
+            for (let folder = folderOf(uri); !this.folders.has(folder); folder = path.dirname(folder)) this.folders.add(folder);
+        });
     }
 
     private forget(uri: vscode.Uri): void {
         const file = uri.toString();
-        this.files.delete(file);
+        this.serverTexts.delete(file);
         this.outdated.delete(file);
-        this.closedTexts.delete(file);
     }
 
     private recordNewFile(uri: vscode.Uri): void {
         if (!isSource(uri)) return;
         this.enqueue(async () => {
-            if (this.files.has(uri.toString())) {
+            if (this.serverTexts.has(uri.toString())) {
                 await this.compareWithDisk(uri);
             } else if (this.folders.has(folderOf(uri))) {
-                this.add(uri);
+                // The server can have read it before its text was complete.
+                this.serverTexts.set(uri.toString(), undefined);
             }
         });
     }
@@ -105,7 +104,9 @@ export class ServerFiles implements vscode.Disposable {
             const file = uri.toString();
             // The server still has another text of an outdated file than the editor had.
             if (this.outdated.has(file)) return;
-            this.closedTexts.set(file, text);
+            // One that the server does not know stays unknown, also when it was open.
+            if (!this.serverTexts.has(file)) return;
+            this.serverTexts.set(file, text);
             await this.compareWithDisk(uri);
         });
     }
@@ -115,7 +116,7 @@ export class ServerFiles implements vscode.Disposable {
         const textOnDisk = await readText(uri);
         // A file that is gone has a deletion event of its own.
         if (textOnDisk === undefined) return;
-        if (this.closedTexts.get(file) === textOnDisk) {
+        if (this.serverTexts.get(file) === textOnDisk) {
             this.outdated.delete(file);
         } else {
             this.outdated.add(file);

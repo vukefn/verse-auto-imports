@@ -97,6 +97,36 @@ describe("CompileTracker", () => {
         expect(tracker.isCurrent()).toBe(true);
     });
 
+    it("waits for the compile of an edit while another one is only expected", () => {
+        after(900, compile);
+        edit();
+        after(100, edit);
+        after(800, compile);
+        after(2_500, edit);
+        after(700, () => expect(tracker.isCurrent()).toBe(false));
+        after(200, compile);
+        after(3_000, () => expect(tracker.isCurrent()).toBe(true));
+    });
+
+    it("knows that the server compiled already when it starts later", () => {
+        (vscode.languages.getDiagnostics as jest.Mock).mockReturnValue([[marker, [{}]]]);
+        const late = new CompileTracker();
+        const [[onEdit], [onDiagnostics]] = [vscode.workspace.onDidChangeTextDocument, vscode.languages.onDidChangeDiagnostics].map((event) => (event as unknown as jest.Mock).mock.lastCall!);
+        jest.advanceTimersByTime(600_000);
+        onEdit({ document: { uri: source }, contentChanges: [{}] });
+        expect(late.isCurrent()).toBe(false);
+        jest.advanceTimersByTime(900);
+        onDiagnostics({ uris: [marker] });
+        expect(late.isCurrent()).toBe(true);
+    });
+
+    it("does not wait for minutes after a syntax error that the project opened with", () => {
+        publish(marker, 0);
+        after(300_000, edit);
+        after(900, compile);
+        after(33_000, () => expect(tracker.isCurrent()).toBe(true));
+    });
+
     it.each<[string, () => void]>([
         ["a file is made", () => verseFiles.fireCreate(source.fsPath)],
         ["a file is deleted", () => verseFiles.fireDelete(source.fsPath)],
