@@ -145,12 +145,14 @@ describe("ImportCodeLensProvider hide timers and teardown", () => {
         return registrars.flatMap((registrar) => (registrar as jest.Mock).mock.results.map((result) => result.value.dispose as jest.Mock));
     }
 
-    it("disposes every listener it registered", () => {
+    it("disposes every listener and file watcher it registered", () => {
+        const createWatcher = vscode.workspace.createFileSystemWatcher as jest.Mock;
+        createWatcher.mockClear();
         const converter = new ImportPathConverter({} as ProjectPathHandler);
         const provider = new ImportCodeLensProvider(converter);
 
         const disposals = registeredDisposals();
-        expect(disposals).toHaveLength(3);
+        expect(disposals).toHaveLength(4);
 
         provider.dispose();
         converter.dispose();
@@ -158,6 +160,7 @@ describe("ImportCodeLensProvider hide timers and teardown", () => {
         for (const dispose of disposals) {
             expect(dispose).toHaveBeenCalledTimes(1);
         }
+        expect(createWatcher.mock.results.map(({ value }) => value.disposed)).toEqual([true, true, true, true]);
     });
 
     it("clears a pending hide timer on dispose", () => {
