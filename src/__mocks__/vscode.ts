@@ -96,6 +96,7 @@ interface FakeQuickPickItem {
  * the extension sets another one.
  */
 class FakeQuickPick {
+    private static shown: FakeQuickPick | null = null;
     title: string | undefined;
     value = "";
     buttons: unknown[] = [];
@@ -111,7 +112,7 @@ class FakeQuickPick {
     readonly onDidAccept = this.accepted.event;
     readonly onDidTriggerButton = this.triggered.event;
     readonly onDidHide = this.hidden.event;
-    readonly dispose = jest.fn();
+    readonly dispose = jest.fn(() => this.hide());
 
     get items(): FakeQuickPickItem[] {
         return this.rows;
@@ -124,13 +125,22 @@ class FakeQuickPick {
         }
     }
 
+    /** VS Code shows one quick pick at a time, so this hides the one before. */
     show(): void {
+        const previous = FakeQuickPick.shown;
+        FakeQuickPick.shown = this;
         this.visible = true;
+        if (previous !== this) {
+            previous?.hide();
+        }
     }
 
     hide(): void {
         if (this.visible) {
             this.visible = false;
+            if (FakeQuickPick.shown === this) {
+                FakeQuickPick.shown = null;
+            }
             this.hidden.fire();
         }
     }

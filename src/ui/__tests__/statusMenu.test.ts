@@ -53,7 +53,14 @@ describe("the status menu", () => {
 
     function openMenu(): FakeQuickPick {
         handler.showMenu();
-        return (vscode.window.createQuickPick as jest.Mock).mock.results[0].value;
+        return shownPage();
+    }
+
+    /** The quick pick on the screen. Each page of the menu has its own. */
+    function shownPage(): FakeQuickPick {
+        const shown = (vscode.window.createQuickPick as jest.Mock).mock.results.map((result) => result.value as FakeQuickPick).filter((quickPick) => quickPick.visible);
+        expect(shown).toHaveLength(1);
+        return shown[0];
     }
 
     /** The rows as "label | description", without the separators. */
@@ -141,9 +148,24 @@ describe("the status menu", () => {
         const menu = openMenu();
         await Promise.all([menu.accept("Import Grouping"), menu.accept("Import Grouping")]);
 
-        await menu.accept("Digest First");
+        await shownPage().accept("Digest First");
 
-        expect(menu.title).toBe("Verse Auto Imports");
+        expect(shownPage().title).toBe("Verse Auto Imports");
+    });
+
+    // VS Code reports a choice as a row number, which is another row on the next page.
+    it("ignores a choice that arrives after its page is gone", async () => {
+        const menu = openMenu();
+        await menu.accept("Import Grouping");
+        const submenu = shownPage();
+        await submenu.accept("Digest First");
+
+        await menu.accept("Optimize Imports");
+        await submenu.accept("Local First");
+
+        expect(executeCommand).not.toHaveBeenCalled();
+        expect(settings).toEqual({ "behavior.importGrouping": "digestFirst" });
+        expect(shownPage().title).toBe("Verse Auto Imports");
     });
 
     it("starts, extends and cancels a snooze without closing", async () => {
@@ -190,10 +212,10 @@ describe("the status menu", () => {
         expect(menu.keepScrollPosition).toBe(true);
 
         await menu.accept("CodeLens Visibility");
-        expect(menu.keepScrollPosition).toBe(false);
+        expect(shownPage().keepScrollPosition).toBe(false);
 
-        await menu.accept("Always");
-        expect(menu.keepScrollPosition).toBe(false);
+        await shownPage().accept("Always");
+        expect(shownPage().keepScrollPosition).toBe(false);
     });
 
     it.each([
@@ -226,14 +248,14 @@ describe("the status menu", () => {
         ["Import Grouping", "Digest First", "behavior.importGrouping", "digestFirst"],
         ["CodeLens Visibility", "Always", "pathConversion.codeLensVisibility", "always"],
     ])("writes a choice of %s and goes back to its row", async (submenu, option, setting, value) => {
-        const menu = openMenu();
+        await openMenu().accept(submenu);
+        const page = shownPage();
+        expect(page.title).toBe(submenu);
+        expect(page.buttons).toEqual([vscode.QuickInputButtons.Back]);
+        expect(page.activeItems[0].label.startsWith(ICONS.on)).toBe(true);
 
-        await menu.accept(submenu);
-        expect(menu.title).toBe(submenu);
-        expect(menu.buttons).toEqual([vscode.QuickInputButtons.Back]);
-        expect(menu.activeItems[0].label.startsWith(ICONS.on)).toBe(true);
-
-        await menu.accept(option);
+        await page.accept(option);
+        const menu = shownPage();
         expect(settings[setting]).toBe(value);
         expect(menu.title).toBe("Verse Auto Imports");
         expect(menu.buttons).toEqual([]);
@@ -242,19 +264,17 @@ describe("the status menu", () => {
 
     it("says in words which choice is selected", async () => {
         settings["behavior.importGrouping"] = "localFirst";
-        const menu = openMenu();
+        await openMenu().accept("Import Grouping");
 
-        await menu.accept("Import Grouping");
-
-        expect(rows(menu)).toEqual([`${ICONS.off} None`, `${ICONS.off} Digest First | Verse.org, Fortnite.com, UnrealEngine.com`, `${ICONS.on} Local First | Selected, Your project`]);
+        expect(rows(shownPage())).toEqual([`${ICONS.off} None`, `${ICONS.off} Digest First | Verse.org, Fortnite.com, UnrealEngine.com`, `${ICONS.on} Local First | Selected, Your project`]);
     });
 
     it("goes back without a change on the back button", async () => {
-        const menu = openMenu();
-        await menu.accept("Import Grouping");
+        await openMenu().accept("Import Grouping");
 
-        menu.back();
+        shownPage().back();
 
+        const menu = shownPage();
         expect(menu.title).toBe("Verse Auto Imports");
         expect(menu.activeItems[0].label).toContain("Import Grouping");
         expect(settings).toEqual({});
