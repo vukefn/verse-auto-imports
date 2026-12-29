@@ -21,6 +21,10 @@ describe("findExplicitModuleDeclarations", () => {
         expect(declarations.map((declaration) => declaration.chain)).toEqual([["Inventory"], ["Inventory", "Item"]]);
     });
 
+    it("ignores a `>` after the keyword, which the compiler rejects", () => {
+        expect(findExplicitModuleDeclarations("Tools := module>\n    X:int = 1\n")).toEqual([]);
+    });
+
     it("captures a visibility specifier and its span", () => {
         const content = "Tools<public> := module {}\n";
         const [declaration] = findExplicitModuleDeclarations(content);

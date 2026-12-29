@@ -68,10 +68,8 @@ export class StatusBarHandler {
      * this against the autoImport setting; a snooze suppresses imports without
      * touching it, so neither answers the question alone.
      *
-     * Snooze state is deliberately in-memory only: it is ephemeral and
-     * time-boxed, so it must not outlive the extension host. Persisting it (or
-     * mirroring it into user settings) is what could leave auto imports off
-     * forever after a reload mid-snooze.
+     * Snooze state is in memory only, because a reload costs the user at most
+     * the rest of the snooze.
      */
     isSnoozeActive(): boolean {
         return this.snoozeEndTime !== null && Date.now() < this.snoozeEndTime;

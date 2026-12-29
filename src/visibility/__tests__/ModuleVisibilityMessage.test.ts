@@ -4,9 +4,12 @@ import { parseModuleVisibilityMessage } from "../ModuleVisibilityMessage";
 
 /** The corpus entry with this id, so no compiler message is hand-written here. */
 const corpusMessage = (id: string): string => {
-    const corpusPath = path.join(__dirname, "..", "..", "..", "test-fixtures", "corpus", "41.10", "diagnostics.json");
-    const corpus = JSON.parse(fs.readFileSync(corpusPath, "utf8")) as { entries: { id: string; message: string }[] };
-    const entry = corpus.entries.find((candidate) => candidate.id === id);
+    const corpusRoot = path.join(__dirname, "..", "..", "..", "test-fixtures", "corpus");
+    const entry = fs
+        .readdirSync(corpusRoot, { withFileTypes: true })
+        .filter((folder) => folder.isDirectory())
+        .flatMap((folder) => (JSON.parse(fs.readFileSync(path.join(corpusRoot, folder.name, "diagnostics.json"), "utf8")) as { entries: { id: string; message: string }[] }).entries)
+        .find((candidate) => candidate.id === id);
     if (!entry) {
         throw new Error(`No corpus entry '${id}'`);
     }

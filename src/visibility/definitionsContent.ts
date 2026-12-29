@@ -25,8 +25,8 @@ const INDENT = "    ";
  * trailing newline.
  *
  * Every module but the last opens a colon body holding the next one. The last
- * has no body to hold, so it is written in the brace style: `module:` with
- * nothing indented under it does not parse.
+ * holds nothing, so it is written in the brace style: an empty `module:` also
+ * compiles, but takes in any deeper line that lands below it.
  *
  * @param basePrefix prepended to every line, so the chain can be rendered
  * inside an existing body; the top level passes none.
