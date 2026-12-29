@@ -124,6 +124,19 @@ describe("the status menu", () => {
         expect(settings).toEqual({ "behavior.preserveImportLocations": false, "behavior.sortImportsAlphabetically": false });
     });
 
+    it("does nothing on Enter while the filter matches no row, also after a new state", async () => {
+        const menu = openMenu();
+        await menu.accept("Sort Imports");
+
+        menu.filterOutAllRows();
+        await menu.pressEnter();
+        handler.startSnooze(5);
+        await menu.pressEnter();
+
+        expect(settings).toEqual({ "behavior.sortImportsAlphabetically": false });
+        expect(menu.activeItems).toEqual([]);
+    });
+
     it("opens a submenu one time when its row is chosen two times", async () => {
         const menu = openMenu();
         await Promise.all([menu.accept("Import Grouping"), menu.accept("Import Grouping")]);

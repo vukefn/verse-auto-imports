@@ -99,12 +99,12 @@ class FakeQuickPick {
     title: string | undefined;
     value = "";
     buttons: unknown[] = [];
-    matchOnDescription = false;
     keepScrollPosition = false;
     activeItems: FakeQuickPickItem[] = [];
     selectedItems: FakeQuickPickItem[] = [];
     visible = false;
     private rows: FakeQuickPickItem[] = [];
+    private filterMatches = true;
     private readonly accepted = new EventEmitter<void>();
     private readonly triggered = new EventEmitter<unknown>();
     private readonly hidden = new EventEmitter<void>();
@@ -119,7 +119,9 @@ class FakeQuickPick {
 
     set items(rows: FakeQuickPickItem[]) {
         this.rows = rows;
-        this.activeItems = rows.filter((row) => row.kind !== QuickPickItemKind.Separator).slice(0, 1);
+        if (this.filterMatches) {
+            this.activeItems = rows.filter((row) => row.kind !== QuickPickItemKind.Separator).slice(0, 1);
+        }
     }
 
     show(): void {
@@ -141,6 +143,16 @@ class FakeQuickPick {
         }
         this.activeItems = [row];
         this.selectedItems = [row];
+        await this.pressEnter();
+    }
+
+    /** Types a filter that matches no row. As in VS Code, `selectedItems` keeps the last chosen row. */
+    filterOutAllRows(): void {
+        this.filterMatches = false;
+        this.activeItems = [];
+    }
+
+    async pressEnter(): Promise<void> {
         this.accepted.fire();
         await flushPromises();
     }

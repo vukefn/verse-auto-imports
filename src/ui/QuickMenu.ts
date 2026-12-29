@@ -38,8 +38,12 @@ export class QuickMenu {
     private pending: Promise<void> = Promise.resolve();
 
     constructor(private page: MenuPage) {
-        this.quickPick.matchOnDescription = true;
         this.quickPick.onDidAccept(() => {
+            // Enter with a filter that matches no row also comes here, and
+            // selectedItems then still holds the row of the last choice.
+            if (this.quickPick.activeItems.length === 0) {
+                return;
+            }
             const row = this.quickPick.selectedItems[0] ?? this.quickPick.activeItems[0];
             if (row && "key" in row) {
                 const page = this.page;
@@ -146,9 +150,13 @@ export class QuickMenu {
     /**
      * The row with `key`, or when it is gone the nearest one that was above it.
      * VS Code selects the first row without this, and the next Enter would then
-     * run an action that the user did not go to.
+     * run an action that the user did not go to. No row without a key, because
+     * then the filter matches none.
      */
     private findRow(rows: ReadonlyArray<MenuRow | vscode.QuickPickItem>, key: string | undefined): MenuRow | vscode.QuickPickItem | undefined {
+        if (key === undefined) {
+            return undefined;
+        }
         const shownKeys = this.quickPick.items.map(keyOf);
         const candidates = [key, ...shownKeys.slice(0, Math.max(0, shownKeys.indexOf(key))).reverse()];
         for (const candidate of candidates) {
