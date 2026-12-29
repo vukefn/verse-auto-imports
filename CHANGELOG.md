@@ -10,6 +10,26 @@ Where an entry resolves a tracked issue, it ends with a `[#N]` reference linked 
 
 Pending changes are kept as one file per change under [changelog.d/](changelog.d/) and assembled here at release.
 
+## [0.14.0] - 2026-12-29
+
+### Changed
+
+- **Path Conversion**: an import now converts to the module that the Verse compiler resolves, or stays as it was with the reason shown. Install Epic's Verse extension to use it. ([#542])
+- **Module visibility**: the result of the make-module-public quick fix now shows in the status bar instead of a notification ([#558])
+- **License**: Verse Auto Imports is now released under the MIT License, so you can use, modify and share it freely. ([#572])
+
+### Removed
+
+- **Use Digest Files**: the experimental `useDigestFiles` setting, its status bar menu entry and the **Toggle Digest Files** command are gone, with no replacement, because the Verse compiler now suggests these imports itself. ([#540])
+- **Project Path Cache**: the `cache.enableProjectCache`, `cache.autoRebuildOnStartup` and `cache.watcherDebounceMs` settings and the **Rebuild Project Path Cache**, **Clear Project Path Cache** and **Show Cache Status** commands are gone, because path conversion no longer scans the project. ([#542])
+
+### Fixed
+
+- **Auto-import**: Imports of your own modules now use the path of the module that defines the name, and when several modules fit, quick fixes offer each one instead of adding a wrong import. ([#541])
+- **Path Conversion**: "Convert all" now counts converted, unchanged and refused imports apart, and says that there is nothing to convert only when that is true. ([#542])
+- **Import handling**: a failed auto-import now shows an error, imports sort the same way on every computer, and a new import no longer lands above a multi-line `using` clause because of an error in the code beside it ([#558])
+- **Path conversion**: a conversion right after a change to other Verse files, such as a renamed folder or a Git checkout, no longer writes the path of a module that has moved or is gone. ([#583])
+
 ## [0.13.0] - 2026-12-28
 
 ### Added
@@ -510,7 +530,8 @@ See [GitHub Releases](https://github.com/VukeFN/verse-auto-imports/releases) for
 
 <!-- Version comparisons. The chain starts at 0.6.0: no v0.4.x or v0.5.x tags exist. -->
 
-[Unreleased]: https://github.com/vukefn/verse-auto-imports/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/vukefn/verse-auto-imports/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/vukefn/verse-auto-imports/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/vukefn/verse-auto-imports/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/vukefn/verse-auto-imports/compare/v0.11.3...v0.12.0
 [0.11.3]: https://github.com/vukefn/verse-auto-imports/compare/v0.11.2...v0.11.3
@@ -539,6 +560,12 @@ See [GitHub Releases](https://github.com/VukeFN/verse-auto-imports/releases) for
 [#537]: https://github.com/VukeFN/verse-auto-imports/issues/537
 [#538]: https://github.com/VukeFN/verse-auto-imports/issues/538
 [#545]: https://github.com/VukeFN/verse-auto-imports/issues/545
+[#540]: https://github.com/VukeFN/verse-auto-imports/issues/540
+[#541]: https://github.com/VukeFN/verse-auto-imports/issues/541
+[#542]: https://github.com/VukeFN/verse-auto-imports/issues/542
+[#558]: https://github.com/VukeFN/verse-auto-imports/issues/558
+[#572]: https://github.com/VukeFN/verse-auto-imports/issues/572
+[#583]: https://github.com/VukeFN/verse-auto-imports/issues/583
 [#361]: https://github.com/VukeFN/verse-auto-imports/issues/361
 [#362]: https://github.com/VukeFN/verse-auto-imports/issues/362
 [#365]: https://github.com/VukeFN/verse-auto-imports/issues/365
