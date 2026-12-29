@@ -294,15 +294,31 @@ describe("the status menu", () => {
         expect(rows(shownPage())).toContain(`${ICONS.on} Auto Import | On`);
     });
 
-    // The first row changes the file, so it must not get the selection of a row that goes away.
-    it("selects the row above when the selected one goes away", () => {
+    it.each(["Cancel Snooze", "Add 5 Minutes"])("runs nothing on Enter when the end of a snooze takes the selected %s away", async (label) => {
         handler.startSnooze(5);
         const menu = openMenu();
-        menu.activeItems = menu.items.filter((item) => item.label.includes("Add 5 Minutes"));
+        menu.activeItems = menu.items.filter((item) => item.label.includes(label));
 
         jest.advanceTimersByTime(5 * 60 * 1000);
+        await shownPage().pressEnter();
 
-        expect(shownPage().activeItems[0].label).toBe(`${ICONS.snooze} Snooze`);
+        expect(shownPage().activeItems).toEqual([]);
+        expect(handler.isSnoozeActive()).toBe(false);
+        expect(settings).toEqual({});
+    });
+
+    it("runs nothing on Enter when a new state hides the selected row from the search", async () => {
+        handler.startSnooze(5);
+        openMenu().value = "snooz";
+        expect(shownPage().activeItems[0].label).toContain("Auto Import");
+
+        jest.advanceTimersByTime(5 * 60 * 1000);
+        expect(shownPage().found()[0].label).toContain("Snooze");
+        await shownPage().pressEnter();
+
+        expect(shownPage().value).toBe("snooz");
+        expect(handler.isSnoozeActive()).toBe(false);
+        expect(settings).toEqual({});
     });
 
     it("keeps the scroll position for a new state, and not for another page", async () => {

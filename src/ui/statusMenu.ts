@@ -85,8 +85,8 @@ function autoImportRows(snooze: SnoozeControl): MenuRow[] {
         case "snoozed":
             return [
                 { ...autoImport, description: capitalize(describeState(state)) },
-                // The key of the row it replaces, so a second Enter undoes the first.
-                { key: "snooze", label: `${ICONS.cancelSnooze} ${ACTION_LABELS.cancelSnooze}`, run: () => snooze.cancelSnooze() },
+                // In the place of the Snooze row, so a second Enter undoes the first.
+                { key: "cancelSnooze", label: `${ICONS.cancelSnooze} ${ACTION_LABELS.cancelSnooze}`, run: () => snooze.cancelSnooze() },
                 { key: "extendSnooze", label: `$(add) Add ${snooze.snoozeMinutes} Minutes`, run: () => snooze.extendSnooze() },
             ];
     }

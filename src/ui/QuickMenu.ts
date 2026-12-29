@@ -70,7 +70,10 @@ export class QuickMenu {
         }
 
         const active = quickPick.activeItems[0] as Row | undefined;
-        const row = active && nearestRow(rows, shown, active);
+        // Only a choice can move the selection to another row, the one that took
+        // the place of the chosen one. After any other change the next Enter
+        // would run an action that the user did not go to.
+        const row = active && (rows.find((candidate) => keyOf(candidate) === keyOf(active)) ?? (this.choosing ? rows[shown.indexOf(active)] : undefined));
         // A choice can change its row so that the search hides it, such as "off"
         // for a row that is now on. The search ends then, so the user sees what
         // they changed. No other change ends it, because the user can be typing.
@@ -80,7 +83,7 @@ export class QuickMenu {
         const selected = row && (JSON.stringify(row) === JSON.stringify(active) || isFoundBy(row, search)) ? row : undefined;
 
         if (JSON.stringify(rows.map(keyOf)) !== JSON.stringify(shown.map(keyOf))) {
-            this.openPage(this.page, keyOf(selected), search);
+            this.openPage(this.page, keyOf(selected) ?? null, search);
             return;
         }
         if (endsSearch) {
@@ -88,9 +91,7 @@ export class QuickMenu {
         }
         quickPick.keepScrollPosition = !endsSearch;
         quickPick.items = rows;
-        if (selected) {
-            quickPick.activeItems = [selected];
-        }
+        quickPick.activeItems = selected ? [selected] : [];
     }
 
     dispose(): void {
@@ -104,7 +105,8 @@ export class QuickMenu {
         quickPick?.hide();
     }
 
-    private openPage(page: MenuPage, selectedKey?: string, search = ""): void {
+    /** Shows a page with one row selected: the first row without a key, and no row with null. */
+    private openPage(page: MenuPage, selectedKey?: string | null, search = ""): void {
         const previous = this.quickPick;
         const quickPick = vscode.window.createQuickPick<Row>();
         this.page = page;
@@ -129,19 +131,20 @@ export class QuickMenu {
 
         const rows = page.rows();
         quickPick.items = rows;
-        const selected = selectedKey === undefined ? undefined : rows.find((row) => keyOf(row) === selectedKey);
-        if (selected) {
-            quickPick.activeItems = [selected];
-        }
+        // VS Code selects the first row itself when nothing sets the selection.
+        const select = () => {
+            if (selectedKey !== undefined) {
+                quickPick.activeItems = rows.filter((row) => "key" in row && row.key === selectedKey);
+            }
+        };
+        select();
         quickPick.show();
         if (search !== "") {
             // Not before show, which selects the text that is there, and the
             // next letter of the user would replace it. A search also selects
             // its first row, so the row comes after it again.
             quickPick.value = search;
-            if (selected) {
-                quickPick.activeItems = [selected];
-            }
+            select();
         }
         previous?.dispose();
     }
@@ -207,22 +210,6 @@ export class QuickMenu {
         }
         this.choosing = false;
     }
-}
-
-/**
- * The row of `rows` with the key of `active`, or when it is gone, the nearest
- * row that was above it. VS Code selects the first row without one, and the next
- * Enter would then run an action that the user did not go to.
- */
-function nearestRow(rows: readonly Row[], shown: readonly Row[], active: Row): Row | undefined {
-    const above = shown.slice(0, shown.findIndex((row) => keyOf(row) === keyOf(active)) + 1).reverse();
-    for (const candidate of above) {
-        const row = rows.find((other) => keyOf(other) !== undefined && keyOf(other) === keyOf(candidate));
-        if (row) {
-            return row;
-        }
-    }
-    return undefined;
 }
 
 /** Whether the search surely leaves the row in the list. VS Code also finds letters that are not together. */
