@@ -132,39 +132,28 @@ export function relativeReference(versePath: string, scopePath: string, projectV
 }
 
 /**
- * Whether a Content root below the workspace folder's top level is the root
- * plugin's. Only that one answers to the project's Verse path: another plugin
- * has a path of its own.
- */
-function isRootPluginContent(contentRoot: string, rootPluginName: string | null): boolean {
-    if (!rootPluginName) return false;
-
-    const pluginDirectory = path.dirname(contentRoot);
-    return foldAscii(path.basename(pluginDirectory)) === foldAscii(rootPluginName) && foldAscii(path.basename(path.dirname(pluginDirectory))) === foldAscii(PLUGINS_FOLDER);
-}
-
-/**
- * The directory of a file relative to the project's Content root, with forward
- * slashes and `""` for the root itself, or null when the file is under no
- * Content root that the project's Verse path addresses.
+ * The shallowest Content folder around a file, and the directory of the file in
+ * it, with forward slashes and `""` for the folder itself. A Content folder
+ * below that one is an ordinary folder module. Null when the workspace folder
+ * has none that the project's Verse path addresses: that is its own one and the
+ * root plugin's, and another plugin has a path of its own.
  *
- * The shallowest Content folder is the root. One below it is an ordinary folder
- * module, and one inside another plugin belongs to that plugin.
+ * @param rootPluginName Null when it is not known.
  */
-export function contentRelativeDirectory(workspaceFolderPath: string, filePath: string, rootPluginName: string | null): string | null {
+export function contentPlace(workspaceFolderPath: string, filePath: string, rootPluginName: string | null): { contentFolder: string; directory: string } | null {
     const relativeFilePath = path.relative(workspaceFolderPath, filePath).replace(/\\/g, "/");
 
     // On Windows, path.relative returns a target on another drive as it is.
     if (relativeFilePath === ".." || relativeFilePath.startsWith("../") || path.isAbsolute(relativeFilePath)) return null;
 
     const directories = relativeFilePath.split("/").slice(0, -1);
-    if (sameFsSegment(path.basename(workspaceFolderPath), CONTENT_FOLDER)) return directories.join("/");
+    const isWorkspace = sameFsSegment(path.basename(workspaceFolderPath), CONTENT_FOLDER);
+    const depth = isWorkspace ? 0 : directories.findIndex((segment) => sameFsSegment(segment, CONTENT_FOLDER)) + 1;
+    if (!isWorkspace && depth === 0) return null;
 
-    const rootIndex = directories.findIndex((segment) => sameFsSegment(segment, CONTENT_FOLDER));
-    if (rootIndex < 0) return null;
-
-    const contentRoot = path.join(workspaceFolderPath, ...directories.slice(0, rootIndex + 1));
-    if (rootIndex > 0 && !isRootPluginContent(contentRoot, rootPluginName)) return null;
-
-    return directories.slice(rootIndex + 1).join("/");
+    const contentFolder = path.join(workspaceFolderPath, ...directories.slice(0, depth));
+    const pluginDirectory = path.dirname(contentFolder);
+    const isInPlugin = foldAscii(path.basename(path.dirname(pluginDirectory))) === foldAscii(PLUGINS_FOLDER);
+    const isOwn = isInPlugin && rootPluginName ? foldAscii(path.basename(pluginDirectory)) === foldAscii(rootPluginName) : depth <= 1;
+    return isOwn ? { contentFolder, directory: directories.slice(depth).join("/") } : null;
 }

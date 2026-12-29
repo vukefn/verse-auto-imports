@@ -328,7 +328,7 @@ describe("verse lexer probe corpus, the readers built on it", () => {
         const source = "Hash := '#'; using { /Verse.org/Simulation }\nGfx := import(/A/B)\n";
 
         expect(paths(source)).toEqual(["/Verse.org/Simulation"]);
-        expect([...scanModuleAliases(source.split(LINE_SPLIT))]).toEqual(["Gfx"]);
+        expect([...scanModuleAliases(source.split(LINE_SPLIT)).keys()]).toEqual(["Gfx"]);
     });
 
     it("counts no path out of string text where a path counts as imported, and over-counts where it does not", () => {

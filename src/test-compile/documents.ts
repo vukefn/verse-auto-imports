@@ -1,5 +1,7 @@
+import * as fs from "fs";
 import * as path from "path";
 import * as vscode from "vscode";
+import { VerseProject } from "./verseProject";
 import { CompileError } from "./verseServer";
 
 /** A document of VS Code over a text that can change: `currentText` is asked again at each read. */
@@ -52,4 +54,14 @@ export function filesBelowFolder(pattern: string, files: readonly string[], cont
         throw new Error(`The compile test cannot search for ${pattern}`);
     }
     return files.filter((file) => file.split("/").slice(0, -1).includes(folder)).map((file) => vscode.Uri.file(path.join(contentFolder, file)));
+}
+
+/** The files of a project on the disk that VS Code finds for a search of the path conversion. Throws for another pattern. */
+export function findVerseFiles(pattern: vscode.GlobPattern, { contentFolder, assetsDigestFile }: VerseProject): vscode.Uri[] {
+    const filesIn = (folder: string) => (fs.readdirSync(folder, { recursive: true }) as string[]).filter((file) => file.endsWith(".verse")).map((file) => file.replace(/\\/g, "/"));
+    if (typeof pattern === "string") {
+        return pattern === "**/*Assets.digest.verse" ? [vscode.Uri.file(assetsDigestFile)] : filesBelowFolder(pattern, filesIn(contentFolder), contentFolder);
+    }
+    if (pattern.pattern !== "**/*.verse") throw new Error(`The compile test cannot search for ${pattern.pattern}`);
+    return filesIn(pattern.baseUri.fsPath).map((file) => vscode.Uri.file(path.join(pattern.baseUri.fsPath, file)));
 }

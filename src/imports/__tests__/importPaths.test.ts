@@ -1,15 +1,5 @@
-import {
-    contentRelativeDirectory,
-    definitionPath,
-    definitionPathsIn,
-    firstUnlexableSegment,
-    isInProject,
-    nameInPath,
-    namesSameModule,
-    pathSegments,
-    referenceSegments,
-    relativeReference,
-} from "../importPaths";
+import * as path from "path";
+import { contentPlace, definitionPath, definitionPathsIn, firstUnlexableSegment, isInProject, nameInPath, namesSameModule, pathSegments, referenceSegments, relativeReference } from "../importPaths";
 
 const PROJECT = "/mygame@fortnite.com/mygame";
 
@@ -96,23 +86,28 @@ describe("relativeReference", () => {
     });
 });
 
-describe("contentRelativeDirectory", () => {
-    const ROOT = "/work/Project";
+describe("contentPlace", () => {
+    const ROOT = path.resolve("/work/Project");
 
-    it.each([
-        ["Content/a.verse", null, ""],
-        ["Content/Systems/Shop/a.verse", null, "Systems/Shop"],
-        ["Content/Systems/Content/a.verse", null, "Systems/Content"],
-        ["a.verse", null, null],
-        ["Plugins/MyGame/Content/Systems/a.verse", "MyGame", "Systems"],
-        ["Plugins/Other/Content/Systems/a.verse", "MyGame", null],
-        ["Plugins/MyGame/Content/a.verse", null, null],
-        ["../Elsewhere/Content/a.verse", null, null],
-    ])("places %s with root plugin %s in %j", (file, rootPlugin, directory) => {
-        expect(contentRelativeDirectory(ROOT, `${ROOT}/${file}`, rootPlugin)).toBe(directory);
-    });
+    it.each<[string, string, string | null, [string, string] | null]>([
+        ["", "Content/a.verse", null, ["Content", ""]],
+        ["", "Content/Systems/Shop/a.verse", null, ["Content", "Systems/Shop"]],
+        ["", "Content/Systems/Content/a.verse", null, ["Content", "Systems/Content"]],
+        ["", "a.verse", null, null],
+        ["", "Systems/Content/a.verse", null, null],
+        ["", "Plugins/MyGame/Content/Systems/a.verse", "MyGame", ["Plugins/MyGame/Content", "Systems"]],
+        ["", "Plugins/Other/Content/Systems/a.verse", "MyGame", null],
+        ["", "Plugins/MyGame/Content/a.verse", null, null],
+        ["", "../Elsewhere/Content/a.verse", null, null],
+        ["Content", "Content/Systems/a.verse", null, ["Content", "Systems"]],
+        ["Plugins/MyGame/Content", "Plugins/MyGame/Content/Systems/a.verse", null, ["Plugins/MyGame/Content", "Systems"]],
+        ["Plugins/MyGame/Content", "Plugins/MyGame/Content/Systems/a.verse", "MyGame", ["Plugins/MyGame/Content", "Systems"]],
+        ["Plugins/Other/Content", "Plugins/Other/Content/Systems/a.verse", "MyGame", null],
+        ["Plugins/MyGame", "Plugins/MyGame/Content/Systems/a.verse", "MyGame", ["Plugins/MyGame/Content", "Systems"]],
+        ["Plugins/Other", "Plugins/Other/Content/Systems/a.verse", "MyGame", null],
+    ])("in the workspace folder '%s', places %s with root plugin %s", (workspace, file, rootPlugin, expected) => {
+        const place = contentPlace(path.join(ROOT, workspace), path.join(ROOT, file), rootPlugin);
 
-    it("takes a workspace opened at Content itself as the root", () => {
-        expect(contentRelativeDirectory(`${ROOT}/Content`, `${ROOT}/Content/Systems/a.verse`, null)).toBe("Systems");
+        expect(place).toEqual(expected && { contentFolder: path.join(ROOT, expected[0]), directory: expected[1] });
     });
 });

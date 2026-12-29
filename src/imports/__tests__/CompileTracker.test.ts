@@ -6,84 +6,66 @@ const marker = vscode.Uri.file("C:/Digests/Verse/Verse.digest.verse");
 
 describe("CompileTracker", () => {
     let tracker: CompileTracker;
-    let edit: () => void;
-    let open: () => void;
-    let publish: (uri: vscode.Uri, count: number) => void;
-    const compile = () => publish(marker, 138);
+    let edit: (uri: vscode.Uri, contentChanges?: unknown[]) => void;
+    let publish: (uri: vscode.Uri, warnings?: number) => void;
 
     beforeEach(() => {
         jest.useFakeTimers();
         tracker = new CompileTracker();
         const lastListener = (event: unknown) => (event as jest.Mock).mock.lastCall![0] as (event: unknown) => void;
         const onEdit = lastListener(vscode.workspace.onDidChangeTextDocument);
-        const onOpen = lastListener(vscode.workspace.onDidOpenTextDocument);
         const onDiagnostics = lastListener(vscode.languages.onDidChangeDiagnostics);
-        edit = () => onEdit({ document: { uri: source }, contentChanges: [{}] });
-        open = () => onOpen({ uri: source });
-        publish = (uri, count) => {
-            (vscode.languages.getDiagnostics as jest.Mock).mockReturnValue(Array(count).fill({}));
+        edit = (uri, contentChanges = [{}]) => onEdit({ document: { uri }, contentChanges });
+        publish = (uri, warnings = 1) => {
+            jest.mocked(vscode.languages.getDiagnostics).mockReturnValue(new Array(warnings).fill({}));
             onDiagnostics({ uris: [uri] });
         };
     });
 
     afterEach(() => {
+        tracker.dispose();
         jest.useRealTimers();
-        (vscode.languages.getDiagnostics as jest.Mock).mockReset().mockReturnValue([]);
     });
 
-    const after = (ms: number, action: () => void) => {
-        jest.advanceTimersByTime(ms);
-        action();
+    const waitsFor = async (ms: number) => {
+        let isOver = false;
+        void tracker.whenCompiled(5_000).then(() => (isOver = true));
+        await jest.advanceTimersByTimeAsync(ms);
+        return !isOver;
     };
 
-    it("needs one compile after a single edit", () => {
-        compile();
-        after(1_000, edit);
+    it("waits for the compile after an edit", async () => {
+        edit(source);
+        expect(await waitsFor(1_000)).toBe(true);
+        publish(marker);
+        expect(await waitsFor(0)).toBe(false);
+    });
+
+    it("does not take the diagnostics of another file for the end of a compile", async () => {
+        edit(source);
+        publish(source);
+        expect(await waitsFor(1_000)).toBe(true);
+    });
+
+    it("does not take a syntax error, which empties the marker, for the end of a compile", async () => {
+        edit(source);
+        publish(marker, 0);
+        expect(await waitsFor(1_000)).toBe(true);
         expect(tracker.isCurrent()).toBe(false);
-        after(900, compile);
-        expect(tracker.isCurrent()).toBe(true);
     });
 
     it.each<[string, () => void]>([
-        ["an earlier edit", () => edit()],
-        ["the opening of a file", () => open()],
-    ])("does not take the compile that %s started", (_name, start) => {
-        compile();
-        after(1_000, start);
-        after(1_300, edit);
-        after(700, compile);
-        expect(tracker.isCurrent()).toBe(false);
-        after(2_000, compile);
-        expect(tracker.isCurrent()).toBe(true);
-    });
-
-    it("does not take the compile of the start for one of the edit", () => {
-        edit();
-        after(1_000, compile);
-        expect(tracker.isCurrent()).toBe(false);
-    });
-
-    it("takes one compile for a series of edits when no other follows it", () => {
-        compile();
-        edit();
-        after(300, edit);
-        after(600, compile);
-        after(2_800, () => expect(tracker.isCurrent()).toBe(false));
-        after(200, () => expect(tracker.isCurrent()).toBe(true));
-    });
-
-    it("ignores a syntax error, which empties the marker, and the diagnostics of other files", () => {
-        compile();
-        edit();
-        after(500, () => publish(marker, 0));
-        publish(source, 1);
-        expect(tracker.isCurrent()).toBe(false);
+        ["there was no edit", () => undefined],
+        ["the edit was in a file of another language", () => edit(vscode.Uri.file("C:/Project/notes.md"))],
+        ["the event of the document has no change of its text", () => edit(source, [])],
+    ])("does not wait when %s", async (_name, act) => {
+        act();
+        expect(await waitsFor(0)).toBe(false);
     });
 
     it("stops waiting at the limit", async () => {
-        edit();
-        const isCurrent = tracker.whenCurrent(5_000);
-        await jest.advanceTimersByTimeAsync(5_100);
-        expect(await isCurrent).toBe(false);
+        edit(source);
+        expect(await waitsFor(4_900)).toBe(true);
+        expect(await waitsFor(5_100)).toBe(false);
     });
 });
