@@ -8,11 +8,11 @@ import { isInProject, nameInPath, pathSegments, referenceSegments } from "./impo
 import { ProjectRoot } from "./relativeForm";
 import { SymbolLookup } from "./SymbolLookup";
 
-/** The digests that UEFN writes for the modules of a project's assets. */
-const ASSETS_DIGESTS = "**/*-Assets.digest.verse";
+/** The digests that UEFN writes for the modules of a project's assets: `<project>-Assets.digest.verse`, and `Assets.digest.verse` before UEFN 44.00. */
+const ASSETS_DIGESTS = "**/*Assets.digest.verse";
 
-/** The first line of a digest that says which path its definitions are under. */
-const DIGEST_VERSE_PATH = /^# Verse path: (\/\S+)/m;
+/** The first comment of a digest that names a path of its project. */
+const DIGEST_VERSE_PATH = /^\s*# (?:Verse|Module import) path: (\/\S+)/m;
 
 /** A module that a relative reference can mean. */
 export interface PresentMeaning {
@@ -41,11 +41,12 @@ const MAX_READS = 3;
  * What each reference means in the present files, or undefined when that cannot
  * be told. The answer is of one state of the editor.
  *
+ * @param references Finds the references in the text as it is at the call, because an edit can move them.
  * @param folderModule The module that the folder of the file is.
  */
 export async function presentMeanings(
     document: vscode.TextDocument,
-    references: readonly PlacedReference[],
+    references: () => readonly PlacedReference[],
     folderModule: string,
     project: ProjectRoot,
     symbols: SymbolLookup,
@@ -55,7 +56,7 @@ export async function presentMeanings(
         const lines = document.getText().split(LINE_SPLIT);
         const modules = new PresentModules(project, symbols);
         const meanings = await Promise.all(
-            references.map(async ({ reference, line }) => {
+            references().map(async ({ reference, line }) => {
                 try {
                     return await modules.meaningsAt(reference, lines, line, folderModule);
                 } catch (error) {
@@ -66,7 +67,7 @@ export async function presentMeanings(
         );
         if (editorState() === before) return meanings;
     }
-    return references.map(() => undefined);
+    return references().map(() => undefined);
 }
 
 /** A text that changes with every edit, opening, closing and save of a Verse file. */
@@ -151,10 +152,10 @@ class PresentModules {
         );
     }
 
-    /** Whether a file of a folder module defines `name` as something other than a module. */
+    /** Whether a file of a folder module defines `name` as something other than a module. The server alone knows the definitions inside an explicit module. */
     private async definesOther(name: string, scope: string): Promise<boolean> {
         if (!this.isOwn(scope)) return false;
-        const definition = new RegExp(`^(?:var(?:<[^<>]*>)*\\s+)?${name.replace(/[^\w]/g, "\\$&")}(?:\\s*<[^<>]*>)*\\s*(?!:=\\s*(?:module|import)\\b)[:(]`, "m");
+        const definition = new RegExp(`^(?:var(?:<[^<>]*>)*\\s+)?(?:\\([^()]*:\\)\\s*)?${name.replace(/[^\w]/g, "\\$&")}(?:\\s*<[^<>]*>)*\\s*(?!:=\\s*(?:module|import)\\b)[:(]`, "m");
         const folder = await this.folderAt(this.namesInProject(scope));
         return !!folder?.sources.some(({ code }) => definition.test(code));
     }

@@ -33,7 +33,7 @@ export function serveFiles(files: Record<string, string>): void {
     jest.mocked(vscode.workspace.findFiles).mockImplementation(async (pattern) => {
         const isFound = (file: string) => {
             if (typeof pattern !== "string") return file.endsWith(".verse") && isBelow(file, inContent(pattern.baseUri.fsPath));
-            if (pattern === "**/*-Assets.digest.verse") return file.endsWith("-Assets.digest.verse");
+            if (pattern === "**/*Assets.digest.verse") return file.endsWith("Assets.digest.verse");
             return file.split("/").slice(0, -1).includes(pattern.split("/")[1]);
         };
         return Object.keys(files).filter(isFound).map(uriOf);

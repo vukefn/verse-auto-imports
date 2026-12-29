@@ -555,8 +555,8 @@ export class CommandsHandler {
         let title: string | undefined;
         if (items.length > 1) {
             title = "Multiple locations found";
-        } else if (result.canBeOutdated) {
-            title = "Path may be out of date";
+        } else if (result.doubt) {
+            title = result.doubt === "outdated" ? "Path may be out of date" : "Path could not be verified";
         }
         const selected = await vscode.window.showQuickPick(items, { placeHolder: `Select the absolute path for '${result.moduleName}'`, title });
 

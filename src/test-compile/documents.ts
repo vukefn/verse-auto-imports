@@ -60,7 +60,7 @@ export function filesBelowFolder(pattern: string, files: readonly string[], cont
 export function findVerseFiles(pattern: vscode.GlobPattern, { contentFolder, assetsDigestFile }: VerseProject): vscode.Uri[] {
     const filesIn = (folder: string) => (fs.readdirSync(folder, { recursive: true }) as string[]).filter((file) => file.endsWith(".verse")).map((file) => file.replace(/\\/g, "/"));
     if (typeof pattern === "string") {
-        return pattern === "**/*-Assets.digest.verse" ? [vscode.Uri.file(assetsDigestFile)] : filesBelowFolder(pattern, filesIn(contentFolder), contentFolder);
+        return pattern === "**/*Assets.digest.verse" ? [vscode.Uri.file(assetsDigestFile)] : filesBelowFolder(pattern, filesIn(contentFolder), contentFolder);
     }
     if (pattern.pattern !== "**/*.verse") throw new Error(`The compile test cannot search for ${pattern.pattern}`);
     return filesIn(pattern.baseUri.fsPath).map((file) => vscode.Uri.file(path.join(pattern.baseUri.fsPath, file)));

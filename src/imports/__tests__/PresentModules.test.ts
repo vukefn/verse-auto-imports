@@ -35,7 +35,7 @@ describe("presentMeanings", () => {
         const document = { getText: () => lines.join("\n") } as unknown as vscode.TextDocument;
         const reference = /\{ (.*) \}/.exec(lines[lines.length - 1])![1];
         const project = { versePath: PROJECT, contentFolder: path.normalize(CONTENT_FOLDER) };
-        return (await presentMeanings(document, [{ reference, line: lines.length - 1 }], `${PROJECT}/Systems/Economy`, project, new SymbolLookup()))[0];
+        return (await presentMeanings(document, () => [{ reference, line: lines.length - 1 }], `${PROJECT}/Systems/Economy`, project, new SymbolLookup()))[0];
     }
     const modulesOf = async (...lines: string[]) => (await meaningOf(...lines))?.modules.filter(({ isDeclared }) => isDeclared).map((module) => module.path.replace(PROJECT, ""));
 
@@ -53,6 +53,7 @@ describe("presentMeanings", () => {
         ["two folders around the file", { "Shop/a.verse": NOTHING, "Systems/Shop/a.verse": NOTHING }, ["/Systems/Shop", "/Shop"]],
         ["an alias in another file", { "Systems/Economy/a.verse": `Shop := import(${PROJECT}/Other/Store)` }, ["/Other/Store"]],
         ["the assets that UEFN generated", { "../Digests/mygame-Assets.digest.verse": `# Verse path: ${PROJECT}\n${SHOP}` }, ["/Shop"]],
+        ["the assets that UEFN generated before 44.00", { "../Digests/mygame-Assets/Assets.digest.verse": `# Module import path: ${PROJECT}/Shop\n${SHOP}` }, ["/Shop"]],
         ["the assets of another project", { "../Digests/other-Assets.digest.verse": `# Verse path: /other@fortnite.com/other\n${SHOP}` }, []],
     ])("reads %s", async (_name, present, expected) => {
         Object.assign(files, present);
@@ -76,7 +77,7 @@ describe("presentMeanings", () => {
         expect(await modulesOf("using { Other }", "using { Shop }")).toEqual([]);
         const document = { getText: () => ["using { Shop }", ...relative].join("\n") } as unknown as vscode.TextDocument;
         const project = { versePath: PROJECT, contentFolder: path.normalize(CONTENT_FOLDER) };
-        expect(await presentMeanings(document, [{ reference: "Shop", line: 0 }], PROJECT, project, new SymbolLookup())).toEqual([{ modules: [], others: [] }]);
+        expect(await presentMeanings(document, () => [{ reference: "Shop", line: 0 }], PROJECT, project, new SymbolLookup())).toEqual([{ modules: [], others: [] }]);
     });
 
     it("takes the modules outside the project from the server", async () => {
@@ -92,6 +93,7 @@ describe("presentMeanings", () => {
     it.each([
         ["Shop<public> := class:", true],
         ["Shop(Count:int):int = Count", true],
+        [`(${PROJECT}/Systems:)Shop := class:`, true],
         ["var<private> Shop:int = 1", true],
         ["Shop := module:", false],
         ["ShopCount:int = 1", false],

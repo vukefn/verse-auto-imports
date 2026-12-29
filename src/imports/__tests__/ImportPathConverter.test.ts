@@ -547,7 +547,7 @@ describe("ImportPathConverter with the compiler's answers", () => {
                 live.publishes = false;
                 live.insertLines(1, "# note");
 
-                expect((await settle(startAbsolute(converter, live))).conversions).toMatchObject([{ isAmbiguous: true, canBeOutdated: true, possiblePaths: [`${PROJECT}/UI`] }]);
+                expect((await settle(startAbsolute(converter, live))).conversions).toMatchObject([{ isAmbiguous: true, doubt: "outdated", possiblePaths: [`${PROJECT}/UI`] }]);
             });
         });
 
@@ -617,7 +617,7 @@ describe("ImportPathConverter with the compiler's answers", () => {
                 ["got a second meaning", { "Systems/a.verse": SHOP, "Shop/a.verse": "" }, ["Systems/Shop", "Shop"]],
             ])("asks for the path of a module that %s", async (_name, files, offered) => {
                 expect((await toAbsolute(stale(files))).conversions).toMatchObject([
-                    { convertedImport: "", isAmbiguous: true, canBeOutdated: true, possiblePaths: offered.map((module) => `${PROJECT}/${module}`) },
+                    { convertedImport: "", isAmbiguous: true, doubt: "outdated", possiblePaths: offered.map((module) => `${PROJECT}/${module}`) },
                 ]);
             });
 
@@ -633,24 +633,35 @@ describe("ImportPathConverter with the compiler's answers", () => {
                 const live = stale({ "Systems/a.verse": SHOP });
                 jest.mocked(vscode.workspace.fs.readFile).mockRejectedValue(new Error("EBUSY"));
 
-                expect((await toAbsolute(live)).conversions).toMatchObject([{ isAmbiguous: true, possiblePaths: [`${PROJECT}/Systems/Shop`] }]);
+                expect((await toAbsolute(live)).conversions).toMatchObject([{ isAmbiguous: true, doubt: "unchecked", possiblePaths: [`${PROJECT}/Systems/Shop`] }]);
             });
 
-            it("adds the module of the present files to the ones that the server calls ambiguous", async () => {
+            it("offers the modules of the present files when the server calls other ones ambiguous", async () => {
                 const live = new LiveDocument(
                     ["using { Shop }"],
                     { Shop: { errors: [ambiguity("Shop", `${PROJECT}/Systems/Economy/Shop`, `${PROJECT}/Systems/Shop`)] } },
                     { folders: ["Shop", "Systems/Shop"] },
                 );
 
-                expect((await toAbsolute(live)).conversions).toMatchObject([{ isAmbiguous: true, possiblePaths: [`${PROJECT}/Systems/Shop`, `${PROJECT}/Shop`, `${PROJECT}/Systems/Economy/Shop`] }]);
+                expect((await toAbsolute(live)).conversions).toMatchObject([{ isAmbiguous: true, doubt: "outdated", possiblePaths: [`${PROJECT}/Systems/Shop`, `${PROJECT}/Shop`] }]);
+            });
+
+            it("does not offer a module that is gone, nor a class that the compiler dropped", async () => {
+                const old = ambiguity("Shop", "/Fortnite.com/Shop", `${PROJECT}/Systems/Economy/Shop`, `${PROJECT}/Systems/Shop`);
+                const live = new LiveDocument(
+                    ["using { /Fortnite.com }", "using { Shop }"],
+                    { Shop: { path: "/Fortnite.com/Shop", errors: [old, { code: "3614", message: "Not a module" }] } },
+                    { folders: ["Systems/Shop"], owners: { Shop: ["/Fortnite.com"] } },
+                );
+
+                expect((await toAbsolute(live)).conversions).toMatchObject([{ isAmbiguous: true, doubt: "outdated", possiblePaths: [`${PROJECT}/Systems/Shop`] }]);
             });
         });
 
         it("asks in a file outside Content, where it cannot check the answer", async () => {
             const live = new LiveDocument(["using { Shop }"], { Shop: { path: `${PROJECT}/Shop` } }, {}, "C:/Project/Feature.verse");
 
-            expect((await toAbsolute(live)).conversions).toMatchObject([{ isAmbiguous: true, possiblePaths: [`${PROJECT}/Shop`] }]);
+            expect((await toAbsolute(live)).conversions).toMatchObject([{ isAmbiguous: true, doubt: "unchecked", possiblePaths: [`${PROJECT}/Shop`] }]);
         });
     });
 
@@ -738,6 +749,19 @@ describe("ImportPathConverter with the compiler's answers", () => {
 
             expect((await toRelative(live)).declined).toEqual([{ originalImport: absolute("Shop"), reason }]);
             expect(applyEditMock()).not.toHaveBeenCalled();
+        });
+
+        it("looks at the imports above the line where the import is now", async () => {
+            const files = { "Other/a.verse": "Shop := module:\n    Count:int = 1\n" };
+            const live = new LiveDocument([absolute("Other"), absolute("Shop")], {}, { folders: ["Shop"], files });
+            const converter = converterFor(PROJECT);
+            const before = converter.inTurn(live.document, () => new Promise((resolve) => setTimeout(resolve, 500)));
+            const conversion = startRelative(converter, live, [{ statement: absolute("Shop"), line: 1 }]);
+            live.insertLines(0, "# note");
+
+            const report = await settle(conversion);
+            await before;
+            expect(report.declined[0].reason).toBe(`'Shop' could also mean ${PROJECT}/Other/Shop.`);
         });
 
         it("writes nothing when a module that the server lists is gone", async () => {

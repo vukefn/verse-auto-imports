@@ -9,7 +9,7 @@ import { ImportFormatter } from "./ImportFormatter";
 import { contentRelativeDirectory, definitionPathsIn, firstUnlexableSegment, isInProject, nameInPath, namesSameModule, pathSegments, referenceSegments } from "./importPaths";
 import { ConvertibleImport, LINE_SPLIT, scanConvertibleImports, scanModuleAliases } from "./ImportScanner";
 import { LineTracker } from "./LineTracker";
-import { PlacedReference, presentMeanings, PresentMeanings } from "./PresentModules";
+import { presentMeanings, PresentMeaning, PresentMeanings } from "./PresentModules";
 import { ProjectRoot, relativeForm, secondMeaning } from "./relativeForm";
 import { SymbolLookup } from "./SymbolLookup";
 
@@ -22,8 +22,8 @@ export interface ImportConversionResult {
     /** Whether the user must confirm one of `possiblePaths` before anything can be written. */
     isAmbiguous: boolean;
     possiblePaths?: string[];
-    /** Whether the user must confirm because the server's answer does not agree with the present files. */
-    canBeOutdated?: boolean;
+    /** Why the user must confirm the server's answer: the present files do not agree with it, or they could not tell. */
+    doubt?: "outdated" | "unchecked";
     /**
      * The line the conversion acts on, where the caller knows it, as it was when
      * the turn began. Statement text is not unique in a document, so this is what
@@ -264,16 +264,22 @@ export class ImportPathConverter implements vscode.Disposable {
                 report.declined.push({ originalImport, reason: outcome.reason });
                 return;
             }
-            const canBeOutdated = !agrees(outcome, meanings[i], place);
-            const isAmbiguous = outcome.isAmbiguous || canBeOutdated;
-            const paths = canBeOutdated ? pathsToConfirm(outcome, meanings[i]) : outcome.paths;
+            const meaning = meanings[i];
+            let doubt: ImportConversionResult["doubt"];
+            if (!meaning) {
+                doubt = "unchecked";
+            } else if (!agrees(outcome, meaning, place)) {
+                doubt = "outdated";
+            }
+            const isAmbiguous = outcome.isAmbiguous || doubt !== undefined;
+            const paths = meaning && doubt ? pathsToConfirm(outcome, meaning, place) : outcome.paths;
             report.conversions.push({
                 originalImport,
                 convertedImport: isAmbiguous ? "" : this.restate(originalImport, paths[0]),
                 moduleName: this.lastSegmentOf(originalImport),
                 isAmbiguous,
                 possiblePaths: isAmbiguous ? paths : undefined,
-                canBeOutdated,
+                doubt,
                 line,
             });
         });
@@ -283,7 +289,7 @@ export class ImportPathConverter implements vscode.Disposable {
     /** What relative imports mean in the present files, each undefined when that cannot be told. */
     private async meaningsNow(document: vscode.TextDocument, imports: readonly ConvertibleImport[], place: Place | string, symbols: SymbolLookup): Promise<(PresentMeanings | undefined)[]> {
         if (typeof place === "string") return imports.map(() => undefined);
-        const references = imports.map(({ statement, line }) => ({ reference: this.extractPathFromImport(statement), line: this.lineOf(document, statement, line) }));
+        const references = () => imports.map(({ statement, line }) => ({ reference: this.extractPathFromImport(statement), line: this.lineOf(document, statement, line) }));
         return presentMeanings(document, references, place.scopePath, place.project, symbols);
     }
 
@@ -368,7 +374,7 @@ export class ImportPathConverter implements vscode.Disposable {
         const symbols = new SymbolLookup(SYMBOL_LOOKUP_LIMIT_MS);
         const aliases = scanModuleAliases(linesOf(document));
         const forms = await Promise.all(targets.map(({ statement }) => relativeForm(this.extractPathFromImport(statement), place.scopePath, place.project, symbols, aliases)));
-        const converted: (ConvertibleImport & PlacedReference)[] = [];
+        const converted: (ConvertibleImport & { reference: string })[] = [];
         targets.forEach(({ statement, line }, i) => {
             const form = forms[i];
             if ("reason" in form) {
@@ -378,7 +384,8 @@ export class ImportPathConverter implements vscode.Disposable {
             }
         });
 
-        const meanings = await presentMeanings(document, converted, place.scopePath, place.project, symbols);
+        const references = () => converted.map(({ statement, line, reference }) => ({ reference, line: this.lineOf(document, statement, line) }));
+        const meanings = await presentMeanings(document, references, place.scopePath, place.project, symbols);
         const candidates: ImportConversionResult[] = [];
         converted.forEach(({ statement, line, reference }, i) => {
             const obstacle = obstacleTo(reference, this.extractPathFromImport(statement), meanings[i], place);
@@ -496,21 +503,35 @@ function toLineReplacement({ originalImport, convertedImport, line }: ImportConv
     return { from: originalImport, to: comment ? `${convertedImport} ${comment}` : convertedImport, line };
 }
 
-/** Whether the present files give an import the same module as the compiler, or no other choice than the compiler. */
-function agrees({ paths, isAmbiguous, dropped }: AbsolutePaths, meanings: PresentMeanings | undefined, place: Place | string): boolean {
-    if (!meanings || typeof place === "string") return false;
-    const isSame = (a: string, b: string) => namesSameModule(a, b, place.project.versePath);
-    // What is outside the project comes from the server's list, which holds more
-    // than modules. A definition there does not change, so the compiler is right.
-    const modules = meanings.modules.filter((module) => module.path !== dropped || isInProject(module.path, place.project.versePath));
-    if (isAmbiguous) return modules.filter(isWritable).every((module) => paths.some((candidate) => isSame(candidate, module.path)));
-    return modules.length === 1 && modules[0].isDeclared && isSame(modules[0].path, paths[0]);
+/** Whether the present files give an import the same modules as the compiler. */
+function agrees(form: AbsolutePaths, meanings: PresentMeanings, place: Place | string): boolean {
+    if (typeof place === "string") return false;
+    const { paths, isAmbiguous } = form;
+    const { versePath } = place.project;
+    const isSame = (a: string, b: string) => namesSameModule(a, b, versePath);
+    const modules = modulesIn(meanings, form, place);
+    if (!isAmbiguous) return modules.length === 1 && modules[0].isDeclared && isSame(modules[0].path, paths[0]);
+
+    const isPresent = (candidate: string) => modules.some((module) => module.isDeclared && isSame(module.path, candidate));
+    return (
+        modules.filter(isWritable).every((module) => paths.some((candidate) => isSame(candidate, module.path))) &&
+        paths.every((candidate) => !isInProject(candidate, versePath) || isPresent(candidate))
+    );
 }
 
-/** What the user can pick from when the compiler and the present files do not agree: what the files give, as far as they give anything. */
-function pathsToConfirm({ paths, isAmbiguous }: AbsolutePaths, meanings: PresentMeanings | undefined): string[] {
-    const present = (meanings?.modules ?? []).filter((module) => module.isDeclared && isWritable(module)).map((module) => module.path);
-    return present.length === 0 ? paths : [...new Set([...present, ...(isAmbiguous ? paths : [])])];
+/** What the user can pick from when the compiler and the present files do not agree: what the files give, or the compiler's paths when they give nothing. */
+function pathsToConfirm(form: AbsolutePaths, meanings: PresentMeanings, place: Place | string): string[] {
+    const present = modulesIn(meanings, form, place).filter((module) => module.isDeclared && isWritable(module));
+    return present.length > 0 ? present.map((module) => module.path) : form.paths;
+}
+
+/**
+ * The present modules without the meaning that the compiler dropped. Outside the
+ * project they come from the server's list, which holds more than modules, and
+ * a definition there does not change.
+ */
+function modulesIn({ modules }: PresentMeanings, { dropped }: AbsolutePaths, place: Place | string): PresentMeaning[] {
+    return modules.filter((module) => module.path !== dropped || (typeof place !== "string" && isInProject(module.path, place.project.versePath)));
 }
 
 function isWritable({ path }: { path: string }): boolean {
