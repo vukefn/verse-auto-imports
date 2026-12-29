@@ -20,7 +20,7 @@ const PLUGINS_FOLDER = "Plugins";
  * that only admits depth zero finds nothing in such a project.
  *
  * Shallowest first, and only the root plugin's Content below the top level:
- * both rules match `contentRelativeDirectory` in the import path functions, which
+ * both rules match `contentPlace` in the import path functions, which
  * is what a caller holding a document uses. A Content below the root is an ordinary
  * folder module, and a second plugin's Content answers to a Verse path of its
  * own rather than to this project's.

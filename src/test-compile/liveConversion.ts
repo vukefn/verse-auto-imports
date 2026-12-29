@@ -4,7 +4,7 @@ import * as vscode from "vscode";
 import { ConversionReport, ImportPathConverter } from "../imports";
 import { ProjectPathHandler } from "../project";
 import { applyTextEdits, documentOver, findVerseFiles, toDiagnostic } from "./documents";
-import { PROJECT_VERSE_PATH, VerseProject, VerseSources, withVerseProject } from "./verseProject";
+import { PROJECT_NAME, PROJECT_VERSE_PATH, VerseProject, VerseSources, withVerseProject } from "./verseProject";
 import { CompileError, FileEvent, VerseServer, withVerseServer } from "./verseServer";
 
 /** A conversion of every import in one file, on a language server that follows the edits. */
@@ -61,7 +61,11 @@ export async function convertFiles(serverPath: string, sources: VerseSources, co
                     await change?.();
                 });
                 jest.mocked(vscode.workspace.getWorkspaceFolder).mockReturnValue({ uri: vscode.Uri.file(project.contentFolder), name: "Content", index: 0 });
-                const converter = new ImportPathConverter({ getProjectVersePath: async () => PROJECT_VERSE_PATH, getRootPluginName: async () => null } as unknown as ProjectPathHandler);
+                const converter = new ImportPathConverter({
+                    getProjectVersePath: async () => PROJECT_VERSE_PATH,
+                    getProjectFileDirectory: async () => project.projectDirectory,
+                    getRootPluginName: async () => PROJECT_NAME,
+                } as unknown as ProjectPathHandler);
 
                 for (const { file } of conversions) {
                     await live.open(file);

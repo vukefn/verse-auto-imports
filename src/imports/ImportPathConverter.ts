@@ -417,10 +417,12 @@ export class ImportPathConverter implements vscode.Disposable {
     /** Where a file is, or the reason when it is under no Content folder that the project's Verse path addresses. */
     private async placeOf(documentUri: vscode.Uri): Promise<Place | string> {
         const versePath = await this.projectPathHandler.getProjectVersePath(documentUri);
-        if (!versePath) return "No .uefnproject file was found for this file.";
+        const projectDirectory = await this.projectPathHandler.getProjectFileDirectory(documentUri);
+        if (!versePath || projectDirectory === null) return "No .uefnproject file was found for this file.";
 
         const workspaceFolder = vscode.workspace.getWorkspaceFolder(documentUri)?.uri.fsPath;
-        const content = workspaceFolder === undefined ? null : contentPlace(workspaceFolder, documentUri.fsPath, await this.projectPathHandler.getRootPluginName(documentUri));
+        const rootPluginName = await this.projectPathHandler.getRootPluginName(documentUri);
+        const content = workspaceFolder === undefined ? null : contentPlace(workspaceFolder, documentUri.fsPath, projectDirectory, rootPluginName);
         if (!content) return "This file is not in the project's Content folder.";
         const { contentFolder, directory } = content;
         return { scopePath: [versePath, ...directory.split("/").filter((folder) => folder !== "")].join("/"), project: { versePath, contentFolder } };

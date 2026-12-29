@@ -86,11 +86,12 @@ describe("relativeReference", () => {
     });
 });
 
-describe("contentPlace", () => {
-    const ROOT = path.resolve("/work/Project");
+describe.each(["/work/Project", "/work/Plugins/ProjectCopy"])("contentPlace in the project %s", (project) => {
+    const ROOT = path.resolve(project);
 
     it.each<[string, string, string | null, [string, string] | null]>([
         ["", "Content/a.verse", null, ["Content", ""]],
+        ["", "Content/a.verse", "MyGame", ["Content", ""]],
         ["", "Content/Systems/Shop/a.verse", null, ["Content", "Systems/Shop"]],
         ["", "Content/Systems/Content/a.verse", null, ["Content", "Systems/Content"]],
         ["", "a.verse", null, null],
@@ -99,14 +100,17 @@ describe("contentPlace", () => {
         ["", "Plugins/Other/Content/Systems/a.verse", "MyGame", null],
         ["", "Plugins/MyGame/Content/a.verse", null, null],
         ["", "../Elsewhere/Content/a.verse", null, null],
+        ["../Elsewhere", "../Elsewhere/Content/a.verse", "MyGame", null],
         ["Content", "Content/Systems/a.verse", null, ["Content", "Systems"]],
+        ["Content", "Content/Systems/a.verse", "MyGame", ["Content", "Systems"]],
         ["Plugins/MyGame/Content", "Plugins/MyGame/Content/Systems/a.verse", null, ["Plugins/MyGame/Content", "Systems"]],
         ["Plugins/MyGame/Content", "Plugins/MyGame/Content/Systems/a.verse", "MyGame", ["Plugins/MyGame/Content", "Systems"]],
         ["Plugins/Other/Content", "Plugins/Other/Content/Systems/a.verse", "MyGame", null],
+        ["Plugins/MyGame/Plugins/Other/Content", "Plugins/MyGame/Plugins/Other/Content/a.verse", "MyGame", null],
         ["Plugins/MyGame", "Plugins/MyGame/Content/Systems/a.verse", "MyGame", ["Plugins/MyGame/Content", "Systems"]],
         ["Plugins/Other", "Plugins/Other/Content/Systems/a.verse", "MyGame", null],
     ])("in the workspace folder '%s', places %s with root plugin %s", (workspace, file, rootPlugin, expected) => {
-        const place = contentPlace(path.join(ROOT, workspace), path.join(ROOT, file), rootPlugin);
+        const place = contentPlace(path.join(ROOT, workspace), path.join(ROOT, file), ROOT, rootPlugin);
 
         expect(place).toEqual(expected && { contentFolder: path.join(ROOT, expected[0]), directory: expected[1] });
     });
