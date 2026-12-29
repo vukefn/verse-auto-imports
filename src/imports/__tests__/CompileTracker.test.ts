@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { FileSystemWatcher } from "../../__mocks__/vscode";
 import { CompileTracker } from "../CompileTracker";
 
 const source = vscode.Uri.file("C:/Project/Content/a.verse");
@@ -8,12 +9,15 @@ describe("CompileTracker", () => {
     let tracker: CompileTracker;
     let edit: () => void;
     let open: () => void;
+    let verseFiles: FileSystemWatcher;
+    let projectFiles: FileSystemWatcher;
     let publish: (uri: vscode.Uri, count: number) => void;
     const compile = () => publish(marker, 138);
 
     beforeEach(() => {
         jest.useFakeTimers();
         tracker = new CompileTracker();
+        [verseFiles, projectFiles] = (vscode.workspace.createFileSystemWatcher as jest.Mock).mock.results.slice(-2).map(({ value }) => value as FileSystemWatcher);
         const lastListener = (event: unknown) => (event as jest.Mock).mock.lastCall![0] as (event: unknown) => void;
         const onEdit = lastListener(vscode.workspace.onDidChangeTextDocument);
         const onOpen = lastListener(vscode.workspace.onDidOpenTextDocument);
@@ -63,8 +67,68 @@ describe("CompileTracker", () => {
         expect(tracker.isCurrent()).toBe(false);
     });
 
-    it("takes one compile for a series of edits when no other follows it", () => {
+    it("waits for the second compile after an edit during the one of the start, however long both take", () => {
+        after(14_000, edit);
+        after(1_000, compile);
+        after(14_000, () => expect(tracker.isCurrent()).toBe(false));
         compile();
+        expect(tracker.isCurrent()).toBe(true);
+    });
+
+    it("does not take the compile of a second opened file for the one of an edit", () => {
+        compile();
+        after(1_000, open);
+        after(400, open);
+        after(800, compile);
+        after(300, edit);
+        after(900, compile);
+        expect(tracker.isCurrent()).toBe(false);
+        after(900, compile);
+        expect(tracker.isCurrent()).toBe(true);
+    });
+
+    it("does not take a compile of more than 10 seconds for the one of an edit in it", () => {
+        after(15_000, compile);
+        after(1_000, open);
+        after(12_000, edit);
+        after(3_000, compile);
+        expect(tracker.isCurrent()).toBe(false);
+        after(15_000, compile);
+        expect(tracker.isCurrent()).toBe(true);
+    });
+
+    it.each<[string, () => void]>([
+        ["a file is made", () => verseFiles.fireCreate(source.fsPath)],
+        ["a file is deleted", () => verseFiles.fireDelete(source.fsPath)],
+        ["the project file changes", () => projectFiles.fireChange("C:/Project/Project.vproject")],
+    ])("waits for a compile after %s", (_name, change) => {
+        compile();
+        after(1_000, change);
+        expect(tracker.isCurrent()).toBe(false);
+        after(900, compile);
+        expect(tracker.isCurrent()).toBe(true);
+    });
+
+    it("does not wait after a save, and does not take its compile for the one of an edit in it", () => {
+        compile();
+        after(1_000, () => verseFiles.fireChange(source.fsPath));
+        expect(tracker.isCurrent()).toBe(true);
+        after(300, edit);
+        after(600, compile);
+        expect(tracker.isCurrent()).toBe(false);
+    });
+
+    it("does not take the time that a syntax error stood for the time of a compile", () => {
+        after(900, compile);
+        after(1_000, edit);
+        after(300, () => publish(marker, 0));
+        after(60_000, edit);
+        after(900, compile);
+        after(3_000, () => expect(tracker.isCurrent()).toBe(true));
+    });
+
+    it("takes one compile for a series of edits when no other follows it", () => {
+        after(900, compile);
         edit();
         after(300, edit);
         after(600, compile);

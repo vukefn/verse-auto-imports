@@ -45,11 +45,13 @@ export function applyTextEdits(text: string, edits: readonly vscode.TextEdit[]):
     return result + text.slice(cursor);
 }
 
-/** The files that VS Code finds for the search of a symbol lookup, `**\/<folder>/**\/*.verse`. Throws for another pattern. */
-export function filesBelowFolder(pattern: string, files: readonly string[], contentFolder: string): vscode.Uri[] {
+/** The files that VS Code finds for every Verse file, or for the search of a symbol lookup, `**\/<folder>/**\/*.verse`. Throws for another pattern. */
+export function filesMatching(pattern: string, files: readonly string[], contentFolder: string): vscode.Uri[] {
+    const uriOf = (file: string) => vscode.Uri.file(path.join(contentFolder, file));
+    if (pattern === "**/*.verse") return files.map(uriOf);
     const folder = /^\*\*\/([^/*]+)\/\*\*\/\*\.verse$/.exec(pattern)?.[1];
     if (folder === undefined) {
         throw new Error(`The compile test cannot search for ${pattern}`);
     }
-    return files.filter((file) => file.split("/").slice(0, -1).includes(folder)).map((file) => vscode.Uri.file(path.join(contentFolder, file)));
+    return files.filter((file) => file.split("/").slice(0, -1).includes(folder)).map(uriOf);
 }

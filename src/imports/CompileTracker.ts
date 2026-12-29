@@ -1,63 +1,81 @@
 import * as vscode from "vscode";
+import { isVerseFile, PROJECT_FILES, VERSE_FILES } from "./verseFiles";
 
 /** Epic's file that every project compiles against. The server publishes its warnings after each compile. */
 const COMPILE_MARKER = "Verse.digest.verse";
 
-/** How long after the opening or closing of a file the compile that it starts can still be running. */
-const OPENED_COMPILE_MS = 10_000;
-
-/** Added to the time that the last compile took, to see whether another one follows it. */
+/** Added to the time that a compile takes, to see whether another one follows it. */
 const NEXT_COMPILE_MARGIN_MS = 2_000;
 
 const POLL_INTERVAL_MS = 100;
 
-/** The last edit of a Verse file, and the compiles that ended after it. */
-interface LastEdit {
-    /** Whether no compile could be running at the edit, so that the first one to end contains it. */
-    wasIdle: boolean;
-    /** When the compile that comes next can have started at the earliest. */
-    waitingSince: number;
-    compiles: number;
-    lastCompile: number;
-    lastDurationMs: number;
+/** A compile that the server runs. */
+interface Run {
+    /** When it can have started at the earliest. */
+    since: number;
+    /** False for one that is only expected after another one, because the server can have put its changes in that one. */
+    isCertain: boolean;
 }
 
 /**
- * Knows whether the language server has compiled the last edit of any Verse
- * file, because an edit in one file can change what a name means in another.
+ * Knows whether the language server has compiled the last change of any Verse
+ * file, because a change in one file can change what a name means in another.
  *
- * Until then the server answers at once, from the text before the edit. A
- * compile that ends can still have started before the last edit, so it is proof
- * only when none could be running at the edit, or when no other one follows it.
+ * Until then the server answers at once, from the text before the change. It
+ * runs one compile at a time, and what arrives meanwhile goes in the next one.
+ * So a change is in the first compile that ends after it only when none was
+ * running, and otherwise in the second one.
  */
 export class CompileTracker implements vscode.Disposable {
-    private lastEdit: LastEdit | undefined;
-    private lastCompile: number | undefined;
-    private lastOpenOrClose = -Infinity;
+    /** How many changes there were. A lookup is of one state when it is the same before and after it. */
+    changeCount = 0;
+
+    /** At the start, the server compiles the project. */
+    private run: Run | undefined = { since: Date.now(), isCertain: true };
+    /** Whether something arrived during the run, so that another one follows it. */
+    private isAnotherDue = vscode.workspace.textDocuments.filter(({ uri }) => isVerseFile(uri)).length > 1;
+    /** How many compiles have to end before one contains the last change. */
+    private compilesLeft = 0;
+    /** Whether the last compile stopped at a syntax error. The server does not show the end of the ones after it that stop too. */
+    private hasSyntaxError = false;
+    private durationMs = Infinity;
     private readonly subscriptions: vscode.Disposable[];
 
     constructor() {
-        const recordOpenOrClose = ({ uri }: vscode.TextDocument): void => {
-            if (isVerseFile(uri)) this.lastOpenOrClose = Date.now();
+        const onOpenOrClose = ({ uri }: vscode.TextDocument): void => {
+            if (isVerseFile(uri)) this.recordTrigger();
         };
+        const verseFiles = vscode.workspace.createFileSystemWatcher(VERSE_FILES);
+        const projectFiles = vscode.workspace.createFileSystemWatcher(PROJECT_FILES);
         this.subscriptions = [
+            verseFiles,
+            projectFiles,
             vscode.workspace.onDidChangeTextDocument(({ document, contentChanges }) => {
-                if (contentChanges.length > 0 && isVerseFile(document.uri)) this.recordEdit();
+                if (contentChanges.length > 0 && isVerseFile(document.uri)) this.recordChange();
             }),
-            vscode.workspace.onDidOpenTextDocument(recordOpenOrClose),
-            vscode.workspace.onDidCloseTextDocument(recordOpenOrClose),
+            vscode.workspace.onDidOpenTextDocument(onOpenOrClose),
+            vscode.workspace.onDidCloseTextDocument(onOpenOrClose),
+            verseFiles.onDidCreate(() => this.recordChange()),
+            verseFiles.onDidDelete(() => this.recordChange()),
+            // The server compiles, but with the text that it had. A save comes here too.
+            verseFiles.onDidChange(() => this.recordTrigger()),
+            projectFiles.onDidCreate(() => this.recordChange()),
+            projectFiles.onDidChange(() => this.recordChange()),
             vscode.languages.onDidChangeDiagnostics(({ uris }) => {
-                if (uris.some(marksCompile)) this.recordCompile();
+                const marker = uris.find(isCompileMarker);
+                if (!marker) return;
+                if (vscode.languages.getDiagnostics(marker).length > 0) {
+                    this.recordCompile();
+                } else {
+                    this.recordSyntaxError();
+                }
             }),
         ];
     }
 
-    /** Whether the answers of the server describe the text of now. True when nothing was edited yet. */
+    /** Whether the answers of the server describe the last change. True when nothing changed yet. */
     isCurrent(): boolean {
-        if (!this.lastEdit) return true;
-        const { wasIdle, compiles, lastCompile, lastDurationMs } = this.lastEdit;
-        if (compiles === 0) return false;
-        return wasIdle || compiles > 1 || Date.now() - lastCompile >= lastDurationMs + NEXT_COMPILE_MARGIN_MS;
+        return this.compilesLeft === 0 || !this.isRunning();
     }
 
     /** Waits until `isCurrent`, for `timeoutMs` at most, and returns whether it is. */
@@ -73,29 +91,49 @@ export class CompileTracker implements vscode.Disposable {
         this.subscriptions.forEach((subscription) => subscription.dispose());
     }
 
-    private recordEdit(): void {
-        const now = Date.now();
-        // Before the first compile that ends, the one of the start can be running.
-        const isIdle = this.lastCompile !== undefined && (this.lastCompile > this.lastOpenOrClose || now - this.lastOpenOrClose > OPENED_COMPILE_MS) && this.isCurrent();
-        const waitingSince = !this.lastEdit || this.isCurrent() ? now : this.lastEdit.waitingSince;
-        this.lastEdit = { wasIdle: isIdle, waitingSince, compiles: 0, lastCompile: 0, lastDurationMs: 0 };
+    private isRunning(): boolean {
+        return this.run !== undefined && (this.run.isCertain || Date.now() - this.run.since < this.durationMs + NEXT_COMPILE_MARGIN_MS);
+    }
+
+    /** Records what makes the server compile, but changes no meaning. */
+    private recordTrigger(): void {
+        if (this.isRunning()) {
+            this.isAnotherDue = true;
+            return;
+        }
+        this.run = { since: Date.now(), isCertain: true };
+        this.isAnotherDue = false;
+        this.compilesLeft = 0;
+    }
+
+    private recordChange(): void {
+        const compilesLeft = this.isRunning() ? 2 : 1;
+        this.recordTrigger();
+        this.compilesLeft = compilesLeft;
+        this.changeCount++;
     }
 
     private recordCompile(): void {
         const now = Date.now();
-        this.lastCompile = now;
-        if (!this.lastEdit) return;
-        this.lastEdit.compiles++;
-        this.lastEdit.lastDurationMs = now - this.lastEdit.waitingSince;
-        this.lastEdit.lastCompile = this.lastEdit.waitingSince = now;
+        if (this.run) {
+            // With more than one trigger, or after a syntax error, the compile
+            // can have started later, so the time is only an upper limit.
+            const elapsed = now - this.run.since;
+            this.durationMs = this.isAnotherDue || this.hasSyntaxError ? Math.min(this.durationMs, elapsed) : elapsed;
+        }
+        this.run = this.isAnotherDue ? { since: now, isCertain: false } : undefined;
+        this.isAnotherDue = false;
+        this.hasSyntaxError = false;
+        this.compilesLeft = Math.max(0, this.compilesLeft - 1);
+    }
+
+    /** The compile ended without a result, so only a later one can contain the last change. */
+    private recordSyntaxError(): void {
+        this.hasSyntaxError = true;
+        if (this.run) this.run.isCertain = true;
     }
 }
 
-function isVerseFile(uri: vscode.Uri): boolean {
-    return uri.scheme === "file" && uri.fsPath.endsWith(".verse");
-}
-
-/** A syntax error publishes the file too, but empty and without a compile. */
-function marksCompile(uri: vscode.Uri): boolean {
-    return uri.fsPath.split(/[\\/]/).pop() === COMPILE_MARKER && vscode.languages.getDiagnostics(uri).length > 0;
+function isCompileMarker(uri: vscode.Uri): boolean {
+    return uri.fsPath.split(/[\\/]/).pop() === COMPILE_MARKER;
 }

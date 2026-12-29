@@ -296,6 +296,8 @@ const workspace = {
     onDidSaveTextDocument: jest.fn().mockImplementation(() => ({ dispose: jest.fn() })),
     onWillSaveTextDocument: jest.fn().mockImplementation(() => ({ dispose: jest.fn() })),
     applyEdit: jest.fn().mockResolvedValue(true),
+    // Settable, like workspaceFolders: a test that needs open documents assigns them.
+    textDocuments: [] as { uri: { toString(): string } }[],
     workspaceFolders: undefined as { uri: { fsPath: string }; name: string; index: number }[] | undefined,
     // Set when a .code-workspace file is open, folder-only workspaces leave it
     // undefined - which is how the environment snapshot tells the two apart.

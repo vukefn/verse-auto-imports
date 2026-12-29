@@ -26,6 +26,13 @@ export interface VerseSymbol {
     name: string;
 }
 
+/** What happened to a file on the disk, as LSP counts it. */
+export enum FileEvent {
+    Made = 1,
+    Changed = 2,
+    Deleted = 3,
+}
+
 interface PublishedDiagnostics {
     uri: string;
     diagnostics: (Omit<CompileError, "file"> & { severity?: number })[];
@@ -35,6 +42,8 @@ interface PublishedDiagnostics {
 export interface VerseServer {
     open(file: string, text: string): Promise<void>;
     change(file: string, text: string): Promise<void>;
+    /** Reports what happened to a file on the disk, as Epic's extension does. */
+    fileEvent(fsPath: string, event: FileEvent): Promise<void>;
     /** The text of the hover at `position`, or null when there is none. */
     hover(file: string, position: FilePosition): Promise<string | null>;
     /** The definitions whose names contain `name`. The server does not answer before it has compiled the project. */
@@ -99,6 +108,7 @@ export async function withVerseServer<T>(
         return use({
             open: (file, text) => connection.sendNotification("textDocument/didOpen", { textDocument: { uri: uriOf(file), languageId: "verse", version: ++version, text } }),
             change: (file, text) => connection.sendNotification("textDocument/didChange", { textDocument: { uri: uriOf(file), version: ++version }, contentChanges: [{ text }] }),
+            fileEvent: (fsPath, type) => connection.sendNotification("workspace/didChangeWatchedFiles", { changes: [{ uri: pathToFileURL(fsPath).href, type }] }),
             hover: async (file, position) => {
                 const hover = await connection.sendRequest<{ contents: string | { value: string } } | null>("textDocument/hover", { textDocument: { uri: uriOf(file) }, position });
                 return hover && (typeof hover.contents === "string" ? hover.contents : hover.contents.value);

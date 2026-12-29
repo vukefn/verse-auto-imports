@@ -1,10 +1,12 @@
+import * as fs from "fs";
 import * as path from "path";
 import * as vscode from "vscode";
+import { FileSystemWatcher } from "../__mocks__/vscode";
 import { ConversionReport, ImportPathConverter } from "../imports";
 import { ProjectPathHandler } from "../project";
-import { applyTextEdits, documentOver, filesBelowFolder, toDiagnostic } from "./documents";
+import { applyTextEdits, documentOver, filesMatching, toDiagnostic } from "./documents";
 import { PROJECT_VERSE_PATH, VerseSources, withVerseProject } from "./verseProject";
-import { CompileError, VerseServer, withVerseServer } from "./verseServer";
+import { CompileError, FileEvent, VerseServer, withVerseServer } from "./verseServer";
 
 /** A conversion of every import in one file, on a language server that follows the edits. */
 export interface FileConversion {
@@ -12,6 +14,12 @@ export interface FileConversion {
     to: "absolute" | "relative";
     /** Files that the user types over just before the conversion, with a text that the server has not compiled then. */
     typed?: VerseSources;
+    /** Files that the user opens just before that. */
+    opened?: readonly string[];
+    /** Closed files that another program writes just before the conversion, or deletes, for a null. */
+    onDisk?: Readonly<Record<string, string | null>>;
+    /** Whether UEFN writes the project file again just before the conversion. */
+    rewritesProject?: boolean;
     /** The path to take for an import that the compiler calls ambiguous. */
     pick?: string;
     /** Whether the user confirms a single path that is offered. Without it, such an import stays as it is. */
@@ -35,6 +43,12 @@ export async function convertFiles(serverPath: string, sources: VerseSources, co
         const errorsIn = new Map<string, CompileError[]>();
         const fileAt = (uri: vscode.Uri): string => path.relative(project.contentFolder, uri.fsPath).replace(/\\/g, "/");
 
+        const watchers: FileSystemWatcher[] = [];
+        jest.mocked(vscode.workspace.createFileSystemWatcher).mockImplementation((pattern) => {
+            watchers.push(new FileSystemWatcher(pattern));
+            return watchers[watchers.length - 1] as unknown as vscode.FileSystemWatcher;
+        });
+        const openListeners = listenersOf(vscode.workspace.onDidOpenTextDocument);
         const listeners = listenersOf(vscode.workspace.onDidChangeTextDocument);
         const resultListeners = listenersOf(vscode.languages.onDidChangeDiagnostics);
 
@@ -50,20 +64,50 @@ export async function convertFiles(serverPath: string, sources: VerseSources, co
                     await server.change(fileAt(uri), text);
                 };
                 connectVSCode(server, texts, errorsIn, fileAt, change);
-                jest.mocked(vscode.workspace.findFiles).mockImplementation(async (pattern) => filesBelowFolder(String(pattern), [...texts.keys()], project.contentFolder));
+                jest.mocked(vscode.workspace.findFiles).mockImplementation(async (pattern) => filesMatching(String(pattern), [...texts.keys()], project.contentFolder));
                 jest.mocked(vscode.workspace.getWorkspaceFolder).mockReturnValue({ uri: vscode.Uri.file(project.contentFolder), name: "Content", index: 0 });
                 const converter = new ImportPathConverter({ getProjectVersePath: async () => PROJECT_VERSE_PATH, getRootPluginName: async () => null } as unknown as ProjectPathHandler);
 
-                for (const { file } of conversions) {
+                const open = async (file: string): Promise<void> => {
+                    const document = { uri: vscode.Uri.file(path.join(project.contentFolder, file)) } as vscode.TextDocument;
+                    Object.assign(vscode.workspace, { textDocuments: [...vscode.workspace.textDocuments, document] });
+                    openListeners.forEach((listener) => listener(document));
                     await server.open(file, texts.get(file)!);
+                };
+                const writeToDisk = async (file: string, text: string | null): Promise<void> => {
+                    const fsPath = path.join(project.contentFolder, file);
+                    if (text === null) {
+                        fs.rmSync(fsPath);
+                        texts.delete(file);
+                    } else {
+                        fs.mkdirSync(path.dirname(fsPath), { recursive: true });
+                        fs.writeFileSync(fsPath, text);
+                    }
+                    const event = text === null ? FileEvent.Deleted : texts.has(file) ? FileEvent.Changed : FileEvent.Made;
+                    if (text !== null) texts.set(file, text);
+                    fireFileEvent(watchers, fsPath, event);
+                    await server.fileEvent(fsPath, event);
+                };
+                for (const { file } of conversions) {
+                    await open(file);
                 }
 
                 const converted = new Map<string, ConvertedFile>();
-                for (const { file, to, pick, confirms, typed = {} } of conversions) {
+                for (const { file, to, pick, confirms, typed = {}, opened = [], onDisk = {}, rewritesProject } of conversions) {
                     const document = documentOver(vscode.Uri.file(path.join(project.contentFolder, file)), () => texts.get(file)!);
                     // The server is silent while it compiles the edit before
                     // this one, for longer than a lookup waits.
                     await server.symbols(file);
+                    for (const openedFile of opened) {
+                        await open(openedFile);
+                    }
+                    for (const [writtenFile, text] of Object.entries(onDisk)) {
+                        await writeToDisk(writtenFile, text);
+                    }
+                    if (rewritesProject) {
+                        fireFileEvent(watchers, project.projectFile, FileEvent.Changed);
+                        await server.fileEvent(project.projectFile, FileEvent.Changed);
+                    }
                     for (const [typedFile, text] of Object.entries(typed)) {
                         await change(vscode.Uri.file(path.join(project.contentFolder, typedFile)), text, [{ range: new vscode.Range(0, 0, 0, 0), text: "" }]);
                     }
@@ -85,6 +129,15 @@ export async function convertFiles(serverPath: string, sources: VerseSources, co
     });
 }
 
+/** Tells the watchers of the code under test what happened to a file. */
+function fireFileEvent(watchers: readonly FileSystemWatcher[], fsPath: string, event: FileEvent): void {
+    for (const watcher of watchers.filter(({ globPattern }) => String(globPattern).includes(path.extname(fsPath).slice(1)))) {
+        if (event === FileEvent.Made) watcher.fireCreate(fsPath);
+        else if (event === FileEvent.Changed) watcher.fireChange(fsPath);
+        else watcher.fireDelete(fsPath);
+    }
+}
+
 /** The listeners that code under test adds to an event of the mocked VS Code from now on. */
 function listenersOf<T>(event: vscode.Event<T>): Set<(value: T) => unknown> {
     const listeners = new Set<(value: T) => unknown>();
@@ -103,6 +156,7 @@ function connectVSCode(
     fileAt: (uri: vscode.Uri) => string,
     change: (uri: vscode.Uri, text: string, contentChanges: unknown[]) => Promise<void>,
 ): void {
+    jest.mocked(vscode.workspace.fs.readFile).mockImplementation(async ({ fsPath }) => fs.promises.readFile(fsPath));
     jest.mocked(vscode.extensions.getExtension).mockReturnValue({} as vscode.Extension<unknown>);
     jest.mocked(vscode.languages.getDiagnostics as (uri: vscode.Uri) => vscode.Diagnostic[]).mockImplementation((uri) =>
         uri.fsPath.endsWith(".digest.verse") ? [{} as vscode.Diagnostic] : (errorsIn.get(fileAt(uri)) ?? []).map(toDiagnostic),

@@ -264,6 +264,14 @@ interface Definitions {
 /** The file whose warnings the server publishes after each compile. */
 const MARKER = vscode.Uri.file("C:/Digests/Verse/Verse.digest.verse");
 
+const OTHER_FILE = vscode.Uri.file("C:/Project/Content/Other/other.verse");
+
+/** Makes a Verse file in a folder that the server did not know at its start. */
+function makeUnreadFile(): void {
+    const find = (vscode.workspace.findFiles as jest.Mock).getMockImplementation() as (pattern: string) => Promise<vscode.Uri[]>;
+    (vscode.workspace.findFiles as jest.Mock).mockImplementation(async (pattern: string) => (pattern === "**/*.verse" ? [OTHER_FILE] : find(pattern)));
+}
+
 /** An ambiguous name, in the compiler's words. */
 const ambiguity = (name: string, ...paths: string[]) => ({
     code: "3588",
@@ -336,6 +344,12 @@ class LiveDocument {
                       })),
                   ),
         );
+    }
+
+    /** Types in another file, which the server compiles too. */
+    editOther(): void {
+        this.changeListeners.forEach((listener) => listener({ document: { uri: OTHER_FILE }, contentChanges: [{}] } as unknown as vscode.TextDocumentChangeEvent));
+        this.compileLater();
     }
 
     /** Puts another text in the editor that the server has not compiled yet. */
@@ -529,6 +543,14 @@ describe("ImportPathConverter with the compiler's answers", () => {
                 expect((await settle(startAbsolute(converter, live))).conversions).toMatchObject([{ isAmbiguous: false, convertedImport: `using { ${PROJECT}/UI }` }]);
             });
 
+            it("lets the user confirm the path when the server has not read a file on the disk", async () => {
+                const { live, converter } = editedDocument();
+                await jest.advanceTimersByTimeAsync(0);
+                makeUnreadFile();
+
+                expect((await settle(startAbsolute(converter, live))).conversions).toMatchObject([{ isAmbiguous: true, possiblePaths: ["/Fortnite.com/UI"] }]);
+            });
+
             it("lets the user confirm the path when no compile shows up", async () => {
                 const { live, converter } = editedDocument();
                 live.publishes = false;
@@ -689,6 +711,19 @@ describe("ImportPathConverter with the compiler's answers", () => {
             disturb(live);
 
             expect((await settle(conversion)).declined).toEqual([{ originalImport: absolute("Shop"), reason: expect.stringMatching(/^The document may have changed/) }]);
+            expect(applyEditMock()).not.toHaveBeenCalled();
+        });
+
+        it.each<[string, (live: LiveDocument) => void, RegExp]>([
+            ["another Verse file changes", (live) => live.editOther(), /^A Verse file changed during the conversion\./],
+            ["the server does not read a new folder that comes", makeUnreadFile, /^Verse files changed on disk/],
+        ])("writes nothing when %s during the lookup", async (_case, disturb, reason) => {
+            const live = new LiveDocument([absolute("Shop")], {}, { folders: ["Shop"], answer: () => new Promise((resolve) => setTimeout(resolve, 3_000)) });
+            const conversion = startRelative(converterFor(PROJECT), live);
+            await jest.advanceTimersByTimeAsync(300);
+            disturb(live);
+
+            expect((await settle(conversion)).declined).toEqual([{ originalImport: absolute("Shop"), reason: expect.stringMatching(reason) }]);
             expect(applyEditMock()).not.toHaveBeenCalled();
         });
 

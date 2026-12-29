@@ -1,0 +1,151 @@
+import * as path from "path";
+import * as vscode from "vscode";
+import { logger } from "../utils";
+import { isVerseFile, PROJECT_FILES, VERSE_FILES } from "./verseFiles";
+
+/**
+ * Knows whether the language server has read the Verse files as they are on the
+ * disk. A compile is no sign of it, because some changes never reach the server:
+ *
+ * - It reads a new file only in a folder that it already knows.
+ * - It sees nothing of a renamed folder, and goes on to give the old path.
+ * - It keeps the text that it has of a closed file, whether the file changed on
+ *   the disk or was closed without saving, until an edit in the editor.
+ *
+ * It reads everything again when a project file changes.
+ */
+export class ServerFiles implements vscode.Disposable {
+    /** The files that the server knows, by URI. */
+    private readonly files = new Set<string>();
+    /** The folders of these files. One stays known when its last file goes. */
+    private readonly folders = new Set<string>();
+    /** The files of which the server has another text than the disk. */
+    private readonly outdated = new Set<string>();
+    /** The text that the server has of the files that were open and are closed now. */
+    private readonly closedTexts = new Map<string, string>();
+    /** The events are handled one by one, because most of them need the disk. */
+    private work: Promise<void> = Promise.resolve();
+    private readonly subscriptions: vscode.Disposable[];
+
+    constructor() {
+        const verseFiles = vscode.workspace.createFileSystemWatcher(VERSE_FILES);
+        const projectFiles = vscode.workspace.createFileSystemWatcher(PROJECT_FILES);
+        const reload = () => this.enqueue(() => this.load());
+        this.subscriptions = [
+            verseFiles,
+            projectFiles,
+            projectFiles.onDidCreate(reload),
+            projectFiles.onDidChange(reload),
+            verseFiles.onDidCreate((uri) => this.recordNewFile(uri)),
+            verseFiles.onDidChange((uri) => this.recordNewText(uri)),
+            verseFiles.onDidDelete((uri) => this.enqueue(async () => this.forget(uri))),
+            vscode.workspace.onDidChangeTextDocument(({ document: { uri }, contentChanges }) => {
+                if (contentChanges.length > 0) this.enqueue(async () => void this.outdated.delete(uri.toString()));
+            }),
+            vscode.workspace.onDidCloseTextDocument((document) => {
+                if (isSource(document.uri)) this.recordClosing(document.uri, withPlainLineEnds(document.getText()));
+            }),
+        ];
+        reload();
+    }
+
+    /** Whether the server has read every Verse file of the workspace as it is now. */
+    async areRead(): Promise<boolean> {
+        await this.work;
+        if (this.outdated.size > 0) return false;
+        const present = new Set((await findSources()).map(String));
+        return present.size === this.files.size && [...present].every((file) => this.files.has(file));
+    }
+
+    dispose(): void {
+        this.subscriptions.forEach((subscription) => subscription.dispose());
+    }
+
+    private enqueue(step: () => Promise<void>): void {
+        this.work = this.work.then(step).catch((error) => logger.debug("ServerFiles", `Could not follow a file event: ${error}`));
+    }
+
+    private async load(): Promise<void> {
+        const sources = await findSources();
+        [this.files, this.folders, this.outdated, this.closedTexts].forEach((known) => known.clear());
+        sources.forEach((uri) => this.add(uri));
+    }
+
+    private add(uri: vscode.Uri): void {
+        this.files.add(uri.toString());
+        this.folders.add(folderOf(uri));
+    }
+
+    private forget(uri: vscode.Uri): void {
+        const file = uri.toString();
+        this.files.delete(file);
+        this.outdated.delete(file);
+        this.closedTexts.delete(file);
+    }
+
+    private recordNewFile(uri: vscode.Uri): void {
+        if (!isSource(uri)) return;
+        this.enqueue(async () => {
+            if (this.files.has(uri.toString())) {
+                await this.compareWithDisk(uri);
+            } else if (this.folders.has(folderOf(uri))) {
+                this.add(uri);
+            }
+        });
+    }
+
+    private recordNewText(uri: vscode.Uri): void {
+        // The editor sends the server its own text of an open file.
+        const isOpen = vscode.workspace.textDocuments.some((document) => document.uri.toString() === uri.toString());
+        if (isSource(uri) && !isOpen) this.enqueue(() => this.compareWithDisk(uri));
+    }
+
+    private recordClosing(uri: vscode.Uri, text: string): void {
+        this.enqueue(async () => {
+            const file = uri.toString();
+            // The server still has another text of an outdated file than the editor had.
+            if (this.outdated.has(file)) return;
+            this.closedTexts.set(file, text);
+            await this.compareWithDisk(uri);
+        });
+    }
+
+    private async compareWithDisk(uri: vscode.Uri): Promise<void> {
+        const file = uri.toString();
+        const textOnDisk = await readText(uri);
+        // A file that is gone has a deletion event of its own.
+        if (textOnDisk === undefined) return;
+        if (this.closedTexts.get(file) === textOnDisk) {
+            this.outdated.delete(file);
+        } else {
+            this.outdated.add(file);
+        }
+    }
+}
+
+/** Whether a file is one that the user writes. UEFN writes the digests again at each build, which must not count as a change. */
+function isSource(uri: vscode.Uri): boolean {
+    return isVerseFile(uri) && !uri.fsPath.endsWith(".digest.verse");
+}
+
+/** The Verse files of the workspace, also those that the settings hide, because the server reads them too. */
+async function findSources(): Promise<vscode.Uri[]> {
+    return (await vscode.workspace.findFiles(VERSE_FILES, null)).filter(isSource);
+}
+
+function folderOf(uri: vscode.Uri): string {
+    return path.dirname(uri.fsPath);
+}
+
+async function readText(uri: vscode.Uri): Promise<string | undefined> {
+    try {
+        return withPlainLineEnds(new TextDecoder().decode(await vscode.workspace.fs.readFile(uri)));
+    } catch {
+        return undefined;
+    }
+}
+
+/** The editor gives a file one kind of line end, also when the disk has two. */
+function withPlainLineEnds(text: string): string {
+    return text.replace(/\r\n?/g, "\n");
+}

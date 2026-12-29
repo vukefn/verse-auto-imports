@@ -10,6 +10,7 @@ import { contentRelativeDirectory, definitionPathsIn, firstUnlexableSegment, nam
 import { ConvertibleImport, LINE_SPLIT, scanConvertibleImports, scanModuleAliases } from "./ImportScanner";
 import { LineTracker } from "./LineTracker";
 import { ProjectRoot, relativeForm } from "./relativeForm";
+import { ServerFiles } from "./ServerFiles";
 import { SymbolLookup } from "./SymbolLookup";
 
 /** A conversion resolved but not yet written, ready for applyConversion. */
@@ -69,13 +70,15 @@ const FIRST_COMPILE_TIMEOUT_MS = 30_000;
 /** How long an answer that can be one of an older compile may take to become another one. */
 const SECOND_LOOK_TIMEOUT_MS = 3_000;
 
-/** How long a conversion waits for the compile of the last edit. After it, the user has to confirm an absolute path, and an import does not become relative. */
+/** How long a conversion waits for the compile of the last change. After it, the user has to confirm an absolute path, and an import does not become relative. */
 const COMPILE_TIMEOUT_MS = 10_000;
 
 /** How long a conversion to relative waits for a server that is silent, as it is while it compiles the last edit. */
 const RELATIVE_LOOKUP_LIMIT_MS = 10_000;
 
 const NO_ANSWER = "The Verse language server gave no answer for this import. Fix any syntax errors in the file, then try again.";
+const FILE_CHANGED = "A Verse file changed during the conversion. Try again.";
+const FILES_NOT_READ = "Verse files changed on disk, and the Verse language server has not loaded the changes. Reload the window, then try again.";
 
 /**
  * Converts a `using` between the absolute Verse path of a module and the
@@ -93,11 +96,13 @@ export class ImportPathConverter implements vscode.Disposable {
 
     /** Sees every edit from the start of the extension, because a conversion can come right after one. */
     private readonly compileTracker = new CompileTracker();
+    private readonly serverFiles = new ServerFiles();
 
     constructor(private readonly projectPathHandler: ProjectPathHandler) {}
 
     dispose(): void {
         this.compileTracker.dispose();
+        this.serverFiles.dispose();
     }
 
     /** Whether Epic's Verse extension is there to ask. No conversion works without it. */
@@ -191,7 +196,7 @@ export class ImportPathConverter implements vscode.Disposable {
      * A name that the compiler calls ambiguous comes back `isAmbiguous`, with
      * the modules it could be in `possiblePaths`. So does one that resolves to a
      * module of another name, and each one when the server has not shown in time
-     * that it compiled the last edit.
+     * that it compiled the last change, or has not read the files on the disk.
      *
      * @param imports The imports to convert; every one of the document when omitted.
      */
@@ -231,7 +236,8 @@ export class ImportPathConverter implements vscode.Disposable {
             answers = second.map((answer, i) => (isDecided(answer) ? answer : answers[i]));
         }
 
-        const canBeOutdated = !this.compileTracker.isCurrent();
+        // The files first, because a change can come while they are listed.
+        const canBeOutdated = !(await this.serverFiles.areRead()) || !this.compileTracker.isCurrent();
         relative.forEach((relativeImport, i) => {
             const { statement: originalImport, line } = relativeImport;
             const outcome = isGone(relativeImport) ? { reason: editFailureReason("rejected") } : this.absoluteForm(originalImport, answers[i]);
@@ -312,7 +318,8 @@ export class ImportPathConverter implements vscode.Disposable {
     /**
      * Writes the relative form of absolute imports as one edit. An import stays
      * absolute when its relative form could name another module, and all of them
-     * do when the document changes before the edit.
+     * do when a Verse file changes before the edit, or when the server has not
+     * read the files on the disk.
      *
      * Epic's own modules have no relative form, and count as nothing at all.
      * Call it in a turn.
@@ -346,6 +353,7 @@ export class ImportPathConverter implements vscode.Disposable {
             return report;
         }
 
+        const { changeCount } = this.compileTracker;
         const symbols = new SymbolLookup(RELATIVE_LOOKUP_LIMIT_MS);
         const aliases = scanModuleAliases(linesOf(document));
         const forms = await Promise.all(targets.map(({ statement }) => relativeForm(this.extractPathFromImport(statement), place.scopePath, place.project, symbols, aliases)));
@@ -363,13 +371,22 @@ export class ImportPathConverter implements vscode.Disposable {
             candidates.push({ originalImport: statement, convertedImport: this.restate(statement, form.reference), moduleName: this.lastSegmentOf(statement), isAmbiguous: false, line });
         });
 
+        const areFilesRead = await this.serverFiles.areRead();
+        let obstacle: string | undefined;
+        if (document.version !== version) {
+            obstacle = editFailureReason("rejected");
+        } else if (this.compileTracker.changeCount !== changeCount) {
+            obstacle = FILE_CHANGED;
+        } else if (!areFilesRead) {
+            obstacle = FILES_NOT_READ;
+        }
         const replacements = candidates.map(toLineReplacement);
-        const written = document.version === version ? await this.write(document, replacements) : [];
+        const written = obstacle === undefined ? await this.write(document, replacements) : [];
         candidates.forEach((candidate, i) => {
             if (written.includes(replacements[i])) {
                 report.conversions.push(candidate);
             } else {
-                decline(candidate.originalImport, editFailureReason("rejected"));
+                decline(candidate.originalImport, obstacle ?? editFailureReason("rejected"));
             }
         });
         return report;

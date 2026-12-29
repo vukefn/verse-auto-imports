@@ -1,6 +1,8 @@
 import * as assert from "assert";
+import * as fs from "fs";
+import * as path from "path";
 import * as vscode from "vscode";
-import { docText, openFixture } from "./helpers";
+import { contentRoot, docText, openFixture, sleep, waitForDocumentChange } from "./helpers";
 
 const SCOPE = "/vukefn@fortnite.com/VerseAutoImportsIntegrationHarness";
 const RELATIVE = "using { HarnessDeclared }";
@@ -64,5 +66,31 @@ describe("path conversion", () => {
         // Without the sign, the command would wait for the user to confirm the path.
         await vscode.commands.executeCommand("verseAutoImports.convertToFullPath", document, RELATIVE, 0);
         assert.strictEqual(document.lineAt(0).text, ABSOLUTE);
+    });
+
+    it("writes no relative path after a folder came that the server does not read, until the project file changes", async () => {
+        const document = await openFixture("conversion.verse");
+        const toRelative = () => vscode.commands.executeCommand("verseAutoImports.convertToRelativePath", document, ABSOLUTE, 0);
+        const replaceAll = new vscode.WorkspaceEdit();
+        replaceAll.replace(document.uri, new vscode.Range(0, 0, document.lineCount, 0), `${ABSOLUTE}\n`);
+        await vscode.workspace.applyEdit(replaceAll);
+        const folder = path.join(contentRoot(), "MadeOutside");
+        const projectFile = path.join(contentRoot(), "Harness.vproject");
+
+        try {
+            fs.mkdirSync(folder);
+            fs.writeFileSync(path.join(folder, "made.verse"), "");
+            void toRelative();
+            await sleep(3000);
+            assert.strictEqual(document.lineAt(0).text, ABSOLUTE);
+
+            fs.writeFileSync(projectFile, "{}");
+            await sleep(1500);
+            void toRelative();
+            await waitForDocumentChange(document, (text) => text.startsWith(RELATIVE), "the relative path", 20_000);
+        } finally {
+            fs.rmSync(folder, { recursive: true, force: true });
+            fs.rmSync(projectFile, { force: true });
+        }
     });
 });

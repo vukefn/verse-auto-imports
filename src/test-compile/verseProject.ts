@@ -26,6 +26,8 @@ export type VerseSources = Readonly<Record<string, string>>;
 /** A Verse project on disk, laid out as UEFN writes one. */
 export interface VerseProject {
     contentFolder: string;
+    /** The file that lists the packages of the project. */
+    projectFile: string;
     /** The folders UEFN lists in the workspace file it opens VS Code with. */
     workspaceFolders: { name: string; uri: string }[];
 }
@@ -76,10 +78,12 @@ function writeProject(root: string, sources: VerseSources, assetsDigest: string)
         versePackage(assetsPackage, assetsFolder, PROJECT_VERSE_PATH, "InternalUser", [...DIGEST_NAMES], { verseVersion: 1, treatModulesAsImplicit: true }),
         ...DIGEST_NAMES.map((name) => versePackage(name, path.join(digestFolder, name), `/${name}.${name === "Verse" ? "org" : "com"}`, "PublicAPI", DIGEST_DEPENDENCIES[name], { vniDestDir: name })),
     ];
-    fs.writeFileSync(path.join(projectFolder, `${PROJECT_NAME}.vproject`), JSON.stringify({ packages, maxNumPersistentVars: 6 }, null, 4));
+    const projectFile = path.join(projectFolder, `${PROJECT_NAME}.vproject`);
+    fs.writeFileSync(projectFile, JSON.stringify({ packages, maxNumPersistentVars: 6 }, null, 4));
 
     return {
         contentFolder,
+        projectFile,
         workspaceFolders: [
             { name: `${PROJECT_VERSE_PATH} (${PROJECT_NAME})`, folder: contentFolder },
             { name: `${PROJECT_VERSE_PATH} (${assetsPackage})`, folder: assetsFolder },

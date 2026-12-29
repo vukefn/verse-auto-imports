@@ -30,6 +30,13 @@ const MODULES: VerseSources = {
     "Levels/levels.verse": lines("LevelCount<public>:int = 1"),
     "Moving/Old/old.verse": SHELF,
     "Moving/New/new.verse": SHELF_GONE.replace("Old", "New"),
+    "Late/Old/old.verse": lines("Crate<public> := module:", "    CrateCount<public>:int = 1"),
+    "Late/New/new.verse": lines("LateCount<public>:int = 1"),
+    "Disk/Old/old.verse": lines("Barrel<public> := module:", "    BarrelCount<public>:int = 1"),
+    "Disk/Old/rest.verse": lines("RestCount<public>:int = 1"),
+    "Disk/New/new.verse": lines("DiskCount<public>:int = 1"),
+    "Git/Old/old.verse": lines("Basket<public> := module:", "    BasketCount<public>:int = 1"),
+    "Git/New/new.verse": lines("GitCount<public>:int = 1"),
     "Twin/Twins/twins.verse": lines("First<public>:int = 1"),
     "Twin/Side/side.verse": lines("SideCount<public>:int = 1"),
     "Hut/Attic/attic.verse": lines("AtticCount<public>:int = 1"),
@@ -265,6 +272,45 @@ const CASES: ConversionCase[] = [
         text: lines(`using { ${PROJECT} }`),
         declined: [/relative path/],
     },
+    {
+        name: "a module that just moved, by edits right after the opening of the two files",
+        to: "absolute",
+        folder: "Late",
+        opened: ["Late/Old/old.verse", "Late/New/new.verse"],
+        typedElsewhere: { "Late/Old/old.verse": lines("LateCount<public>:int = 1"), "Late/New/new.verse": lines("Crate<public> := module:", "    CrateCount<public>:int = 1") },
+        text: lines(`using { ${PROJECT}/Late/Old }`, `using { ${PROJECT}/Late/New }`, "using { Crate }", "", "CaseLate:int = CrateCount"),
+        becomes: lines(`using { ${PROJECT}/Late/Old }`, `using { ${PROJECT}/Late/New }`, `using { ${PROJECT}/Late/New/Crate }`, "", "CaseLate:int = CrateCount"),
+    },
+    {
+        name: "a module that just moved, by a closed file deleted and one made in a folder that has others",
+        to: "absolute",
+        folder: "Disk",
+        onDisk: { "Disk/Old/old.verse": null, "Disk/New/made.verse": lines("Barrel<public> := module:", "    BarrelCount<public>:int = 1") },
+        text: lines(`using { ${PROJECT}/Disk/Old }`, `using { ${PROJECT}/Disk/New }`, "using { Barrel }", "", "CaseDisk:int = BarrelCount"),
+        becomes: lines(`using { ${PROJECT}/Disk/Old }`, `using { ${PROJECT}/Disk/New }`, `using { ${PROJECT}/Disk/New/Barrel }`, "", "CaseDisk:int = BarrelCount"),
+    },
+    {
+        name: "a module that just moved, by other text in two closed files, which the server does not read",
+        to: "absolute",
+        folder: "Git",
+        onDisk: { "Git/Old/old.verse": lines("GitCount<public>:int = 1"), "Git/New/new.verse": lines("Basket<public> := module:", "    BasketCount<public>:int = 1") },
+        text: lines(`using { ${PROJECT}/Git/Old }`, `using { ${PROJECT}/Git/New }`, "using { Basket }", "", "CaseGit:int = BasketCount"),
+        offered: [`${PROJECT}/Git/Old/Basket`],
+    },
+    {
+        name: "a folder, while the server has not read a closed file",
+        to: "relative",
+        text: lines(`using { ${PROJECT}/Levels }`, "", "CaseUnread:int = LevelCount"),
+        declined: [/Verse files changed on disk/],
+    },
+    {
+        name: "the module of the closed files, after UEFN wrote the project file again",
+        to: "absolute",
+        folder: "Git",
+        rewritesProject: true,
+        text: lines(`using { ${PROJECT}/Git/Old }`, `using { ${PROJECT}/Git/New }`, "using { Basket }", "", "CaseReloaded:int = BasketCount"),
+        becomes: lines(`using { ${PROJECT}/Git/Old }`, `using { ${PROJECT}/Git/New }`, `using { ${PROJECT}/Git/New/Basket }`, "", "CaseReloaded:int = BasketCount"),
+    },
 ];
 
 const TESTS = CASES.map((testCase, i) => {
@@ -282,11 +328,13 @@ let errorsAfter: CompileError[];
 beforeAll(async () => {
     const serverPath = findEpicServer();
     converted = await convertFiles(serverPath, { ...MODULES, ...Object.fromEntries(TESTS.map(({ file, before, text }) => [file, before ?? text])) }, TESTS);
-    ({ errors: errorsAfter } = await compileVerse(serverPath, {
+    const sourcesAfter: Record<string, string | null> = {
         ...MODULES,
-        ...Object.assign({}, ...TESTS.map(({ typedElsewhere }) => typedElsewhere)),
+        ...Object.assign({}, ...TESTS.flatMap(({ typedElsewhere, onDisk }) => [typedElsewhere, onDisk])),
         ...Object.fromEntries([...converted].map(([file, { text }]) => [file, text])),
-    }));
+    };
+    const isPresent = (entry: [string, string | null]): entry is [string, string] => entry[1] !== null;
+    ({ errors: errorsAfter } = await compileVerse(serverPath, Object.fromEntries(Object.entries(sourcesAfter).filter(isPresent))));
 });
 
 test.each(TESTS)("to $to: $name", ({ file, text, becomes, declined = [], offered, errorCodes = [] }) => {
