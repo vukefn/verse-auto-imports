@@ -19,7 +19,9 @@ export const ACTION_LABELS = {
     settings: "Open Settings",
 } as const;
 
+/** The VS Code command that opens the settings editor. Its argument is a search text. */
 export const SETTINGS_COMMAND = "workbench.action.openSettings";
+/** The search text that lists only the settings of this extension. */
 export const SETTINGS_QUERY = "verseAutoImports";
 
 const STATE_ICONS: Record<AutoImportState["kind"], string> = { on: ICONS.on, off: ICONS.off, snoozed: ICONS.snooze };
