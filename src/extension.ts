@@ -1,20 +1,14 @@
 import * as vscode from "vscode";
 import { logger, collectEnvironment, formatHostSummary, readSessionState, settingsFor, explicitSetting } from "./utils";
 import { DiagnosticsHandler } from "./diagnostics";
-import { ImportHandler, ImportPathConverter, ImportCodeActionProvider, ImportOrganizeCodeActionProvider, ImportCodeLensProvider, ImportFormatter } from "./imports";
+import { ImportHandler, ImportPathConverter, ImportCodeActionProvider, ImportOrganizeCodeActionProvider, ImportCodeLensProvider, ImportFormatter, isAskingCompiler } from "./imports";
 import { CommandsHandler, CommandsDependencies } from "./commands";
 import { StatusBarHandler } from "./ui";
 import { ProjectPathHandler } from "./project";
-import { ProjectPathCache } from "./services";
 import { ModuleVisibilityCodeActionProvider, ModuleVisibilityWriter } from "./visibility";
 
-/**
- * The project path cache toggle, and the default the two reads of it must
- * agree on: activation captures the value, and the configuration listener
- * compares against that capture to decide whether a reload is really needed.
- */
-const CACHE_SETTING = "cache.enableProjectCache";
-const CACHE_SETTING_DEFAULT = true;
+/** Where earlier versions kept a copy of the project's declarations. Nothing reads it now. */
+const REMOVED_STORAGE_KEYS = ["projectPathTree", "projectPathTreeMeta"];
 
 /**
  * The debounce delay in milliseconds, honouring the deprecated
@@ -37,10 +31,7 @@ function getConfiguredDebounceDelay(config: vscode.WorkspaceConfiguration): numb
 
 /**
  * Builds the handlers, registers every provider, watcher, command and listener
- * on the extension context, and starts loading the project path cache.
- *
- * Whether the project path cache exists at all is decided once, here, from the
- * setting as it reads at activation. Nothing downstream can turn it on later.
+ * on the extension context.
  */
 export function activate(context: vscode.ExtensionContext) {
     logger.initialize(context);
@@ -62,22 +53,15 @@ export function activate(context: vscode.ExtensionContext) {
     const outputChannel = logger.getUserChannel();
 
     const config = settingsFor();
-    const cacheEnabled = config.get<boolean>(CACHE_SETTING, CACHE_SETTING_DEFAULT);
 
     logger.debug("Extension", "Creating handlers");
     const projectPathHandler = new ProjectPathHandler(outputChannel);
-    // Left undefined when the setting is off, so the dependency is absent in
-    // fact and not only in type. Handing the cache to its consumers anyway is
-    // what let the cache commands run with the feature disabled: they would
-    // scan the project and write a cache that has no file watchers behind it,
-    // so it is stale from the moment it is stored.
-    const projectPathCache = cacheEnabled ? new ProjectPathCache(context, outputChannel, projectPathHandler) : undefined;
-
     const importHandler = new ImportHandler(outputChannel);
     const statusBarHandler = new StatusBarHandler(outputChannel);
+    const importPathConverter = new ImportPathConverter(projectPathHandler);
+    context.subscriptions.push(importPathConverter);
     const diagnosticsHandler = new DiagnosticsHandler(outputChannel, importHandler, (uri) => statusBarHandler.isSnoozeActive() || !DiagnosticsHandler.isStillEditable(uri));
-    const importPathConverter = new ImportPathConverter(outputChannel, projectPathCache);
-    const importCodeLensProvider = new ImportCodeLensProvider(outputChannel);
+    const importCodeLensProvider = new ImportCodeLensProvider(importPathConverter);
     const moduleVisibilityWriter = new ModuleVisibilityWriter(outputChannel, projectPathHandler);
 
     const commandsDeps: CommandsDependencies = {
@@ -87,31 +71,13 @@ export function activate(context: vscode.ExtensionContext) {
         importPathConverter,
         importCodeLensProvider,
         moduleVisibilityWriter,
-        projectPathCache,
     };
     const commandsHandler = new CommandsHandler(commandsDeps);
 
-    if (projectPathCache) {
-        // Loads off the activation path: awaiting it here would delay every
-        // other registration below.
-        projectPathCache.initialize().catch((err) => {
-            logger.warn("Extension", `Failed to initialize project path cache: ${err}`);
-        });
-    } else {
-        // Nothing loads or invalidates a stored cache while the feature is off,
-        // and the Clear Project Path Cache command is guarded off with it, so a
-        // payload from an earlier session would sit in workspace storage with
-        // no route left to remove it. Say so when one is dropped: this is the
-        // only destructive thing activation does.
-        ProjectPathCache.clearPersistedCache(context)
-            .then((dropped) => {
-                if (dropped) {
-                    logger.info("Extension", "Dropped the stored project path cache: the cache is disabled, so nothing would load or invalidate it");
-                }
-            })
-            .catch((err) => {
-                logger.warn("Extension", `Failed to drop the stored project path cache: ${err}`);
-            });
+    for (const key of REMOVED_STORAGE_KEYS) {
+        if (context.workspaceState.get(key) !== undefined) {
+            void context.workspaceState.update(key, undefined);
+        }
     }
 
     const delayMs = getConfiguredDebounceDelay(config);
@@ -143,9 +109,6 @@ export function activate(context: vscode.ExtensionContext) {
     context.subscriptions.push(diagnosticsHandler);
 
     context.subscriptions.push(projectPathHandler.setupFileWatcher());
-    if (projectPathCache) {
-        context.subscriptions.push(projectPathCache.setupFileWatchers());
-    }
 
     commandsHandler.registerAll(context);
 
@@ -156,6 +119,11 @@ export function activate(context: vscode.ExtensionContext) {
             { language: "verse" },
             {
                 provideHover(document, position) {
+                    // A conversion asks for hovers itself, and must not hide the lenses it runs from.
+                    if (isAskingCompiler()) {
+                        return null;
+                    }
+
                     const config = settingsFor(document.uri);
                     if (!config.get<boolean>("pathConversion.enableCodeLens", true)) {
                         return null;
@@ -188,27 +156,6 @@ export function activate(context: vscode.ExtensionContext) {
                 const finalDelay = getConfiguredDebounceDelay(newConfig);
                 diagnosticsHandler.setDelay(finalDelay);
                 logger.info("Extension", `Debounce delay updated to ${finalDelay}ms`);
-            }
-        }),
-    );
-
-    // The cache is constructed once at activation, so toggling the setting
-    // cannot take effect until the window reloads - say so rather than leaving
-    // the user with a setting that silently does nothing.
-    context.subscriptions.push(
-        vscode.workspace.onDidChangeConfiguration(async (event) => {
-            if (!event.affectsConfiguration(`verseAutoImports.${CACHE_SETTING}`)) {
-                return;
-            }
-            // A change back to what activation captured needs no reload; the
-            // window already behaves the way the setting now reads.
-            const newValue = settingsFor().get<boolean>(CACHE_SETTING, CACHE_SETTING_DEFAULT);
-            if (newValue === cacheEnabled) {
-                return;
-            }
-            const choice = await vscode.window.showInformationMessage("Reload the window for the Verse Auto Imports project path cache setting to take effect.", "Reload Window");
-            if (choice === "Reload Window") {
-                await vscode.commands.executeCommand("workbench.action.reloadWindow");
             }
         }),
     );
@@ -270,7 +217,7 @@ export function activate(context: vscode.ExtensionContext) {
     };
     // For files that come into scope after their diagnostics arrived. The
     // compiler need not report them again: VS Code sends no open event for a
-    // document that is already loaded, as the project path scan leaves them.
+    // document that is already loaded.
     const importReported = async (uris: readonly vscode.Uri[], scope: string): Promise<void> => {
         const reported = uris.filter((uri) => vscode.languages.getDiagnostics(uri).length > 0);
         await scheduleImports(reported, scope, DiagnosticsHandler.openFiles());

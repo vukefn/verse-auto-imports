@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { contentRootCandidates, findContentRoot } from "../contentRoot";
+import { contentRootCandidates, findContentRoot, toContentRelativeDir } from "../contentRoot";
 
 /**
  * The candidate list is the whole of the depth rule, so it is pinned here
@@ -106,5 +106,23 @@ describe("contentRootCandidates under the platform's case rule", () => {
         setPlatform("linux");
 
         expect(contentRootCandidates("/repo/content", null)).toEqual(["Content"]);
+    });
+});
+
+describe("toContentRelativeDir", () => {
+    const CONTENT_ROOT = "/project/Plugins/MyGame/Content";
+
+    it("gives the directory below the root, and an empty string at the root", () => {
+        expect(toContentRelativeDir(`${CONTENT_ROOT}/Systems/Combat/main.verse`, CONTENT_ROOT)).toBe("Systems/Combat");
+        expect(toContentRelativeDir(`${CONTENT_ROOT}/main.verse`, CONTENT_ROOT)).toBe("");
+    });
+
+    it("places no file outside the root", () => {
+        expect(toContentRelativeDir("/project/Plugins/Other/Content/main.verse", CONTENT_ROOT)).toBeNull();
+    });
+
+    // The names only share a prefix, which a string comparison would accept.
+    it("places no file of a sibling directory whose name starts the same", () => {
+        expect(toContentRelativeDir(`${CONTENT_ROOT}Extra/main.verse`, CONTENT_ROOT)).toBeNull();
     });
 });

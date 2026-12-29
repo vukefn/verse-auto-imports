@@ -14,16 +14,13 @@ export class ImportCodeLensProvider implements vscode.CodeLensProvider {
     private readonly _onDidChangeCodeLenses = new vscode.EventEmitter<void>();
     public readonly onDidChangeCodeLenses: vscode.Event<void> = this._onDidChangeCodeLenses.event;
 
-    private readonly importPathConverter: ImportPathConverter;
     /** The pending hide timer per document; an entry exists only while one is armed. */
     private readonly hideTimers = new Map<string, NodeJS.Timeout>();
     private readonly isHoveringImport = new Map<string, boolean>();
     private refreshTimeout: NodeJS.Timeout | null = null;
     private readonly disposables: vscode.Disposable[] = [];
 
-    constructor(private outputChannel: vscode.OutputChannel) {
-        this.importPathConverter = new ImportPathConverter(outputChannel);
-
+    constructor(private readonly importPathConverter: ImportPathConverter) {
         // Both listeners are kept rather than discarded: onDidChangeTextDocument
         // fires on every keystroke in every document in the window, so one left
         // registered past deactivation keeps calling into a dead provider.

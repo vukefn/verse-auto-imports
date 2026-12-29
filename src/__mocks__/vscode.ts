@@ -188,9 +188,7 @@ class Uri {
     }
 
     /**
-     * Joins path segments onto a base URI the way ProjectPathCache does when it
-     * resolves a workspace-relative path back to a file. Segments are appended
-     * with the platform separator; ".." is not resolved, which real VS Code does.
+     * Joins path segments onto a base URI. Segments are appended with the platform separator; ".." is not resolved, which real VS Code does.
      */
     static joinPath(base: { fsPath: string }, ...segments: string[]): Uri {
         const separator = base.fsPath.includes("\\") ? "\\" : "/";
@@ -293,6 +291,8 @@ const workspace = {
     // disposed" unassertable: one dispose() call would satisfy all of them.
     onDidChangeConfiguration: jest.fn().mockImplementation(() => ({ dispose: jest.fn() })),
     onDidChangeTextDocument: jest.fn().mockImplementation(() => ({ dispose: jest.fn() })),
+    onDidOpenTextDocument: jest.fn().mockImplementation(() => ({ dispose: jest.fn() })),
+    onDidCloseTextDocument: jest.fn().mockImplementation(() => ({ dispose: jest.fn() })),
     onDidSaveTextDocument: jest.fn().mockImplementation(() => ({ dispose: jest.fn() })),
     onWillSaveTextDocument: jest.fn().mockImplementation(() => ({ dispose: jest.fn() })),
     applyEdit: jest.fn().mockResolvedValue(true),
@@ -343,7 +343,7 @@ const workspace = {
     openTextDocument: jest.fn().mockResolvedValue({ getText: () => "", version: 1 }),
     /**
      * Renders a path relative to the first workspace folder, forward-slashed, as
-     * the scanner and the cache watchers expect; anything outside it comes back
+     * callers expect; anything outside it comes back
      * unchanged. Real VS Code relativizes against whichever folder contains the
      * path and honours the includeWorkspaceFolder argument, so a test covering
      * the multi-root UEFN workspace needs more than this.
@@ -433,6 +433,11 @@ const commands = {
     executeCommand: jest.fn().mockResolvedValue(undefined),
 };
 
+/** No extension is installed unless a test says so. */
+const extensions = {
+    getExtension: jest.fn().mockReturnValue(undefined),
+};
+
 const ProgressLocation = {
     SourceControl: 1,
     Window: 10,
@@ -519,6 +524,7 @@ export {
     TabInputTextDiff,
     languages,
     commands,
+    extensions,
     DiagnosticSeverity,
     StatusBarAlignment,
     ConfigurationTarget,

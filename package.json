@@ -27,7 +27,7 @@
     },
     "virtualWorkspaces": {
       "supported": false,
-      "description": "Verse Auto Imports relies on Verse compiler diagnostics and project file scanning, which are unavailable in virtual workspaces."
+      "description": "Verse Auto Imports relies on Verse compiler diagnostics and local project files, which are unavailable in virtual workspaces."
     }
   },
   "contributes": {
@@ -142,21 +142,6 @@
       {
         "command": "verseAutoImports.captureDiagnosticsCorpus",
         "title": "Capture Diagnostics Corpus",
-        "category": "Verse Auto Imports"
-      },
-      {
-        "command": "verseAutoImports.rebuildPathCache",
-        "title": "Rebuild Project Path Cache",
-        "category": "Verse Auto Imports"
-      },
-      {
-        "command": "verseAutoImports.clearPathCache",
-        "title": "Clear Project Path Cache",
-        "category": "Verse Auto Imports"
-      },
-      {
-        "command": "verseAutoImports.showCacheStatus",
-        "title": "Show Cache Status",
         "category": "Verse Auto Imports"
       },
       {
@@ -369,29 +354,6 @@
           "default": "_definitions.verse",
           "description": "Name of the file at the Content root that the 'Make Module Public' quick fix writes <public> module declarations into. Existing declarations elsewhere in the project are edited in place instead, whatever this is set to.",
           "order": 35
-        },
-        "verseAutoImports.cache.enableProjectCache": {
-          "scope": "window",
-          "type": "boolean",
-          "default": true,
-          "description": "Enable project path tree caching for faster module resolution (requires a window reload to take effect)",
-          "order": 50
-        },
-        "verseAutoImports.cache.autoRebuildOnStartup": {
-          "scope": "window",
-          "type": "boolean",
-          "default": false,
-          "description": "Automatically rebuild the project cache when VS Code starts (slower startup but ensures fresh cache)",
-          "order": 51
-        },
-        "verseAutoImports.cache.watcherDebounceMs": {
-          "scope": "window",
-          "type": "number",
-          "default": 500,
-          "minimum": 100,
-          "maximum": 5000,
-          "description": "Debounce delay in milliseconds for file watcher updates",
-          "order": 52
         }
       }
     }

@@ -4,13 +4,13 @@ import { openFixture, restoreSetting, sleep, snapshotSetting } from "./helpers";
 
 const AUTO_IMPORT = "general.autoImport";
 
-describe("commands and snooze (playbook T7/T8)", () => {
+describe("commands and snooze (playbook T8)", () => {
     before(async () => {
         // Guarantees activation so all commands are registered.
         await openFixture("activation_probe.verse");
     });
 
-    it("T7/T8: every contributed command is registered", async () => {
+    it("registers every contributed command", async () => {
         const registered = await vscode.commands.getCommands(true);
         const expected = [
             "verseAutoImports.showStatusMenu",
@@ -31,26 +31,10 @@ describe("commands and snooze (playbook T7/T8)", () => {
             "verseAutoImports.convertAllToRelativePath",
             "verseAutoImports.exportDebugLogs",
             "verseAutoImports.captureDiagnosticsCorpus",
-            "verseAutoImports.rebuildPathCache",
-            "verseAutoImports.clearPathCache",
-            "verseAutoImports.showCacheStatus",
         ];
         for (const commandId of expected) {
             assert.ok(registered.includes(commandId), `command ${commandId} is not registered`);
         }
-    });
-
-    it("T7: rebuild path cache discovers the fixture project outside the workspace folders", async () => {
-        // The fixture .uefnproject sits in Project/, above the opened
-        // Project/Content folder - the UEFN multi-root shape - so a loaded
-        // cache carrying the project's name pins the whole discovery chain:
-        // the parent walk, the parse, and the scan keyed on the identity.
-        const stats = await vscode.commands.executeCommand<{ loaded: boolean; files: number; projectName: string | null }>("verseAutoImports.rebuildPathCache");
-
-        assert.ok(stats, "rebuildPathCache returned no stats - is the cache disabled in the harness?");
-        assert.strictEqual(stats.loaded, true, "the rebuilt cache reports itself unloaded");
-        assert.strictEqual(stats.projectName, "VerseAutoImportsIntegrationHarness", "the cache does not carry the fixture project's name");
-        assert.ok(stats.files > 0, "the scan indexed no files from the fixture workspace");
     });
 
     // Regression (#132): the snooze used to write general.autoImport: false

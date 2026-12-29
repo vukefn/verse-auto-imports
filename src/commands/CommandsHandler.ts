@@ -2,9 +2,8 @@ import * as path from "path";
 import * as vscode from "vscode";
 import { logger, activeResource, settingsFor, writeSetting } from "../utils";
 import { DiagnosticsHandler, importCount } from "../diagnostics";
-import { EditFailure, editFailureReason, ImportHandler, ImportPathConverter, ImportCodeLensProvider, readUnchanged } from "../imports";
+import { ConversionReport, DeclinedConversion, EditFailure, editFailureReason, ImportConversionResult, ImportHandler, ImportPathConverter, ImportCodeLensProvider, readUnchanged } from "../imports";
 import { StatusBarHandler } from "../ui";
-import { ProjectPathCache } from "../services";
 import { ModuleVisibilityRequest, ModuleVisibilityWriter } from "../visibility";
 import { DiagnosticPosition, QualifiedNameReplacement } from "../types";
 
@@ -16,32 +15,6 @@ export interface CommandsDependencies {
     importPathConverter: ImportPathConverter;
     importCodeLensProvider: ImportCodeLensProvider;
     moduleVisibilityWriter: ModuleVisibilityWriter;
-    /**
-     * Absent when the cache setting is off, so the dependency is missing in
-     * fact and not only in type. The commands that would build one refuse
-     * instead; only the status command carries on and reports the cache as
-     * disabled. See activation for why one constructed here would be stale
-     * from the moment it was written.
-     */
-    projectPathCache?: ProjectPathCache;
-}
-
-/**
- * A hand-maintained copy of ImportPathConverter's conversion result, which that
- * module does not export.
- *
- * The converter's return values reach this type by a cast, so nothing checks
- * the copy against the original at the point it is made. What does check it is
- * passing one back to applyConversion, which is typed on the original: a field
- * this copy lacks fails there, a field only this copy has fails nowhere.
- */
-interface PathConversionResult {
-    originalImport: string;
-    convertedImport: string;
-    moduleName: string;
-    isAmbiguous: boolean;
-    possiblePaths?: string[];
-    line?: number;
 }
 
 /** A command id paired with the method that runs it. */
@@ -76,7 +49,6 @@ export class CommandsHandler {
             ...this.toggleCommands(),
             ...this.snoozeCommands(),
             ...this.debugCommands(),
-            ...this.pathCacheCommands(),
             ...this.pathConversionCommands(),
             ...this.moduleVisibilityCommands(),
         ];
@@ -493,95 +465,6 @@ export class CommandsHandler {
         }
     }
 
-    private pathCacheCommands(): CommandEntry[] {
-        return [
-            ["verseAutoImports.rebuildPathCache", this.rebuildPathCache.bind(this)],
-            ["verseAutoImports.clearPathCache", this.clearPathCache.bind(this)],
-            ["verseAutoImports.showCacheStatus", this.showCacheStatus.bind(this)],
-        ];
-    }
-
-    /**
-     * Returns the post-rebuild stats so `executeCommand` relays them, which is
-     * what lets an extension-host test assert the rebuilt cache's content.
-     * Undefined when the cache is disabled or the rebuild failed.
-     */
-    async rebuildPathCache(): Promise<ReturnType<ProjectPathCache["getStats"]> | undefined> {
-        if (!this.deps.projectPathCache) {
-            vscode.window.showWarningMessage("Project path cache is not enabled");
-            return undefined;
-        }
-
-        try {
-            logger.info("CommandsHandler", "Rebuilding project path cache");
-
-            await vscode.window.withProgress(
-                {
-                    location: vscode.ProgressLocation.Notification,
-                    title: "Rebuilding project path cache...",
-                    cancellable: false,
-                },
-                async () => {
-                    await this.deps.projectPathCache!.rebuildCache();
-                },
-            );
-
-            const stats = this.deps.projectPathCache.getStats();
-            vscode.window.setStatusBarMessage(`Project path cache rebuilt: ${stats.identifiers} identifiers from ${stats.files} files`, CommandsHandler.STATUS_MESSAGE_DURATION_MS);
-            return stats;
-        } catch (error) {
-            logger.error("CommandsHandler", "Failed to rebuild project path cache", error);
-            vscode.window.showErrorMessage(`Failed to rebuild project path cache: ${error instanceof Error ? error.message : String(error)}`);
-            return undefined;
-        }
-    }
-
-    /**
-     * Clears the project path cache without rebuilding it, wiping both the
-     * in-memory state and the persisted workspace-storage copy.
-     */
-    async clearPathCache(): Promise<void> {
-        if (!this.deps.projectPathCache) {
-            vscode.window.showWarningMessage("Project path cache is not enabled");
-            return;
-        }
-
-        try {
-            logger.info("CommandsHandler", "Clearing project path cache");
-
-            await this.deps.projectPathCache.clearAll();
-
-            vscode.window.setStatusBarMessage("Project path cache cleared", CommandsHandler.STATUS_MESSAGE_DURATION_MS);
-        } catch (error) {
-            logger.error("CommandsHandler", "Failed to clear project path cache", error);
-            vscode.window.showErrorMessage(`Failed to clear project path cache: ${error instanceof Error ? error.message : String(error)}`);
-        }
-    }
-
-    async showCacheStatus(): Promise<void> {
-        try {
-            const cacheStats = this.deps.projectPathCache?.getStats();
-
-            let summary: string;
-            if (!cacheStats) {
-                summary = "Project cache: disabled";
-            } else if (!cacheStats.loaded) {
-                summary = "Project cache: not loaded";
-            } else {
-                summary = `Project cache: loaded, ${cacheStats.identifiers} identifiers from ${cacheStats.files} files`;
-                if (cacheStats.generatedAt) {
-                    const ageMinutes = Math.floor((Date.now() - cacheStats.generatedAt) / 60000);
-                    summary += `, age ${ageMinutes} min`;
-                }
-            }
-
-            vscode.window.showInformationMessage(summary);
-        } catch (error) {
-            logger.error("CommandsHandler", "Error showing cache status", error);
-            vscode.window.showErrorMessage(`Failed to show cache status: ${error instanceof Error ? error.message : String(error)}`);
-        }
-    }
-
     private pathConversionCommands(): CommandEntry[] {
         return [
             ["verseAutoImports.convertToFullPath", this.convertToFullPath.bind(this)],
@@ -606,173 +489,140 @@ export class CommandsHandler {
     }
 
     /**
-     * Reports a conversion the document refused. applyConversion returns false
-     * when it cannot find the line to rewrite, when applyEdit is rejected, or
-     * when the edit throws, and the document is unchanged in all three cases -
-     * reporting the new path would leave the only trace in the output channel.
+     * Runs a conversion behind a progress message, or tells the user that Epic's
+     * extension is missing and returns undefined.
      */
-    private reportRefusedConversion(originalImport: string): void {
-        logger.warn("CommandsHandler", `Failed to convert import: ${originalImport}`);
-        vscode.window.showWarningMessage(`Could not convert import: ${originalImport}. The document may have changed or be read-only.`);
+    private async runConversion(convert: () => Promise<ConversionReport>): Promise<ConversionReport | undefined> {
+        if (!this.deps.importPathConverter.isAvailable()) {
+            vscode.window.showWarningMessage("Path conversion needs Epic's Verse extension, which is not installed or is disabled.");
+            return undefined;
+        }
+        return vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: "Converting import paths..." }, convert);
     }
 
-    /**
-     * Reports the outcome of a whole-document conversion. A count alone does
-     * not read as a failure: a run where every edit was refused still reports
-     * a number, so any failure has to say so in its own words.
-     */
-    private reportConversionTotals(pathKind: "absolute" | "relative", convertedCount: number, failedCount: number): void {
-        const summary = `Using ${pathKind} paths for ${convertedCount} import${convertedCount !== 1 ? "s" : ""}.`;
+    /** Reports the outcome of converting the one import that the user acted on. */
+    private reportSingleConversion(pathKind: "absolute" | "relative", { conversions, declined }: ConversionReport): void {
+        if (declined.length > 0) {
+            this.reportDeclined(declined);
+        } else if (conversions.length > 0) {
+            this.showStatus(`Using ${pathKind} path: ${conversions[0].convertedImport}`);
+        } else {
+            this.showStatus(`Import already uses ${pathKind === "absolute" ? "an absolute" : "a relative"} path`);
+        }
+    }
 
-        if (failedCount === 0) {
-            vscode.window.setStatusBarMessage(summary, CommandsHandler.STATUS_MESSAGE_DURATION_MS);
+    /** Reports the outcome of a whole-document conversion, with each kind of result counted apart. */
+    private reportConversionTotals(pathKind: "absolute" | "relative", { conversions, unchanged, declined }: ConversionReport): void {
+        if (conversions.length === 0 && declined.length === 0) {
+            this.showStatus(unchanged === 0 ? "No imports to convert" : `No imports to convert: ${unchanged} already ${pathKind}`);
             return;
         }
 
-        logger.warn("CommandsHandler", `${failedCount} conversion(s) were not applied to the document`);
-        vscode.window.showWarningMessage(`${summary} ${failedCount} could not be converted. The document may have changed or be read-only.`);
+        const counts = [`${conversions.length} converted`, `${unchanged} already ${pathKind}`, `${declined.length} not converted`];
+        const summary = `Import paths: ${counts.join(", ")}`;
+        if (declined.length === 0) {
+            this.showStatus(summary);
+        } else {
+            this.reportDeclined(declined, `${summary}. `);
+        }
+    }
+
+    /** Names each import that was left as it was, with the reason, and imports that share a reason together. */
+    private reportDeclined(declined: readonly DeclinedConversion[], summary = ""): void {
+        const importsByReason = new Map<string, string[]>();
+        for (const { originalImport, reason } of declined) {
+            importsByReason.set(reason, [...(importsByReason.get(reason) ?? []), originalImport]);
+        }
+        const details = [...importsByReason].map(([reason, imports]) => `Could not convert import${imports.length === 1 ? "" : "s"}: ${imports.join(", ")}. ${reason}`).join(" ");
+        logger.warn("CommandsHandler", details);
+        vscode.window.showWarningMessage(summary + details);
+    }
+
+    private showStatus(message: string): void {
+        vscode.window.setStatusBarMessage(message, CommandsHandler.STATUS_MESSAGE_DURATION_MS);
     }
 
     /**
      * Asks which of several candidate paths to use, and returns undefined when
-     * the user dismisses the pick. A dismissal is a decline rather than a
-     * failure, and callers count it as neither converted nor failed.
+     * the user dismisses the pick.
      */
-    private async selectAmbiguousPath(result: PathConversionResult): Promise<string | undefined> {
-        if (!result.possiblePaths) return undefined;
-
-        const items = result.possiblePaths.map((path) => ({
+    private async selectAmbiguousPath(result: ImportConversionResult): Promise<string | undefined> {
+        const items = (result.possiblePaths ?? []).map((path) => ({
             label: path,
-            description: `Absolute path for ${result.moduleName}`,
             path,
         }));
 
         const selected = await vscode.window.showQuickPick(items, {
             placeHolder: `Select the absolute path for '${result.moduleName}'`,
-            title: "Multiple locations found",
+            title: items.length > 1 ? "Multiple locations found" : undefined,
         });
 
         return selected?.path;
     }
 
+    /**
+     * Writes resolved conversions, and returns the report of what the document
+     * took. An import whose pick the user dismissed is in none of its counts.
+     */
+    private async applyConversions(document: vscode.TextDocument, resolved: ConversionReport): Promise<ConversionReport> {
+        const report: ConversionReport = { conversions: [], unchanged: resolved.unchanged, declined: [...resolved.declined] };
+
+        // The unambiguous ones first, so a user who dismisses the picks still
+        // gets the rest.
+        const inOrder = [...resolved.conversions].sort((a, b) => Number(a.isAmbiguous) - Number(b.isAmbiguous));
+        for (const conversion of inOrder) {
+            const selectedPath = conversion.isAmbiguous ? await this.selectAmbiguousPath(conversion) : undefined;
+            if (conversion.isAmbiguous && !selectedPath) continue;
+
+            if (await this.deps.importPathConverter.applyConversion(document, conversion, selectedPath)) {
+                report.conversions.push(selectedPath ? { ...conversion, convertedImport: selectedPath } : conversion);
+            } else {
+                report.declined.push({ originalImport: conversion.originalImport, reason: editFailureReason("rejected") });
+            }
+        }
+        return report;
+    }
+
     async convertToFullPath(document: vscode.TextDocument, importStatement: string, lineNumber: number): Promise<void> {
-        const documentUri = document.uri.toString();
-        this.prepareForConversion(documentUri);
-
-        // The line the lens was clicked on travels with the conversion, so the
-        // edit lands there rather than on the first line reading the same.
-        const result = (await this.deps.importPathConverter.convertToFullPath(importStatement, document.uri, lineNumber)) as PathConversionResult | null;
-
-        if (!result) {
-            vscode.window.showInformationMessage("Import is already in absolute path format or could not be converted.");
-            return;
-        }
-
-        if (result.isAmbiguous && result.possiblePaths) {
-            const selectedPath = await this.selectAmbiguousPath(result);
-            if (selectedPath) {
-                const applied = await this.deps.importPathConverter.applyConversion(document, result, selectedPath);
-                if (!applied) {
-                    this.reportRefusedConversion(result.originalImport);
-                    return;
-                }
-
-                vscode.window.setStatusBarMessage(`Using absolute path: ${selectedPath}`, CommandsHandler.STATUS_MESSAGE_DURATION_MS);
-                this.finalizeConversion(documentUri);
-            }
-        } else {
-            const applied = await this.deps.importPathConverter.applyConversion(document, result);
-            if (!applied) {
-                this.reportRefusedConversion(result.originalImport);
-                return;
-            }
-
-            vscode.window.setStatusBarMessage(`Using absolute path: ${result.convertedImport}`, CommandsHandler.STATUS_MESSAGE_DURATION_MS);
-            this.finalizeConversion(documentUri);
-        }
+        const report = await this.convertToAbsolute(document, [{ statement: importStatement, line: lineNumber }]);
+        if (report) this.reportSingleConversion("absolute", report);
     }
 
     async convertAllToFullPath(document: vscode.TextDocument): Promise<void> {
-        const documentUri = document.uri.toString();
-        this.prepareForConversion(documentUri);
-
-        const results = (await this.deps.importPathConverter.convertAllImportsToFullPath(document)) as PathConversionResult[];
-
-        if (results.length === 0) {
-            vscode.window.showInformationMessage("No relative imports found to convert.");
-            return;
-        }
-
-        let convertedCount = 0;
-        let failedCount = 0;
-        const ambiguousImports: PathConversionResult[] = [];
-
-        // Every unambiguous conversion is applied before the first question is
-        // asked, so a user who dismisses the picks still gets the rest.
-        for (const result of results) {
-            if (!result.isAmbiguous) {
-                const success = await this.deps.importPathConverter.applyConversion(document, result);
-                if (success) convertedCount++;
-                else failedCount++;
-            } else {
-                ambiguousImports.push(result);
-            }
-        }
-
-        for (const result of ambiguousImports) {
-            const selectedPath = await this.selectAmbiguousPath(result);
-            if (selectedPath) {
-                const success = await this.deps.importPathConverter.applyConversion(document, result, selectedPath);
-                if (success) convertedCount++;
-                else failedCount++;
-            }
-        }
-
-        this.reportConversionTotals("absolute", convertedCount, failedCount);
-        this.finalizeConversion(documentUri);
+        const report = await this.convertToAbsolute(document);
+        if (report) this.reportConversionTotals("absolute", report);
     }
 
     async convertToRelativePath(document: vscode.TextDocument, importStatement: string, lineNumber: number): Promise<void> {
-        const documentUri = document.uri.toString();
-        this.prepareForConversion(documentUri);
-
-        const result = (await this.deps.importPathConverter.convertFromFullPath(importStatement, document.uri, lineNumber)) as PathConversionResult | null;
-
-        if (!result) {
-            vscode.window.showInformationMessage("Import cannot be converted to relative path.");
-            return;
-        }
-
-        const applied = await this.deps.importPathConverter.applyConversion(document, result);
-        if (!applied) {
-            this.reportRefusedConversion(result.originalImport);
-            return;
-        }
-
-        vscode.window.setStatusBarMessage(`Using relative path: ${result.convertedImport}`, CommandsHandler.STATUS_MESSAGE_DURATION_MS);
-        this.finalizeConversion(documentUri);
+        const report = await this.convertToRelative(document, [{ statement: importStatement, line: lineNumber }]);
+        if (report) this.reportSingleConversion("relative", report);
     }
 
     async convertAllToRelativePath(document: vscode.TextDocument): Promise<void> {
-        const documentUri = document.uri.toString();
-        this.prepareForConversion(documentUri);
+        const report = await this.convertToRelative(document);
+        if (report) this.reportConversionTotals("relative", report);
+    }
 
-        const results = (await this.deps.importPathConverter.convertAllImportsFromFullPath(document)) as PathConversionResult[];
+    /** The outcome, or undefined when there is nothing to report: Epic's extension is missing, or the user dismissed every pick. */
+    private async convertToAbsolute(document: vscode.TextDocument, imports?: { statement: string; line: number }[]): Promise<ConversionReport | undefined> {
+        this.prepareForConversion(document.uri.toString());
+        return this.deps.importPathConverter.inTurn(document, async () => {
+            const resolved = await this.runConversion(() => this.deps.importPathConverter.convertToFullPath(document, imports));
+            if (!resolved) return undefined;
 
-        if (results.length === 0) {
-            vscode.window.showInformationMessage("No absolute path imports found to convert.");
-            return;
-        }
+            const report = await this.applyConversions(document, resolved);
+            this.finalizeConversion(document.uri.toString());
+            const onlyDismissed = resolved.conversions.length > 0 && report.conversions.length === 0 && report.declined.length === 0;
+            return onlyDismissed ? undefined : report;
+        });
+    }
 
-        let convertedCount = 0;
-        let failedCount = 0;
-        for (const result of results) {
-            const success = await this.deps.importPathConverter.applyConversion(document, result);
-            if (success) convertedCount++;
-            else failedCount++;
-        }
-
-        this.reportConversionTotals("relative", convertedCount, failedCount);
-        this.finalizeConversion(documentUri);
+    private async convertToRelative(document: vscode.TextDocument, imports?: { statement: string; line: number }[]): Promise<ConversionReport | undefined> {
+        this.prepareForConversion(document.uri.toString());
+        return this.deps.importPathConverter.inTurn(document, async () => {
+            const report = await this.runConversion(() => this.deps.importPathConverter.convertToRelativePath(document, imports));
+            if (report) this.finalizeConversion(document.uri.toString());
+            return report;
+        });
     }
 }

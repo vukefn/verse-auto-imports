@@ -8,8 +8,8 @@ import { logger } from "../utils";
  * the file, so the optional markers are a guard against an editor version that
  * omits a field, not a statement that the field is rare.
  *
- * Wider than what is actually consumed: only `bindings.projectVersePath`,
- * `bindings.modules` and `title` have readers.
+ * Wider than what is actually consumed: only `bindings.projectVersePath` and
+ * `plugins` have readers.
  */
 interface UEFNProjectFile {
     bindings?: {
@@ -48,7 +48,7 @@ const WORKSPACE_SCOPE = "";
 const MAX_PARENT_LEVELS = 5;
 
 /**
- * Resolves the project's Verse path, name and module list from its
+ * Resolves the project's Verse path and root plugin from its
  * `.uefnproject` file.
  *
  * A multi-root workspace can hold two UEFN projects, so an answer is only
@@ -75,17 +75,6 @@ export class ProjectPathHandler {
      * scope repeats the same folder scan, so only that one is worth joining.
      */
     private readonly searchesInFlight = new Map<string, Promise<LocatedProjectFile | null>>();
-
-    private readonly projectChangedEmitter = new vscode.EventEmitter<void>();
-
-    /**
-     * Fires after a `.uefnproject` create, change or delete has cleared this
-     * handler's cache, so a listener that re-reads project identity reads the
-     * post-change answer. This is the one project-changed signal in the
-     * extension; components that depend on identity subscribe here rather than
-     * watching `.uefnproject` themselves.
-     */
-    readonly onDidChangeProject: vscode.Event<void> = this.projectChangedEmitter.event;
 
     /**
      * One anchored watcher per discovered project directory outside the
@@ -318,18 +307,6 @@ export class ProjectPathHandler {
     }
 
     /**
-     * The project's display title, which is not necessarily the name of the
-     * directory holding it.
-     *
-     * @param resource the file the title is wanted for, which is what picks
-     * the project in a multi-root workspace.
-     */
-    async getProjectName(resource?: vscode.Uri): Promise<string | null> {
-        const projectFile = await this.findAndParseProjectFile(resource);
-        return projectFile?.title || null;
-    }
-
-    /**
      * The name of the plugin `bindings.projectVersePath` addresses, or null
      * when the project file declares no root plugin.
      *
@@ -347,18 +324,6 @@ export class ProjectPathHandler {
     }
 
     /**
-     * The project's `bindings.modules` map, verbatim. Nothing in `src/` calls
-     * this, so what the keys and values mean is UEFN's to define.
-     *
-     * @param resource the file the map is wanted for, which is what picks the
-     * project in a multi-root workspace.
-     */
-    async getProjectModules(resource?: vscode.Uri): Promise<Record<string, string> | null> {
-        const projectFile = await this.findAndParseProjectFile(resource);
-        return projectFile?.bindings?.modules || null;
-    }
-
-    /**
      * Drops every folder's parsed project file, so the next read re-runs the
      * search. Clearing one folder would leave the others answering from a file
      * that is no longer on disk.
@@ -372,14 +337,9 @@ export class ProjectPathHandler {
         logger.debug("ProjectPathHandler", "Cleared project path cache");
     }
 
-    /**
-     * Clears the cache and then tells subscribers, in that order: the clear
-     * happening first is what {@link onDidChangeProject} promises them.
-     */
     private readonly handleProjectFileEvent = () => {
         this.clearCache();
         logger.debug("ProjectPathHandler", "Project file changed, cache cleared");
-        this.projectChangedEmitter.fire();
     };
 
     /**
@@ -392,8 +352,7 @@ export class ProjectPathHandler {
             return;
         }
         if (vscode.workspace.getWorkspaceFolder(vscode.Uri.file(directory))) {
-            // The string-glob watcher already fires here, and a second
-            // watcher would double every subscriber's reaction.
+            // The string-glob watcher already fires here.
             return;
         }
 
@@ -407,10 +366,9 @@ export class ProjectPathHandler {
     }
 
     /**
-     * Starts clearing the cache and firing {@link onDidChangeProject} whenever
-     * a `.uefnproject` file is created, changed or deleted. The caller owns
-     * the returned handle and must dispose it. Meant for one call per handler:
-     * disposing the handle retires {@link onDidChangeProject} with it.
+     * Starts clearing the cache whenever a `.uefnproject` file is created,
+     * changed or deleted. The caller owns the returned handle and must dispose
+     * it. Meant for one call per handler.
      *
      * Files inside the workspace folders are covered by a string-glob watcher;
      * a project discovered outside them gets a watcher anchored to its own
@@ -438,7 +396,6 @@ export class ProjectPathHandler {
                     anchored.dispose();
                 }
                 this.anchoredWatchers.clear();
-                this.projectChangedEmitter.dispose();
             },
         };
     }

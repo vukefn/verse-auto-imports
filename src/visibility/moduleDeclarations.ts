@@ -2,11 +2,6 @@
  * Finds explicit `X := module` declarations in Verse source, resolved to their
  * in-file module chain and located precisely enough to edit their access
  * specifier in place. No VS Code dependencies.
- *
- * ImportPathConverter's module search reads declarations through this, so the
- * two cannot disagree about what one is. It still overlaps ProjectPathScanner's
- * own scan, which records a position but matches one line at a time and reads no
- * quoted suffix.
  */
 
 import { countBraces, indentOf, maskCommentsAndStrings } from "../utils/verseText";
@@ -15,7 +10,7 @@ import { countBraces, indentOf, maskCommentsAndStrings } from "../utils/verseTex
  * A declaration in any of the three styles a macro body is written in:
  * `module:`, `module { }` with the brace on that line or the next, and the
  * dotted `module. Inner := ...`. `>` is accepted after the keyword alongside
- * them, matching verseDeclarationHead.
+ * them.
  *
  * Group 1 is the declared name with any quoted suffix; group 2 is the whole
  * stacked specifier block, of which at most one entry is a visibility.
@@ -72,7 +67,7 @@ export interface ModuleDeclaration {
     /** Enclosing module names in this file, outermost first, ending with this one. */
     chain: string[];
 
-    /** One-based line of the declaration, matching ProjectPathNode.sourceLine. */
+    /** One-based line of the declaration. */
     line: number;
 
     /** Where a specifier is inserted when the declaration carries none. */

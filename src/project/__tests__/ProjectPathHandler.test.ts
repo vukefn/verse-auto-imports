@@ -109,16 +109,14 @@ describe("ProjectPathHandler", () => {
         expect(second).toBe("/mygame@fortnite.com/secondgame");
     });
 
-    it("scopes the name, the root plugin and the module map to the same folder", async () => {
+    it("scopes the root plugin to the same folder", async () => {
         givenWorkspaceFolders(FIRST_ROOT, SECOND_ROOT);
         givenProjectsIn({ [FIRST_ROOT]: FIRST, [SECOND_ROOT]: SECOND });
-        await handler.getProjectName(fileIn(FIRST_ROOT));
+        await handler.getProjectVersePath(fileIn(FIRST_ROOT));
 
         const second = fileIn(SECOND_ROOT);
 
-        expect(await handler.getProjectName(second)).toBe("SecondGame");
         expect(await handler.getRootPluginName(second)).toBe("SecondGame");
-        expect(await handler.getProjectModules(second)).toEqual({ SecondGame: "SecondGame.versemodule" });
     });
 
     it("walks up from the file's own folder rather than the first one", async () => {
@@ -173,7 +171,7 @@ describe("ProjectPathHandler", () => {
         const second = fileIn(SECOND_ROOT);
 
         await handler.getProjectVersePath(second);
-        await handler.getProjectName(second);
+        await handler.getRootPluginName(second);
 
         expect(reads).toEqual([projectPathIn(SECOND_ROOT)]);
     });

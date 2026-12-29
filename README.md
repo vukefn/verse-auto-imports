@@ -31,9 +31,8 @@ Stop manually managing imports in your Verse code. This extension automatically 
 
 - **Automatic Import Detection** - Detects missing imports in real-time as you code
 - **Multi-Option Quick Fixes** - Choose from multiple import options when VS Code finds ambiguous identifiers
-- **Full Path Conversion** - Convert relative imports to full path format with CodeLens
+- **Path Conversion** - Switch an import between its absolute and relative path with CodeLens (needs Epic's Verse extension)
 - **Smart Error Recognition** - Enhanced pattern matching for various Verse compiler errors
-- **Path Tree Caching** - Fast identifier resolution with automatic cache updates
 - **Zero Configuration** - Works perfectly out of the box with sensible defaults
 - **Import Organization** - Sorts absolute imports, keeps relative ones where Verse can resolve them, and fixes the spacing
 - **Comment-Aware** - Imports inside block comments stay commented out, and files keep their own line endings

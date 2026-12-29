@@ -17,8 +17,8 @@ function fixtureUri(fileName: string): vscode.Uri {
 
 /**
  * Whether the user has the file open, which is what the openFiles scope means.
- * Deliberately not vscode.workspace.textDocuments: ProjectPathScanner opens
- * every .verse file in the project to build the path cache, so that list holds
+ * Deliberately not vscode.workspace.textDocuments: ModuleVisibilityWriter opens
+ * every .verse file in the project to find a declaration, so that list holds
  * the whole project and would make this assertion vacuous.
  */
 function hasTab(uri: vscode.Uri): boolean {

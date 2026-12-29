@@ -20,8 +20,8 @@ const PLUGINS_FOLDER = "Plugins";
  * that only admits depth zero finds nothing in such a project.
  *
  * Shallowest first, and only the root plugin's Content below the top level:
- * both rules come from ImportPathConverter.placeUnderContentRoot, which is what
- * a caller holding a document uses. A Content below the root is an ordinary
+ * both rules match `contentRelativeDirectory` in the import path functions, which
+ * is what a caller holding a document uses. A Content below the root is an ordinary
  * folder module, and a second plugin's Content answers to a Verse path of its
  * own rather than to this project's.
  *
@@ -104,4 +104,27 @@ export async function findContentRoot(workspaceFolder: { uri: vscode.Uri }, root
 
     logger.debug("contentRoot", `No Content root under ${workspaceFolder.uri.fsPath} (root plugin: ${rootPluginName ?? "none"})`);
     return null;
+}
+
+/**
+ * The directory of a source file relative to the Content root, "" at the root
+ * itself, or null when the file sits outside it and so provides no importable
+ * module location. Both paths are absolute.
+ *
+ * The root is found by a stat, so its spelling need not match the directory on
+ * disk: `path.relative` folds case on Windows, where UEFN runs, and elsewhere a
+ * root spelled differently places no file.
+ */
+export function toContentRelativeDir(sourceFileAbsolute: string, contentRootAbsolute: string): string | null {
+    const belowRoot = path.relative(contentRootAbsolute, sourceFileAbsolute).replace(/\\/g, "/");
+
+    // `path.relative` says "outside the root" two ways: it climbs out with
+    // `..`, and on Windows it hands back the target whole when the two are on
+    // different drives, where no `..` could express the step.
+    if (belowRoot === ".." || belowRoot.startsWith("../") || path.isAbsolute(belowRoot)) {
+        return null;
+    }
+
+    const lastSlash = belowRoot.lastIndexOf("/");
+    return lastSlash === -1 ? "" : belowRoot.slice(0, lastSlash);
 }

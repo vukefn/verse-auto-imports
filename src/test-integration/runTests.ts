@@ -24,6 +24,9 @@ async function main(): Promise<void> {
     delete process.env.ELECTRON_RUN_AS_NODE;
 
     const repoRoot = path.resolve(__dirname, "..", "..");
+    // Epic's extension cannot be installed here, and path conversion refuses to
+    // run without it. The stub has its id only; a test gives the answers.
+    const epicExtensionStub = path.join(repoRoot, "test-fixtures", "epic-extension-stub");
     const extensionTestsPath = path.join(__dirname, "suite");
     const version = process.argv[2] === "minimum" ? minimumVSCodeVersion(repoRoot) : process.argv[2];
 
@@ -44,7 +47,7 @@ async function main(): Promise<void> {
     try {
         await runTests({
             version,
-            extensionDevelopmentPath: repoRoot,
+            extensionDevelopmentPath: [repoRoot, epicExtensionStub],
             extensionTestsPath,
             launchArgs: [workspaceFile, `--user-data-dir=${userDataDir}`, "--disable-extensions", "--disable-workspace-trust", "--disable-gpu"],
         });

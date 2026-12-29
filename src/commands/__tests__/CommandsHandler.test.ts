@@ -2,8 +2,7 @@ import * as vscode from "vscode";
 import { CommandsHandler, CommandsDependencies } from "../CommandsHandler";
 import { logger } from "../../utils";
 import { ImportPassResult } from "../../diagnostics";
-import { ImportHandler, ImportPathConverter, ImportCodeLensProvider } from "../../imports";
-import { ProjectPathCache } from "../../services";
+import { ConversionReport, ImportConversionResult, ImportHandler, ImportPathConverter, ImportCodeLensProvider } from "../../imports";
 import { StatusBarHandler } from "../../ui";
 
 // Regression for #133: addImportsToDocument and organizeImports report
@@ -63,9 +62,6 @@ const REGISTERED_COMMANDS: Array<[string, string]> = [
     ["verseAutoImports.cancelSnooze", "cancelSnooze"],
     ["verseAutoImports.exportDebugLogs", "exportDebugLogs"],
     ["verseAutoImports.captureDiagnosticsCorpus", "captureDiagnosticsCorpus"],
-    ["verseAutoImports.rebuildPathCache", "rebuildPathCache"],
-    ["verseAutoImports.clearPathCache", "clearPathCache"],
-    ["verseAutoImports.showCacheStatus", "showCacheStatus"],
     ["verseAutoImports.convertToFullPath", "convertToFullPath"],
     ["verseAutoImports.convertAllToFullPath", "convertAllToFullPath"],
     ["verseAutoImports.convertToRelativePath", "convertToRelativePath"],
@@ -440,252 +436,186 @@ describe("CommandsHandler.organizeImportsInDocument", () => {
     });
 });
 
-// Regression for #185: the same class as #133, for the four path conversion
-// commands. applyConversion returns false when it cannot find the line to
-// rewrite, when applyEdit is rejected, or when the edit throws; the single
-// conversions discarded the boolean and reported the new path anyway, and the
-// bulk conversions only counted it, so a run where every edit was refused
-// reported "Using absolute paths for 0 imports".
+const ABSOLUTE_PATH = "/mygame@fortnite.com/mygame/Gadgets/Tools";
 
-const RELATIVE_MODULE = "Gadgets/Tools";
-const ABSOLUTE_PATH = `/mygame@fortnite.com/mygame/${RELATIVE_MODULE}`;
-
-/**
- * The shape CommandsHandler reads off a conversion. Declared here because both
- * PathConversionResult and ImportConversionResult are module-private, and an
- * untyped fixture lets a mistyped key through to an assertion that still passes.
- */
-interface ConversionFixture {
-    originalImport: string;
-    convertedImport: string;
-    moduleName: string;
-    isAmbiguous: boolean;
-    possiblePaths?: string[];
-}
-
-function makeConversion(overrides: Partial<ConversionFixture> = {}): ConversionFixture {
+function makeConversion(overrides: Partial<ImportConversionResult> = {}): ImportConversionResult {
     return {
-        originalImport: `using { ${RELATIVE_MODULE} }`,
+        originalImport: "using { Gadgets.Tools }",
         convertedImport: `using { ${ABSOLUTE_PATH} }`,
-        moduleName: RELATIVE_MODULE,
+        moduleName: "Tools",
         isAmbiguous: false,
         ...overrides,
     };
 }
 
-function makeConversionHandler(converterOverrides: Record<string, jest.Mock>): {
-    handler: CommandsHandler;
-    codeLensProvider: { keepHoverStateActive: jest.Mock; forceRefreshAfterConversion: jest.Mock };
-} {
-    const importPathConverter = {
-        convertToFullPath: jest.fn().mockResolvedValue(null),
-        convertFromFullPath: jest.fn().mockResolvedValue(null),
-        convertAllImportsToFullPath: jest.fn().mockResolvedValue([]),
-        convertAllImportsFromFullPath: jest.fn().mockResolvedValue([]),
-        applyConversion: jest.fn().mockResolvedValue(true),
-        ...converterOverrides,
-    } as unknown as ImportPathConverter;
+const ambiguousConversion = () => makeConversion({ convertedImport: "", isAmbiguous: true, possiblePaths: [ABSOLUTE_PATH] });
 
+/** A handler whose converter answers every conversion with `report`. */
+function makeConversionHandler(report: Partial<ConversionReport> = {}, { applied = true, available = true } = {}) {
+    const answer = { conversions: [], unchanged: 0, declined: [], ...report };
+    const converter = {
+        isAvailable: jest.fn().mockReturnValue(available),
+        inTurn: jest.fn((_document: vscode.TextDocument, work: () => Promise<unknown>) => work()),
+        convertToFullPath: jest.fn().mockResolvedValue(answer),
+        convertToRelativePath: jest.fn().mockResolvedValue(answer),
+        applyConversion: jest.fn().mockResolvedValue(applied),
+    };
     const codeLensProvider = {
         keepHoverStateActive: jest.fn(),
         forceRefreshAfterConversion: jest.fn(),
     };
-
     const handler = new CommandsHandler({
-        importPathConverter,
+        importPathConverter: converter as unknown as ImportPathConverter,
         importCodeLensProvider: codeLensProvider as unknown as ImportCodeLensProvider,
     } as unknown as CommandsDependencies);
 
-    return { handler, codeLensProvider };
+    return { handler, converter, codeLensProvider };
 }
 
-// clearAllMocks clears calls but not implementations, so a quick pick stubbed in
-// one test would otherwise survive into every test declared after it.
-afterEach(() => {
-    (vscode.window.showQuickPick as jest.Mock).mockReset();
-});
+type ConversionCommandCase = [name: string, run: (handler: CommandsHandler, document: vscode.TextDocument) => Promise<void>];
 
-describe("CommandsHandler.convertToFullPath", () => {
-    it("warns and reports no path when the edit is refused", async () => {
-        const { handler, codeLensProvider } = makeConversionHandler({
-            convertToFullPath: jest.fn().mockResolvedValue(makeConversion()),
-            applyConversion: jest.fn().mockResolvedValue(false),
-        });
+const CONVERSION_COMMANDS: ConversionCommandCase[] = [
+    ["convertToFullPath", (handler, document) => handler.convertToFullPath(document, "using { Gadgets.Tools }", 4)],
+    ["convertToRelativePath", (handler, document) => handler.convertToRelativePath(document, `using { ${ABSOLUTE_PATH} }`, 4)],
+    ["convertAllToFullPath", (handler, document) => handler.convertAllToFullPath(document)],
+    ["convertAllToRelativePath", (handler, document) => handler.convertAllToRelativePath(document)],
+];
 
-        await handler.convertToFullPath(makeDocument(), `using { ${RELATIVE_MODULE} }`, 4);
+const statusMessages = () => (vscode.window.setStatusBarMessage as jest.Mock).mock.calls.map(([message]) => message);
+const warnings = () => (vscode.window.showWarningMessage as jest.Mock).mock.calls.map(([message]) => message);
 
-        expect(vscode.window.showWarningMessage).toHaveBeenCalledTimes(1);
-        expect((vscode.window.showWarningMessage as jest.Mock).mock.calls[0][0]).toMatch(/Could not convert import/);
-        expect(vscode.window.setStatusBarMessage).not.toHaveBeenCalled();
-        // The document is unchanged, so the lenses on it are still accurate.
-        expect(codeLensProvider.forceRefreshAfterConversion).not.toHaveBeenCalled();
+describe("CommandsHandler path conversion", () => {
+    // clearAllMocks clears calls but not implementations.
+    afterEach(() => {
+        (vscode.window.showQuickPick as jest.Mock).mockReset();
     });
 
-    it("reports the new path when the edit applies", async () => {
-        const { handler, codeLensProvider } = makeConversionHandler({
-            convertToFullPath: jest.fn().mockResolvedValue(makeConversion()),
-            applyConversion: jest.fn().mockResolvedValue(true),
-        });
+    it.each(CONVERSION_COMMANDS)("%s does nothing but say so without Epic's extension", async (_name, run) => {
+        const { handler, converter } = makeConversionHandler({}, { available: false });
 
-        await handler.convertToFullPath(makeDocument(), `using { ${RELATIVE_MODULE} }`, 4);
+        await run(handler, makeDocument());
 
-        expect(vscode.window.setStatusBarMessage).toHaveBeenCalledTimes(1);
-        expect((vscode.window.setStatusBarMessage as jest.Mock).mock.calls[0][0]).toBe(`Using absolute path: using { ${ABSOLUTE_PATH} }`);
-        expect(vscode.window.showWarningMessage).not.toHaveBeenCalled();
-        expect(codeLensProvider.forceRefreshAfterConversion).toHaveBeenCalledTimes(1);
+        expect(warnings()).toEqual(["Path conversion needs Epic's Verse extension, which is not installed or is disabled."]);
+        expect(converter.convertToFullPath).not.toHaveBeenCalled();
+        expect(converter.convertToRelativePath).not.toHaveBeenCalled();
     });
 
-    it("warns when the edit is refused after an ambiguous path was picked", async () => {
+    it("reports the new path of one import in the status bar", async () => {
+        const { handler, converter } = makeConversionHandler({ conversions: [makeConversion()] });
+        const document = makeDocument();
+
+        await handler.convertToFullPath(document, "using { Gadgets.Tools }", 4);
+
+        expect(converter.convertToFullPath).toHaveBeenCalledWith(document, [{ statement: "using { Gadgets.Tools }", line: 4 }]);
+        expect(statusMessages()).toEqual([`Using absolute path: using { ${ABSOLUTE_PATH} }`]);
+        expect(warnings()).toEqual([]);
+    });
+
+    it("warns and reports no path when the edit is refused (#185)", async () => {
+        const { handler } = makeConversionHandler({ conversions: [makeConversion()] }, { applied: false });
+
+        await handler.convertToFullPath(makeDocument(), "using { Gadgets.Tools }", 4);
+
+        expect(warnings()).toEqual(["Could not convert import: using { Gadgets.Tools }. The document may have changed or be read-only."]);
+        expect(statusMessages()).toEqual([]);
+    });
+
+    it("writes the path that the user picks for an ambiguous import", async () => {
         (vscode.window.showQuickPick as jest.Mock).mockImplementation(async (items: Array<{ path: string }>) => items[0]);
-        const { handler } = makeConversionHandler({
-            convertToFullPath: jest.fn().mockResolvedValue(makeConversion({ isAmbiguous: true, possiblePaths: [ABSOLUTE_PATH] })),
-            applyConversion: jest.fn().mockResolvedValue(false),
-        });
+        const conversion = ambiguousConversion();
+        const { handler, converter } = makeConversionHandler({ conversions: [conversion] });
+        const document = makeDocument();
 
-        await handler.convertToFullPath(makeDocument(), `using { ${RELATIVE_MODULE} }`, 4);
+        await handler.convertToFullPath(document, "using { Gadgets.Tools }", 4);
 
-        expect(vscode.window.showWarningMessage).toHaveBeenCalledTimes(1);
-        expect((vscode.window.showWarningMessage as jest.Mock).mock.calls[0][0]).toMatch(/Could not convert import/);
-        expect(vscode.window.setStatusBarMessage).not.toHaveBeenCalled();
+        expect(converter.applyConversion).toHaveBeenCalledWith(document, conversion, ABSOLUTE_PATH);
+        expect(statusMessages()).toHaveLength(1);
     });
-});
 
-describe("CommandsHandler.convertToRelativePath", () => {
-    it("warns and reports no path when the edit is refused", async () => {
-        const { handler } = makeConversionHandler({
-            convertFromFullPath: jest.fn().mockResolvedValue(makeConversion({ convertedImport: `using { ${RELATIVE_MODULE} }` })),
-            applyConversion: jest.fn().mockResolvedValue(false),
+    it("writes the conversion in the turn that resolved it", async () => {
+        const { handler, converter } = makeConversionHandler({ conversions: [makeConversion()] });
+        let inTurn = false;
+        converter.inTurn.mockImplementation(async (_document, work) => {
+            inTurn = true;
+            return work().finally(() => (inTurn = false));
         });
+        converter.applyConversion.mockImplementation(async () => inTurn);
+
+        await handler.convertAllToFullPath(makeDocument());
+
+        expect(warnings()).toEqual([]);
+        expect(converter.applyConversion).toHaveBeenCalledTimes(1);
+    });
+
+    it("gives the reason of a refused conversion to a relative path (#443)", async () => {
+        const { handler } = makeConversionHandler({ declined: [{ originalImport: `using { ${ABSOLUTE_PATH} }`, reason: "'Tools' is ambiguous here." }] });
 
         await handler.convertToRelativePath(makeDocument(), `using { ${ABSOLUTE_PATH} }`, 4);
 
-        expect(vscode.window.showWarningMessage).toHaveBeenCalledTimes(1);
-        expect((vscode.window.showWarningMessage as jest.Mock).mock.calls[0][0]).toMatch(/Could not convert import/);
-        expect(vscode.window.setStatusBarMessage).not.toHaveBeenCalled();
+        expect(warnings()).toEqual([`Could not convert import: using { ${ABSOLUTE_PATH} }. 'Tools' is ambiguous here.`]);
+        expect(statusMessages()).toEqual([]);
     });
-});
 
-describe("CommandsHandler.convertAllToFullPath", () => {
-    it("warns rather than reporting a count when every edit is refused", async () => {
-        const { handler } = makeConversionHandler({
-            convertAllImportsToFullPath: jest.fn().mockResolvedValue([makeConversion(), makeConversion()]),
-            applyConversion: jest.fn().mockResolvedValue(false),
-        });
+    it("says that one import already has the form", async () => {
+        const { handler } = makeConversionHandler({ unchanged: 1 });
+
+        await handler.convertToRelativePath(makeDocument(), "using { Tools }", 4);
+
+        expect(statusMessages()).toEqual(["Import already uses a relative path"]);
+    });
+
+    it("counts the results of a whole document apart, and groups the imports that share a reason (#428)", async () => {
+        const declined = ["A", "B"].map((name) => ({ originalImport: `using { ${name} }`, reason: "No answer." }));
+        const { handler } = makeConversionHandler({ conversions: [makeConversion()], unchanged: 3, declined });
 
         await handler.convertAllToFullPath(makeDocument());
 
-        expect(vscode.window.showWarningMessage).toHaveBeenCalledTimes(1);
-        expect((vscode.window.showWarningMessage as jest.Mock).mock.calls[0][0]).toMatch(/2 could not be converted/);
+        expect(warnings()).toEqual(["Import paths: 1 converted, 3 already absolute, 2 not converted. Could not convert imports: using { A }, using { B }. No answer."]);
+        expect(statusMessages()).toEqual([]);
+    });
+
+    it("reports a whole document in the status bar when nothing was refused", async () => {
+        const { handler } = makeConversionHandler({ conversions: [makeConversion(), makeConversion()] });
+
+        await handler.convertAllToRelativePath(makeDocument());
+
+        expect(statusMessages()).toEqual(["Import paths: 2 converted, 0 already relative, 0 not converted"]);
+    });
+
+    it.each([
+        [0, "No imports to convert"],
+        [2, "No imports to convert: 2 already absolute"],
+    ])("puts 'nothing to convert' with %i done ones in the status bar (#479)", async (unchanged, message) => {
+        const { handler } = makeConversionHandler({ unchanged });
+
+        await handler.convertAllToFullPath(makeDocument());
+
+        expect(statusMessages()).toEqual([message]);
         expect(vscode.window.showInformationMessage).not.toHaveBeenCalled();
     });
 
-    it("counts a cancelled ambiguous pick as neither converted nor failed", async () => {
+    it("says nothing when the user dismisses the only pick", async () => {
         (vscode.window.showQuickPick as jest.Mock).mockResolvedValue(undefined);
-        const { handler } = makeConversionHandler({
-            convertAllImportsToFullPath: jest.fn().mockResolvedValue([makeConversion({ isAmbiguous: true, possiblePaths: [ABSOLUTE_PATH] })]),
-            applyConversion: jest.fn().mockResolvedValue(true),
-        });
+        const { handler, converter } = makeConversionHandler({ conversions: [ambiguousConversion()] });
 
         await handler.convertAllToFullPath(makeDocument());
 
-        expect(vscode.window.setStatusBarMessage).toHaveBeenCalledWith("Using absolute paths for 0 imports.", expect.any(Number));
-        expect(vscode.window.showInformationMessage).not.toHaveBeenCalled();
-        expect(vscode.window.showWarningMessage).not.toHaveBeenCalled();
-    });
-});
-
-describe("CommandsHandler.convertAllToRelativePath", () => {
-    it("names the failures alongside the count when only some edits are refused", async () => {
-        const { handler } = makeConversionHandler({
-            convertAllImportsFromFullPath: jest.fn().mockResolvedValue([makeConversion(), makeConversion()]),
-            applyConversion: jest.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(false),
-        });
-
-        await handler.convertAllToRelativePath(makeDocument());
-
-        expect(vscode.window.showWarningMessage).toHaveBeenCalledTimes(1);
-        expect((vscode.window.showWarningMessage as jest.Mock).mock.calls[0][0]).toMatch(/Using relative paths for 1 import\. 1 could not be converted/);
-        expect(vscode.window.showInformationMessage).not.toHaveBeenCalled();
+        expect(converter.applyConversion).not.toHaveBeenCalled();
+        expect([...statusMessages(), ...warnings()]).toEqual([]);
     });
 
-    it("reports the count in the status bar when every edit applies", async () => {
-        const { handler } = makeConversionHandler({
-            convertAllImportsFromFullPath: jest.fn().mockResolvedValue([makeConversion(), makeConversion()]),
-            applyConversion: jest.fn().mockResolvedValue(true),
-        });
+    // The provider keys its hover state on this string, so a basename or the uri
+    // of another document would mix up two files with the same name.
+    it.each(CONVERSION_COMMANDS)("%s forwards the uri of its own document to the lenses", async (_name, run) => {
+        const { handler, codeLensProvider } = makeConversionHandler({ conversions: [makeConversion()] });
+        const documents = ["Weapons", "UI"].map((folder) => makeDocument(`C:\\Project\\Content\\${folder}\\utils.verse`));
 
-        await handler.convertAllToRelativePath(makeDocument());
+        for (const document of documents) await run(handler, document);
 
-        expect(vscode.window.setStatusBarMessage).toHaveBeenCalledWith("Using relative paths for 2 imports.", expect.any(Number));
-        expect(vscode.window.showInformationMessage).not.toHaveBeenCalled();
-        expect(vscode.window.showWarningMessage).not.toHaveBeenCalled();
-    });
-});
-
-/**
- * A conversion command, the converter result that carries it through to a
- * finalized conversion, and how to invoke it. The overrides are built per case
- * rather than shared, so one case's call counts cannot leak into another's.
- */
-type ConversionCommandCase = [name: string, converterOverrides: () => Record<string, jest.Mock>, run: (handler: CommandsHandler, document: vscode.TextDocument) => Promise<void>];
-
-const CONVERSION_COMMANDS: ConversionCommandCase[] = [
-    ["convertToFullPath", () => ({ convertToFullPath: jest.fn().mockResolvedValue(makeConversion()) }), (handler, document) => handler.convertToFullPath(document, `using { ${RELATIVE_MODULE} }`, 4)],
-    [
-        "convertToRelativePath",
-        () => ({ convertFromFullPath: jest.fn().mockResolvedValue(makeConversion()) }),
-        (handler, document) => handler.convertToRelativePath(document, `using { ${ABSOLUTE_PATH} }`, 4),
-    ],
-    ["convertAllToFullPath", () => ({ convertAllImportsToFullPath: jest.fn().mockResolvedValue([makeConversion()]) }), (handler, document) => handler.convertAllToFullPath(document)],
-    ["convertAllToRelativePath", () => ({ convertAllImportsFromFullPath: jest.fn().mockResolvedValue([makeConversion()]) }), (handler, document) => handler.convertAllToRelativePath(document)],
-];
-
-// The provider keys its hover state on the string these commands hand it, so
-// the commands are half of that keying. One that forwarded a basename, or a
-// stale document's uri, would collide two same-named files without the provider
-// changing at all.
-describe("CommandsHandler per-document conversion keying", () => {
-    const WEAPONS_UTILS = "C:\\Project\\Content\\Weapons\\utils.verse";
-    const UI_UTILS = "C:\\Project\\Content\\UI\\utils.verse";
-
-    it.each(CONVERSION_COMMANDS)("%s forwards the acting document's own uri", async (_name, converterOverrides, run) => {
-        const { handler, codeLensProvider } = makeConversionHandler(converterOverrides());
-        const document = makeDocument(WEAPONS_UTILS);
-
-        await run(handler, document);
-
-        expect(codeLensProvider.keepHoverStateActive).toHaveBeenCalledWith(document.uri.toString());
-        expect(codeLensProvider.forceRefreshAfterConversion).toHaveBeenCalledWith(document.uri.toString());
-    });
-
-    // The converter places the importing scope from this uri, so it decides
-    // which module the path is shortened against. A stale or substituted
-    // document changes the spelling written, and nothing else would show it.
-    it("hands the acting document's uri to convertFromFullPath", async () => {
-        const convertFromFullPath = jest.fn().mockResolvedValue(makeConversion());
-        const { handler } = makeConversionHandler({ convertFromFullPath });
-        const document = makeDocument(WEAPONS_UTILS);
-
-        await handler.convertToRelativePath(document, `using { ${ABSOLUTE_PATH} }`, 4);
-
-        expect(convertFromFullPath).toHaveBeenCalledWith(`using { ${ABSOLUTE_PATH} }`, document.uri, 4);
-    });
-
-    it.each(CONVERSION_COMMANDS)("%s forwards a distinct uri for each of two same-named documents", async (_name, converterOverrides, run) => {
-        const { handler, codeLensProvider } = makeConversionHandler(converterOverrides());
-        const weapons = makeDocument(WEAPONS_UTILS);
-        const ui = makeDocument(UI_UTILS);
-
-        await run(handler, weapons);
-        await run(handler, ui);
-
+        const uris = documents.map(({ uri }) => uri.toString());
+        expect(new Set(uris).size).toBe(2);
         for (const forwarding of [codeLensProvider.keepHoverStateActive, codeLensProvider.forceRefreshAfterConversion]) {
-            const forwarded = forwarding.mock.calls.map(([documentUri]) => documentUri);
-            expect(forwarded).toEqual([weapons.uri.toString(), ui.uri.toString()]);
-            // Both sides of that comparison run through the same toString(), so
-            // it would still hold if the key itself collapsed onto one value.
-            // This is the half that fails when it does.
-            expect(new Set(forwarded).size).toBe(2);
+            expect(forwarding.mock.calls.map(([uri]) => uri)).toEqual(uris);
         }
     });
 });
@@ -797,74 +727,6 @@ describe("CommandsHandler failure logging", () => {
         expect(errors.mock.calls[0][0]).toBe("CommandsHandler");
         expect(vscode.window.showErrorMessage).toHaveBeenCalledTimes(1);
         expect((vscode.window.showErrorMessage as jest.Mock).mock.calls[0][0]).toMatch(/Failed to capture diagnostics/);
-    });
-
-    describe("rebuildPathCache", () => {
-        function makeCacheHandler(cache: Partial<ProjectPathCache>): CommandsHandler {
-            return new CommandsHandler({ projectPathCache: cache as ProjectPathCache } as unknown as CommandsDependencies);
-        }
-
-        it("logs a rejected rebuild and tells the user, rather than throwing", async () => {
-            const handler = makeCacheHandler({
-                rebuildCache: jest.fn().mockRejectedValue(new Error("workspace scan failed")),
-                getStats: jest.fn(),
-            });
-
-            await expect(handler.rebuildPathCache()).resolves.toBeUndefined();
-
-            expect(errors).toHaveBeenCalledTimes(1);
-            expect(errors.mock.calls[0][0]).toBe("CommandsHandler");
-            expect(vscode.window.showErrorMessage).toHaveBeenCalledTimes(1);
-            expect((vscode.window.showErrorMessage as jest.Mock).mock.calls[0][0]).toMatch(/Failed to rebuild project path cache: workspace scan failed/);
-        });
-
-        it("logs a throwing getStats, which runs after the progress notification closes", async () => {
-            const handler = makeCacheHandler({
-                rebuildCache: jest.fn().mockResolvedValue(undefined),
-                getStats: jest.fn().mockImplementation(() => {
-                    throw new Error("cache state unreadable");
-                }),
-            });
-
-            await expect(handler.rebuildPathCache()).resolves.toBeUndefined();
-
-            expect(errors).toHaveBeenCalledTimes(1);
-            expect(vscode.window.showErrorMessage).toHaveBeenCalledTimes(1);
-            expect(vscode.window.setStatusBarMessage).not.toHaveBeenCalled();
-        });
-
-        it("still reports the rebuilt counts, in the status bar, when nothing fails", async () => {
-            const handler = makeCacheHandler({
-                rebuildCache: jest.fn().mockResolvedValue(undefined),
-                getStats: jest.fn().mockReturnValue({ identifiers: 12, files: 3 }),
-            });
-
-            await handler.rebuildPathCache();
-
-            expect(errors).not.toHaveBeenCalled();
-            expect(vscode.window.showErrorMessage).not.toHaveBeenCalled();
-            expect(vscode.window.setStatusBarMessage).toHaveBeenCalledWith("Project path cache rebuilt: 12 identifiers from 3 files", expect.any(Number));
-            expect(vscode.window.showInformationMessage).not.toHaveBeenCalled();
-        });
-
-        it("acknowledges a cleared cache in the status bar, not a toast", async () => {
-            const handler = makeCacheHandler({ clearAll: jest.fn().mockResolvedValue(undefined) });
-
-            await handler.clearPathCache();
-
-            expect(vscode.window.setStatusBarMessage).toHaveBeenCalledWith("Project path cache cleared", expect.any(Number));
-            expect(vscode.window.showInformationMessage).not.toHaveBeenCalled();
-        });
-
-        it("summarizes a loaded cache in one non-modal line, age included", async () => {
-            const handler = makeCacheHandler({
-                getStats: jest.fn().mockReturnValue({ loaded: true, identifiers: 12, files: 3, generatedAt: Date.now() - 6 * 60000 }),
-            });
-
-            await handler.showCacheStatus();
-
-            expect(vscode.window.showInformationMessage).toHaveBeenCalledWith("Project cache: loaded, 12 identifiers from 3 files, age 6 min");
-        });
     });
 
     describe("makeModulePublic", () => {

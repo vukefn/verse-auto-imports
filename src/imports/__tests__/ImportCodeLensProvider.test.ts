@@ -1,5 +1,7 @@
 import * as vscode from "vscode";
+import type { ProjectPathHandler } from "../../project";
 import { ImportCodeLensProvider } from "../ImportCodeLensProvider";
+import { ImportPathConverter } from "../ImportPathConverter";
 
 /** The registered default for pathConversion.codeLensHideDelay. */
 const DEFAULT_HIDE_DELAY_MS = 1000;
@@ -19,7 +21,7 @@ function documentWith(text: string, fsPath = "C:\\project\\Content\\Main.verse")
 
 /** Titles are what the user sees, and they identify each lens unambiguously. */
 async function lensTitlesFor(text: string): Promise<string[]> {
-    const provider = new ImportCodeLensProvider(vscode.window.createOutputChannel("test"));
+    const provider = new ImportCodeLensProvider(new ImportPathConverter({} as ProjectPathHandler));
     const lenses = await provider.provideCodeLenses(documentWith(text), {} as vscode.CancellationToken);
     return lenses.map((lens) => lens.command?.title ?? "");
 }
@@ -103,7 +105,7 @@ describe("ImportCodeLensProvider.provideCodeLenses", () => {
         // Real VS Code clamps that overshoot, which is exactly why nothing here
         // can be left resting on it.
         const importLine = "using { Gadgets.Tools }";
-        const provider = new ImportCodeLensProvider(vscode.window.createOutputChannel("test"));
+        const provider = new ImportCodeLensProvider(new ImportPathConverter({} as ProjectPathHandler));
 
         const lenses = await provider.provideCodeLenses(documentWith([importLine, "", "code()"].join("\r\n")), {} as vscode.CancellationToken);
 
@@ -144,12 +146,14 @@ describe("ImportCodeLensProvider hide timers and teardown", () => {
     }
 
     it("disposes every listener it registered", () => {
-        const provider = new ImportCodeLensProvider(vscode.window.createOutputChannel("test"));
+        const converter = new ImportPathConverter({} as ProjectPathHandler);
+        const provider = new ImportCodeLensProvider(converter);
 
         const disposals = registeredDisposals();
-        expect(disposals).toHaveLength(2);
+        expect(disposals).toHaveLength(3);
 
         provider.dispose();
+        converter.dispose();
 
         for (const dispose of disposals) {
             expect(dispose).toHaveBeenCalledTimes(1);
@@ -157,7 +161,7 @@ describe("ImportCodeLensProvider hide timers and teardown", () => {
     });
 
     it("clears a pending hide timer on dispose", () => {
-        const provider = new ImportCodeLensProvider(vscode.window.createOutputChannel("test"));
+        const provider = new ImportCodeLensProvider(new ImportPathConverter({} as ProjectPathHandler));
         const documentUri = vscode.Uri.file("C:\\project\\Content\\Main.verse").toString();
 
         provider.setHoverState(documentUri, true, 0);
@@ -173,7 +177,7 @@ describe("ImportCodeLensProvider hide timers and teardown", () => {
         // Hovering a non-import line and then moving onto an import within the
         // hide delay. The orphaned hide timer used to survive the move and fire
         // anyway, hiding a lens the user had just hovered.
-        const provider = new ImportCodeLensProvider(vscode.window.createOutputChannel("test"));
+        const provider = new ImportCodeLensProvider(new ImportPathConverter({} as ProjectPathHandler));
         const document = documentWith("using { Gadgets.Tools }\n\ncode()");
         const documentUri = document.uri.toString();
 
@@ -190,7 +194,7 @@ describe("ImportCodeLensProvider hide timers and teardown", () => {
         // armed just before it to fire mid-way. The timer has to be cleared
         // rather than merely outrun, so the assertion is made before the delay
         // elapses as well as after.
-        const provider = new ImportCodeLensProvider(vscode.window.createOutputChannel("test"));
+        const provider = new ImportCodeLensProvider(new ImportPathConverter({} as ProjectPathHandler));
         const document = documentWith("using { Gadgets.Tools }\n\ncode()");
         const documentUri = document.uri.toString();
 
@@ -211,7 +215,7 @@ describe("ImportCodeLensProvider hide timers and teardown", () => {
         // so this is the path the extension takes most. The timer used to be
         // created and never stored, which put it beyond the reach of dispose
         // and of keepHoverStateActive alike.
-        const provider = new ImportCodeLensProvider(vscode.window.createOutputChannel("test"));
+        const provider = new ImportCodeLensProvider(new ImportPathConverter({} as ProjectPathHandler));
         const documentUri = vscode.Uri.file("C:\\project\\Content\\Main.verse").toString();
 
         provider.setHoverState(documentUri, false);
@@ -250,7 +254,7 @@ describe("ImportCodeLensProvider per-document hover state", () => {
     });
 
     it("offers nothing on a document that was never hovered", async () => {
-        const provider = new ImportCodeLensProvider(vscode.window.createOutputChannel("test"));
+        const provider = new ImportCodeLensProvider(new ImportPathConverter({} as ProjectPathHandler));
 
         const lenses = await provider.provideCodeLenses(documentWith(IMPORT_TEXT), {} as vscode.CancellationToken);
 
@@ -258,7 +262,7 @@ describe("ImportCodeLensProvider per-document hover state", () => {
     });
 
     it("confines a hover to the document hovered, not its same-named neighbour", async () => {
-        const provider = new ImportCodeLensProvider(vscode.window.createOutputChannel("test"));
+        const provider = new ImportCodeLensProvider(new ImportPathConverter({} as ProjectPathHandler));
         const weapons = documentWith(IMPORT_TEXT, WEAPONS_UTILS);
         const ui = documentWith(IMPORT_TEXT, UI_UTILS);
 
@@ -269,7 +273,7 @@ describe("ImportCodeLensProvider per-document hover state", () => {
     });
 
     it("confines a hide timer to the document it was armed for", async () => {
-        const provider = new ImportCodeLensProvider(vscode.window.createOutputChannel("test"));
+        const provider = new ImportCodeLensProvider(new ImportPathConverter({} as ProjectPathHandler));
         const weapons = documentWith(IMPORT_TEXT, WEAPONS_UTILS);
         const ui = documentWith(IMPORT_TEXT, UI_UTILS);
 

@@ -87,8 +87,8 @@ export class DiagnosticsHandler {
      * @param visibility `openUris` must come from the open tabs, never from
      *   vscode.workspace.textDocuments: that list holds every document opened
      *   programmatically by anything, and this extension's own
-     *   ProjectPathScanner opens every .verse file in the project to build the
-     *   path cache, so keyed on it "openFiles" admits the whole project. Both
+     *   ModuleVisibilityWriter opens every .verse file in the project, so
+     *   keyed on it "openFiles" admits the whole project. Both
      *   fields hold URI strings, as the rest of the extension keys
      *   per-document state - never fsPath, since two URIs can share a path and
      *   differ in scheme or query.

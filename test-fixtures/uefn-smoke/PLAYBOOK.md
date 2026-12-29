@@ -57,12 +57,7 @@ knows the assets.
 2. [ ] Debug channel shows the project detected as
        `/vukefn@fortnite.com/VerseAutoImports` (from .uefnproject found in the
        parent of Content).
-3. [ ] Run "Verse Auto Imports: Rebuild Project Path Cache". Debug log file
-       count must correspond to Content fixtures only -- if it reports
-       scanning hundreds of files or mentions digest folders (/Verse.org
-       etc.), the scan is leaking into other workspace roots. Record the
-       count.
-4. [ ] Open `Fortnite.digest.verse` from the /Fortnite.com root: no CodeLens
+3. [ ] Open `Fortnite.digest.verse` from the /Fortnite.com root: no CodeLens
        spam, no auto-import activity triggered by it.
 
 ### T1 -- auto-import, single suggestion (fixture: Scripts/T1_auto_import.verse)
@@ -96,23 +91,21 @@ knows the assets.
 
 ### T4 -- path conversion (fixture: Scripts/T4_path_conversion.verse + support folders)
 
+Epic's Verse extension must be enabled: its language server answers.
+
 1. [ ] Case A `Gadgets.Tools`: CodeLens offers conversion; result is
        `using { /vukefn@fortnite.com/VerseAutoImports/Gadgets/Tools }`.
-2. [ ] Case B `Combat.Weapons` (exists under Systems/ AND Features/): KNOWN
-       LIMITATION (#60, preexisting in 0.6.4) - resolves 0 locations. Expect a
-       graceful "module not found" outcome, never a silently wrong path. The
-       ambiguity feature itself is validated by Case C.
-3. [ ] Case C `Economy.Shop` (explicit module declared in two files): both
-       locations detected (Systems and Features). This exercises the cache
-       lookup path and the #43 regex fix across multiple files.
-4. [ ] The "Use absolute paths for all" CodeLens handles all three lines
-       coherently in one pass. It is not in the Command Palette (#136): it
-       needs the document as an argument, so only the lens invokes it.
-5. [ ] Cache off/on: set `cache.enabled` false, reload, repeat case C
-       (pure filesystem path), then re-enable, rebuild cache, repeat again.
-       Same results both ways; Debug log shows cache hits when enabled.
-6. [ ] Persistence: reload the window with cache enabled; Debug log shows the
-       cache loaded from storage rather than a cold rebuild.
+2. [ ] Case B `Combat.Weapons` and case C `Economy.Shop`: neither resolves
+       from Scripts/, so a warning shows the compiler's own error and the
+       line stays as it was.
+3. [ ] The "Use absolute paths for all" CodeLens converts case A and counts
+       the other two as not converted. It is not in the Command Palette
+       (#136): it needs the document as an argument, so only the lens
+       invokes it.
+4. [ ] "Use relative path" on the converted case A gives `Gadgets.Tools`
+       again, and the file compiles as before.
+5. [ ] Disable Epic's Verse extension, reload, and convert case A: a warning
+       says that the extension is needed, and the line stays as it was.
 
 ### T5 -- Optimize Imports (fixture: Scripts/T5_optimize.verse)
 
@@ -137,15 +130,6 @@ knows the assets.
        localFirst to hoist. none keeps flat.
 3. [ ] sortImportsAlphabetically respected within groups of absolute imports.
 4. [ ] behavior.emptyLinesAfterImports honored after each optimize.
-
-### T7 -- cache commands and settings
-
-1. [ ] "Verse Auto Imports: Rebuild Project Path Cache" and
-       "Verse Auto Imports: Clear Project Path Cache" both exist in the
-       palette and log sensible results.
-2. [ ] Rebuild reports a plausible file/module count for the fixtures.
-3. [ ] Toggle the three cache.* settings; no errors on flip; behavior follows
-       (see T4.5).
 
 ### T8 -- status bar and snooze (#43)
 
@@ -243,7 +227,6 @@ match the open tabs, nor what the server publishes for a file that opens.
 | T4   |      |           |
 | T5   |      |           |
 | T6   |      |           |
-| T7   |      |           |
 | T8   |      |           |
 | T9   |      |           |
 | T10  |      |           |

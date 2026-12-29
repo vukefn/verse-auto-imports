@@ -3,12 +3,10 @@ import * as vscode from "vscode";
 import { ProjectPathHandler } from "../ProjectPathHandler";
 
 /**
- * Regression tests for issue #376: project identity was watched through three
- * independent string-glob watchers, and a string glob reports nothing outside
- * the workspace folders - where the UEFN-generated multi-root workspace keeps
- * the `.uefnproject`. The handler is now the one watcher owner: it anchors a
- * watcher to a project directory discovered outside the workspace folders and
- * broadcasts every project event through onDidChangeProject.
+ * Regression tests for issue #376: project identity was watched through a
+ * string glob, which reports nothing outside the workspace folders - where the
+ * UEFN-generated multi-root workspace keeps the `.uefnproject`. The handler
+ * anchors a watcher to a project directory discovered there.
  */
 describe("ProjectPathHandler project watching", () => {
     /** The subset of the mock watcher these tests drive. */
@@ -99,25 +97,22 @@ describe("ProjectPathHandler project watching", () => {
         (vscode.workspace as unknown as { workspaceFolders: unknown }).workspaceFolders = undefined;
     });
 
-    it("clears the cache and fires onDidChangeProject on a project event", async () => {
+    it("clears the cache on a project event", async () => {
         givenWorkspaceFolders(IN_WORKSPACE_ROOT);
         givenProjectsIn({ [IN_WORKSPACE_ROOT]: PROJECT });
         const watching = handler.setupFileWatcher();
-        let events = 0;
-        handler.onDidChangeProject(() => events++);
 
-        expect(await handler.getProjectName()).toBe("MyGame");
+        expect(await handler.getProjectVersePath()).toBe("/mygame@fortnite.com/mygame");
         reads = [];
 
         allWatchers()[0].fireChange(projectPathIn(IN_WORKSPACE_ROOT));
-        expect(events).toBe(1);
-
         // The re-read is the cache clear made visible.
-        expect(await handler.getProjectName()).toBe("MyGame");
+        expect(await handler.getProjectVersePath()).toBe("/mygame@fortnite.com/mygame");
         expect(reads).toEqual([projectPathIn(IN_WORKSPACE_ROOT)]);
 
         allWatchers()[0].fireDelete(projectPathIn(IN_WORKSPACE_ROOT));
-        expect(events).toBe(2);
+        await handler.getProjectVersePath();
+        expect(reads).toHaveLength(2);
 
         watching.dispose();
     });
@@ -126,10 +121,8 @@ describe("ProjectPathHandler project watching", () => {
         givenWorkspaceFolders(CONTENT_ROOT);
         givenProjectsIn({ [PROJECT_ROOT]: PROJECT });
         const watching = handler.setupFileWatcher();
-        let events = 0;
-        handler.onDidChangeProject(() => events++);
 
-        expect(await handler.getProjectName()).toBe("MyGame");
+        expect(await handler.getProjectVersePath()).toBe("/mygame@fortnite.com/mygame");
 
         const anchored = anchoredWatchers();
         expect(anchored).toHaveLength(1);
@@ -138,8 +131,7 @@ describe("ProjectPathHandler project watching", () => {
 
         reads = [];
         anchored[0].fireChange(projectPathIn(PROJECT_ROOT));
-        expect(events).toBe(1);
-        expect(await handler.getProjectName()).toBe("MyGame");
+        expect(await handler.getProjectVersePath()).toBe("/mygame@fortnite.com/mygame");
         expect(reads).toEqual([projectPathIn(PROJECT_ROOT)]);
 
         watching.dispose();
@@ -150,9 +142,9 @@ describe("ProjectPathHandler project watching", () => {
         givenProjectsIn({ [IN_WORKSPACE_ROOT]: PROJECT });
         const watching = handler.setupFileWatcher();
 
-        await handler.getProjectName();
+        await handler.getProjectVersePath();
 
-        // A second watcher there would double every subscriber's reaction.
+        // A second watcher there would clear the cache twice for each event.
         expect(createFileSystemWatcher).toHaveBeenCalledTimes(1);
 
         watching.dispose();
@@ -164,17 +156,17 @@ describe("ProjectPathHandler project watching", () => {
 
         // Activation kicks discovery off before the watcher wiring runs, so
         // the anchor has to be picked up from the cache at setup.
-        expect(await handler.getProjectName()).toBe("MyGame");
+        expect(await handler.getProjectVersePath()).toBe("/mygame@fortnite.com/mygame");
         expect(createFileSystemWatcher).not.toHaveBeenCalled();
 
         const watching = handler.setupFileWatcher();
-        let events = 0;
-        handler.onDidChangeProject(() => events++);
 
         const anchored = anchoredWatchers();
         expect(anchored).toHaveLength(1);
+        reads = [];
         anchored[0].fireChange(projectPathIn(PROJECT_ROOT));
-        expect(events).toBe(1);
+        await handler.getProjectVersePath();
+        expect(reads).toEqual([projectPathIn(PROJECT_ROOT)]);
 
         watching.dispose();
     });
@@ -183,21 +175,17 @@ describe("ProjectPathHandler project watching", () => {
         givenWorkspaceFolders(CONTENT_ROOT);
         givenProjectsIn({ [PROJECT_ROOT]: PROJECT });
         const watching = handler.setupFileWatcher();
-        await handler.getProjectName();
+        await handler.getProjectVersePath();
         const anchored = anchoredWatchers();
         expect(anchored).toHaveLength(1);
-        let events = 0;
-        handler.onDidChangeProject(() => events++);
 
         watching.dispose();
 
         expect(anchored[0].disposed).toBe(true);
-        anchored[0].fireChange(projectPathIn(PROJECT_ROOT));
-        expect(events).toBe(0);
 
         // A discovery after teardown must not start new watchers.
         handler.clearCache();
-        await handler.getProjectName();
+        await handler.getProjectVersePath();
         expect(anchoredWatchers()).toHaveLength(1);
     });
 });

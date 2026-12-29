@@ -1,7 +1,8 @@
 import { findEpicServer } from "./epicServer";
 import { autoImport, ExtensionEdit, optimizeImports, replaceWithQualifiedName } from "./extensionEdits";
-import { CompileError, CompileResult, compileVerse } from "./verseCompiler";
+import { CompileResult, compileVerse } from "./verseCompiler";
 import { PROJECT_VERSE_PATH, VerseSources } from "./verseProject";
+import { CompileError } from "./verseServer";
 
 const EDITS = { "auto-import": autoImport, "Optimize Imports": optimizeImports, "Replace with": replaceWithQualifiedName } satisfies Record<string, ExtensionEdit>;
 type EditName = keyof typeof EDITS;

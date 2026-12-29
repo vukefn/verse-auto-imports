@@ -9,8 +9,8 @@
 #   as well: auto-import must re-add it when it is removed, rather than reading
 #   the alias as an import already present.
 # - T9Sub plus `using { T9Sub }` is the book's combined form. No "Use absolute
-#   path" lens may appear on the `using` line - T9Sub names an alias, not a
-#   module the workspace can be searched for.
+#   path" lens may appear on the `using` line - T9Sub names an alias, whose
+#   path is already in the file.
 # - Optimize Imports rebuilds the import block above the body, so both alias
 #   lines end up BELOW the imports rather than where they started. That is
 #   expected. What must hold is that each alias line is byte-identical

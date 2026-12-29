@@ -1,4 +1,5 @@
 import { ImportFormatter } from "./ImportFormatter";
+import { splitOutsideQuotes } from "./importPaths";
 import { LexedLine, LexState, lexVerseLine } from "../utils/verseLexer";
 import { scanBraces } from "../utils/verseText";
 
@@ -1367,7 +1368,8 @@ export function allUsingPaths(lines: string[]): string[] {
  * The aliased path is matched but not captured. Nothing may read it - see
  * scanModuleAliases - and a capture is an invitation to.
  */
-const MODULE_ALIAS_STATEMENT = /^(?:\([^()]*:\)\s*)?([A-Za-z_][A-Za-z0-9_]*(?:'[^']*')?)(?:\s*<[^<>\n]+>)*\s*:=\s*import\s*(?:\(\s*\/[^\s()[\]]*\s*\)|\[\s*\/[^\s()[\]]*\s*\])$/;
+const MODULE_ALIAS_STATEMENT =
+    /^(?:\([^()]*:\)\s*)?([A-Za-z_][A-Za-z0-9_]*(?:'[^']*')?)(?:\s*<[^<>\n]+>)*\s*:=\s*import\s*(?:\(\s*\/(?:[^\s()[\]']|'[^']*')*\s*\)|\[\s*\/(?:[^\s()[\]']|'[^']*')*\s*\])$/;
 
 /**
  * The names a file binds to a module with `Name := import(/Path)`, at column 0.
@@ -1380,11 +1382,9 @@ const MODULE_ALIAS_STATEMENT = /^(?:\([^()]*:\)\s*)?([A-Za-z_][A-Za-z0-9_]*(?:'[
  * already present, which suppresses an import the file needs.
  *
  * What the names are for is the opposite question: which `using` statements
- * name something that is not a module path. An alias is an ordinary identifier
- * rather than a path, so `using { Gfx }` naming an alias is indistinguishable,
- * by content alone, from one naming a same-directory folder module - and a
- * reader that resolves it as a path finds whichever namesake the workspace
- * holds. See scanConvertibleImports.
+ * name something that is not a module path. By content alone, `using { Gfx }`
+ * naming an alias is indistinguishable from one naming a same-directory folder
+ * module. See scanConvertibleImports.
  *
  * Only this file is read. That is a chosen boundary, not the whole rule: an
  * alias binds in the enclosing module rather than in the file, because a snippet
@@ -1392,9 +1392,8 @@ const MODULE_ALIAS_STATEMENT = /^(?:\([^()]*:\)\s*)?([A-Za-z_][A-Za-z0-9_]*(?:'[
  * the folder module shares and a sibling file's alias resolves here unqualified
  * (Tests/Modules/Import.versetest:33-44, the `assert_valid` block "Importing
  * something in one snippet is also visible in another"). A `using` naming a
- * sibling file's alias is therefore still offered a conversion. Following the
- * rule across files needs a workspace-wide alias scan no line-based reader can
- * make, and the gap is left open deliberately rather than for want of noticing.
+ * sibling file's alias is therefore still offered a conversion, which writes the
+ * path of the module that the alias names.
  *
  * An alias indented inside a module body is skipped for the opposite reason: it
  * binds in that module, which a column-0 `using` is outside of.
@@ -1403,16 +1402,14 @@ const MODULE_ALIAS_STATEMENT = /^(?:\([^()]*:\)\s*)?([A-Za-z_][A-Za-z0-9_]*(?:'[
  * and not from the code with comments removed. Nothing replaces a removed
  * comment, so a closed one written ahead of the statement,
  * `<# note #>Gfx := import(/A/B)`, leaves the code starting with the space
- * after it and a column-0 alias then reads as indented - which drops it, and a
- * dropped alias is the one error this must not make.
+ * after it and a column-0 alias then reads as indented, which drops it.
  *
  * Statements are read from the classified code, so an alias inside a comment or
  * written as string text declares nothing, and one following a `;` is found -
  * `;` separates definitions in a scope exactly as a newline does.
  *
- * Failing towards reporting a name is the safe direction: an alias this misses
- * leaves a `using` naming it open to being rewritten as a path, which is the
- * defect, where a name reported in error only withholds a conversion offer.
+ * An alias this misses can make a relative path ambiguous that a conversion or
+ * an auto-import writes, because nothing else lists the aliases of a file.
  */
 export function scanModuleAliases(lines: string[]): Set<string> {
     const aliases = new Set<string>();
@@ -1422,7 +1419,7 @@ export function scanModuleAliases(lines: string[]): Set<string> {
         if (classifications[i].kind !== "code" || lines[i].length === 0 || /^\s/.test(lines[i])) {
             continue;
         }
-        for (const statement of classifications[i].codeOutsideLiterals.split(";")) {
+        for (const { text: statement } of splitOutsideQuotes(classifications[i].codeOutsideLiterals, ";")) {
             const match = statement.trim().match(MODULE_ALIAS_STATEMENT);
             if (match) {
                 aliases.add(match[1]);
@@ -1438,8 +1435,7 @@ export function scanModuleAliases(lines: string[]): Set<string> {
  *
  * The first dotted segment is what carries it: an alias is a module reference,
  * so `Gfx.Sub` names a member module through the alias exactly as `Gfx` names
- * the alias itself, and neither spelling is a path a workspace search may
- * resolve.
+ * the alias itself.
  *
  * An absolute path never is: it starts with `/`, which no identifier may, so it
  * resolves from the global registry and names no alias whatever a file declares.
@@ -1476,14 +1472,8 @@ export interface ConvertibleImport {
  * - The indented style (`using:` with the path on the following line) is
  *   excluded, because every conversion path identifies an import by a single
  *   line of statement text and replaces that one line.
- * - A `using` rooted at a module alias the file declares is excluded. Both
- *   directions of the conversion read the statement as a module path, and an
- *   alias is a name rather than a path: going absolute hunts the workspace for
- *   a folder or a `:= module` declaration of that name and writes whichever
- *   namesake it finds, which silently imports a different module than the alias
- *   names. The declaration is the only evidence of which names are aliases, so
- *   no conversion can recover it later. See scanModuleAliases, whose read stops
- *   at this file and so misses a sibling file's declaration.
+ * - A `using` rooted at a module alias the file declares is excluded: the
+ *   author wrote the module's path in the alias, and chose the short name here.
  */
 export function scanConvertibleImports(lines: string[]): ConvertibleImport[] {
     const aliases = scanModuleAliases(lines);
