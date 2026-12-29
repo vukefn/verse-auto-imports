@@ -34,6 +34,7 @@ const MODULES: VerseSources = {
     "Shop/shop.verse": lines("RootShop<public>:int = 1"),
     // The server lists no alias, and a scan of the open file does not see these.
     "Aliases/aliases.verse": lines(`SpacedAlias := import(${PROJECT}/Quoted/S'x y')`, `SplitAlias := import(${PROJECT}/Quoted/S'x;y')`),
+    "Aliases/Host/host.verse": lines(`InnerAlias<public> := import(${PROJECT}/Levels)`),
     "Near/Shop/shop.verse": lines("NearShop<public>:int = 1"),
 };
 
@@ -94,6 +95,13 @@ const CASES: ConversionCase[] = [
         confirms: true,
         text: lines("using { SpacedAlias }", "using { SplitAlias }", "", "CaseI:int = Spaced + Split"),
         becomes: lines(`using { ${PROJECT}/Quoted/S'x y' }`, `using { ${PROJECT}/Quoted/S'x;y' }`, "", "CaseI:int = Spaced + Split"),
+    },
+    {
+        name: "an alias in another module",
+        to: "absolute",
+        folder: "Aliases",
+        text: lines("using { Host.InnerAlias }", "", "CaseInner:int = LevelCount"),
+        becomes: lines(`using { ${PROJECT}/Levels }`, "", "CaseInner:int = LevelCount"),
     },
     {
         name: "an alias after a comma, which is no statement of Verse",

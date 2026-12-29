@@ -1,5 +1,6 @@
 import * as path from "path";
 import * as vscode from "vscode";
+import { sameFsSegment } from "../../services/pathCasing";
 import { PresentMeanings, presentMeanings } from "../PresentModules";
 import { SymbolLookup } from "../SymbolLookup";
 import { clearFiles, CONTENT_FOLDER, serveFiles, showDocuments, unsavedDocument } from "./projectFiles";
@@ -95,6 +96,10 @@ describe("presentMeanings", () => {
         ["Shop(Count:int):int = Count", true],
         [`(${PROJECT}/Systems:)Shop := class:`, true],
         ["var<private> Shop:int = 1", true],
+        ["@editable Shop:int = 1", true],
+        ["@slider (float) { MinValue := option { 0.0 } } Shop:float = 1.0", true],
+        ["(Item:item).Shop():void = {}", false],
+        ["@native (Item:item).Shop():void = {}", false],
         ["Shop := module:", false],
         ["ShopCount:int = 1", false],
         ["# Shop:int = 1", false],
@@ -126,6 +131,20 @@ describe("presentMeanings", () => {
         Object.assign(files, { "a.verse": "Near := module {\n" });
 
         expect(await meaningOf("using { Shop }")).toBeUndefined();
+    });
+
+    it("follows an alias after the first name of a reference", async () => {
+        Object.assign(files, { "Other/a.verse": `Shop := import(${PROJECT}/Store)\n`, "Store/Shelf/a.verse": NOTHING });
+
+        expect(await modulesOf("using { Other.Shop.Shelf }")).toEqual(["/Store/Shelf"]);
+    });
+
+    it("reads an unsaved file once when the editor has its path in another case", async () => {
+        const isCaseSensitive = !sameFsSegment("a", "A");
+        Object.assign(files, { "Other/Shop.verse": SHOP });
+        showDocuments(unsavedDocument("other/shop.verse", NOTHING));
+
+        expect(await modulesOf("using { Other }", "using { Shop }")).toEqual(isCaseSensitive ? ["/Other/Shop"] : []);
     });
 
     it("follows an alias inside a module", async () => {

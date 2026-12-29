@@ -1,5 +1,6 @@
 import * as path from "path";
 import * as vscode from "vscode";
+import { sameFsSegment } from "../services/pathCasing";
 import { logger } from "../utils";
 import { moduleStatements } from "../visibility/moduleDeclarations";
 import { LINE_SPLIT, moduleAliasIn, scanModuleImports } from "./ImportScanner";
@@ -88,11 +89,16 @@ interface ModulePart {
     aliases: ReadonlyMap<string, string>;
 }
 
+/** Brackets with what is in them, down to a third level. */
+const bracketed = (inner: string) => `[({](?:[^(){}]|${inner})*[)}]`;
+const BRACKETS = bracketed(bracketed(bracketed("(?!)")));
+
 /**
- * The name that a statement defines, in group 1. The method of another type,
- * `(Item:item).Shop()`, is no meaning of `Shop` alone and does not match.
+ * The name that a statement defines, in group 1, after its attributes. The
+ * method of another type, `(Item:item).Shop()`, is no meaning of `Shop` alone
+ * and does not match.
  */
-const DEFINITION = /^(?:@\w+(?:\{[^{}]*\}|\([^()]*\))?\s*)*(?:var(?:<[^<>]*>)*\s+)?(?:\((?:[^()']|'[^']*')*:\)\s*)?([A-Za-z_]\w*(?:'[^']*')?)(?:\s*<[^<>]*>)*\s*[:(]/;
+const DEFINITION = new RegExp(`^(?:@\\w+\\b(?:\\s*${BRACKETS})*\\s*)*(?:var(?:<[^<>]*>)*\\s+)?(?:\\((?:[^()']|'[^']*')*:\\)\\s*)?([A-Za-z_]\\w*(?:'[^']*')?)(?:\\s*<[^<>]*>)*\\s*[:(]`);
 
 /** What one Verse file has: a part of its folder's module at "", and of each explicit module at its names, joined with "/". */
 type Source = ReadonlyMap<string, ModulePart>;
@@ -148,14 +154,15 @@ class PresentModules {
     /** Every module that a relative reference can mean from `scopes`. The compiler calls a reference ambiguous when its first name has two meanings, whatever follows it. */
     private async meaningsOf(reference: string, scopes: readonly string[]): Promise<PresentMeaning[]> {
         const [first, ...rest] = referenceSegments(reference).map(({ text }) => text);
-        const starts = (await Promise.all(scopes.map((scope) => this.modulesNamed(first, scope)))).flat();
-        return Promise.all(
-            starts.map(async (start) => {
-                const modules = rest.map((_, i) => [start.path, ...rest.slice(0, i + 1)].join("/"));
-                const areDeclared = await Promise.all(modules.map((module) => this.isDeclared(module)));
-                return { path: modules[modules.length - 1] ?? start.path, isDeclared: start.isDeclared && areDeclared.every(Boolean) };
-            }),
-        );
+        let meanings = (await Promise.all(scopes.map((scope) => this.modulesNamed(first, scope)))).flat();
+        for (const name of rest) {
+            const next = meanings.map(async ({ path: outer, isDeclared }) => {
+                const inner = isDeclared ? await this.modulesNamed(name, outer) : [];
+                return inner.length > 0 ? inner : [{ path: `${outer}/${name}`, isDeclared: false }];
+            });
+            meanings = (await Promise.all(next)).flat();
+        }
+        return meanings;
     }
 
     /** The module `name` of a scope, and the ones that an alias `name` in it stands for. An alias of a module outside the project is taken at its word. */
@@ -224,8 +231,12 @@ class PresentModules {
 
         const folderPath = path.join(this.project.contentFolder, ...names);
         const unsaved = this.unsaved.filter(({ uri }) => isBelow(folderPath, uri.fsPath));
-        const unsavedNames = unsaved.map(({ uri }) => path.relative(folderPath, uri.fsPath).split(path.sep));
         const entries = await this.readEntries(folderPath, unsaved.length > 0);
+        // The editor can have a path in another case than the disk.
+        const unsavedNames = unsaved.map(({ uri }) => {
+            const [name, ...below] = path.relative(folderPath, uri.fsPath).split(path.sep);
+            return [entries.find(([entry]) => sameFsSegment(entry, name))?.[0] ?? name, ...below];
+        });
         const files = entries.filter(([name, type]) => (type & vscode.FileType.Directory) === 0 && name.endsWith(".verse")).map(([name]) => name);
         const directories = entries.filter(([, type]) => (type & vscode.FileType.Directory) !== 0).map(([name]) => name);
         const texts = new Map<string, Promise<string> | string>(files.map((name) => [name, readText(path.join(folderPath, name))]));

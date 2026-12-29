@@ -221,8 +221,7 @@ export class ImportPathConverter implements vscode.Disposable {
         await this.compileTracker.whenCompiled(COMPILE_TIMEOUT_MS);
 
         const place = await this.placeOf(document.uri);
-        const symbols = new SymbolLookup(SYMBOL_LOOKUP_LIMIT_MS);
-        const readFiles = () => this.meaningsNow(document, relative, place, symbols);
+        const readFiles = () => this.meaningsNow(document, relative, place);
         const positions = () => this.positionsOf(document, relative);
         // A name that reaches nothing has an error, so silence without any error
         // means that the server is still starting.
@@ -287,10 +286,10 @@ export class ImportPathConverter implements vscode.Disposable {
     }
 
     /** What relative imports mean in the present files, each undefined when that cannot be told. */
-    private async meaningsNow(document: vscode.TextDocument, imports: readonly ConvertibleImport[], place: Place | string, symbols: SymbolLookup): Promise<(PresentMeanings | undefined)[]> {
+    private async meaningsNow(document: vscode.TextDocument, imports: readonly ConvertibleImport[], place: Place | string): Promise<(PresentMeanings | undefined)[]> {
         if (typeof place === "string") return imports.map(() => undefined);
         const references = () => imports.map(({ statement, line }) => ({ reference: this.extractPathFromImport(statement), line: this.lineOf(document, statement, line) }));
-        return presentMeanings(document, references, place.scopePath, place.project, symbols);
+        return presentMeanings(document, references, place.scopePath, place.project, new SymbolLookup(SYMBOL_LOOKUP_LIMIT_MS));
     }
 
     /** Whether the last segments of an absolute path are the ones that a relative import names. */

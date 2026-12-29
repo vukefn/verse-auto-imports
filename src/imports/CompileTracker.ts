@@ -1,6 +1,6 @@
 import * as vscode from "vscode";
 
-/** Epic's file that every project compiles against. The server publishes it at the end of each compile. */
+/** Epic's file that every project compiles against. The server publishes its warnings at the end of each compile. */
 const COMPILE_MARKER = "Verse.digest.verse";
 
 const POLL_INTERVAL_MS = 100;
@@ -22,7 +22,7 @@ export class CompileTracker implements vscode.Disposable {
                 if (contentChanges.length > 0 && uri.scheme === "file" && uri.fsPath.endsWith(".verse")) this.isCompileDue = true;
             }),
             vscode.languages.onDidChangeDiagnostics(({ uris }) => {
-                if (uris.some(({ fsPath }) => fsPath.split(/[\\/]/).pop() === COMPILE_MARKER)) this.isCompileDue = false;
+                if (uris.some(marksCompile)) this.isCompileDue = false;
             }),
         ];
     }
@@ -43,4 +43,9 @@ export class CompileTracker implements vscode.Disposable {
     dispose(): void {
         this.subscriptions.forEach((subscription) => subscription.dispose());
     }
+}
+
+/** A syntax error publishes the file too, but empty and without a compile. */
+function marksCompile(uri: vscode.Uri): boolean {
+    return uri.fsPath.split(/[\\/]/).pop() === COMPILE_MARKER && vscode.languages.getDiagnostics(uri).length > 0;
 }

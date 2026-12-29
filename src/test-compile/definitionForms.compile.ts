@@ -16,6 +16,8 @@ const FORMS: Record<string, [text: string, module?: string]> = {
     function: ["Shop<public>()<transacts>:void = {}\n"],
     extension_method: ["using { /Fortnite.com/Characters }\n(Player:fort_character).Shop<public>():void = {}\n"],
     attribute: ["using { /Verse.org/Simulation }\n@editable Shop<public>:int = 1\n"],
+    attribute_with_brackets: ["using { /Verse.org/Native }\n@available { MinUploadedAtFNVersion := 3400 } Shop<public> := class{}\n"],
+    attribute_with_nested_brackets: ["using { /UnrealEngine.com/Temporary/UI }\n@editable_slider(float) { MinValue := option { 0.0 } } Shop<public>:float = 1.0\n"],
     after_comment: ["<# note #>Shop<public> := class{}\n"],
     after_semicolon: ["Max<public>:int = 5; Shop<public> := class{}\n"],
     after_braces_and_semicolon: ["c<public> := class {\n    Max<public>:int = 5\n}; Shop<public> := class{}\n"],

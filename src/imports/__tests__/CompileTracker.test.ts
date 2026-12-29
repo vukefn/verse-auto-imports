@@ -7,7 +7,7 @@ const marker = vscode.Uri.file("C:/Digests/Verse/Verse.digest.verse");
 describe("CompileTracker", () => {
     let tracker: CompileTracker;
     let edit: (uri: vscode.Uri, contentChanges?: unknown[]) => void;
-    let publish: (uri: vscode.Uri) => void;
+    let publish: (uri: vscode.Uri, warnings?: number) => void;
 
     beforeEach(() => {
         jest.useFakeTimers();
@@ -16,7 +16,10 @@ describe("CompileTracker", () => {
         const onEdit = lastListener(vscode.workspace.onDidChangeTextDocument);
         const onDiagnostics = lastListener(vscode.languages.onDidChangeDiagnostics);
         edit = (uri, contentChanges = [{}]) => onEdit({ document: { uri }, contentChanges });
-        publish = (uri) => onDiagnostics({ uris: [uri] });
+        publish = (uri, warnings = 1) => {
+            jest.mocked(vscode.languages.getDiagnostics).mockReturnValue(new Array(warnings).fill({}));
+            onDiagnostics({ uris: [uri] });
+        };
     });
 
     afterEach(() => {
@@ -42,6 +45,13 @@ describe("CompileTracker", () => {
         edit(source);
         publish(source);
         expect(await waitsFor(1_000)).toBe(true);
+    });
+
+    it("does not take a syntax error, which empties the marker, for the end of a compile", async () => {
+        edit(source);
+        publish(marker, 0);
+        expect(await waitsFor(1_000)).toBe(true);
+        expect(tracker.isCurrent()).toBe(false);
     });
 
     it.each<[string, () => void]>([

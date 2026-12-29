@@ -636,6 +636,17 @@ describe("ImportPathConverter with the compiler's answers", () => {
                 expect((await toAbsolute(live)).conversions).toMatchObject([{ isAmbiguous: true, doubt: "unchecked", possiblePaths: [`${PROJECT}/Systems/Shop`] }]);
             });
 
+            it("asks the server again for the modules outside the project at the second look", async () => {
+                const owners: Record<string, string[]> = {};
+                let requests = 0;
+                const answer = async () => {
+                    if (requests++ > 0) owners.Random = ["/Verse.org"];
+                };
+                const live = new LiveDocument(["using { /Verse.org }", "using { Random }"], { Random: { path: "/Verse.org/Random" } }, { owners, answer });
+
+                expect((await toAbsolute(live)).conversions).toMatchObject([{ isAmbiguous: false, convertedImport: "using { /Verse.org/Random }" }]);
+            });
+
             it("offers the modules of the present files when the server calls other ones ambiguous", async () => {
                 const live = new LiveDocument(
                     ["using { Shop }"],
