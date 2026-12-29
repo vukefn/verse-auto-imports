@@ -1,9 +1,8 @@
 import * as path from "path";
 import * as vscode from "vscode";
 import { logger } from "../utils";
-import { maskCommentsAndStrings } from "../utils/verseText";
-import { findExplicitModuleDeclarations, moduleMemberLines } from "../visibility/moduleDeclarations";
-import { LINE_SPLIT, scanModuleAliases, scanModuleImports } from "./ImportScanner";
+import { moduleStatements } from "../visibility/moduleDeclarations";
+import { LINE_SPLIT, moduleAliasIn, scanModuleImports } from "./ImportScanner";
 import { isInProject, nameInPath, pathSegments, referenceSegments } from "./importPaths";
 import { ProjectRoot } from "./relativeForm";
 import { SymbolLookup } from "./SymbolLookup";
@@ -17,7 +16,7 @@ const DIGEST_VERSE_PATH = /^\s*# (?:Verse|Module import) path: (\/\S+)/m;
 /** A module that a relative reference can mean. */
 export interface PresentMeaning {
     path: string;
-    /** False when the reference starts here, and one of its later names is no module. */
+    /** False when the reference or an alias leads here, and there is no such module. */
     isDeclared: boolean;
 }
 
@@ -81,13 +80,19 @@ function openVerseFiles(): vscode.TextDocument[] {
     return vscode.workspace.textDocuments.filter(({ uri }) => uri.scheme === "file" && uri.fsPath.endsWith(".verse"));
 }
 
-/** What one part of a module defines. */
+/** What one part of a module defines directly, other than modules with a body. */
 interface ModulePart {
-    /** The first line of each definition, without comments and strings. */
-    definitions: readonly string[];
+    /** The names of its definitions that are no module alias. */
+    others: ReadonlySet<string>;
     /** The path that each module alias stands for. */
     aliases: ReadonlyMap<string, string>;
 }
+
+/**
+ * The name that a statement defines, in group 1. The method of another type,
+ * `(Item:item).Shop()`, is no meaning of `Shop` alone and does not match.
+ */
+const DEFINITION = /^(?:@\w+(?:\{[^{}]*\}|\([^()]*\))?\s*)*(?:var(?:<[^<>]*>)*\s+)?(?:\((?:[^()']|'[^']*')*:\)\s*)?([A-Za-z_]\w*(?:'[^']*')?)(?:\s*<[^<>]*>)*\s*[:(]/;
 
 /** What one Verse file has: a part of its folder's module at "", and of each explicit module at its names, joined with "/". */
 type Source = ReadonlyMap<string, ModulePart>;
@@ -120,7 +125,7 @@ class PresentModules {
     async meaningsAt(reference: string, lines: string[], line: number, folderModule: string): Promise<PresentMeanings> {
         const scopes = await this.scopesAt(lines, line, folderModule);
         const first = referenceSegments(reference)[0].text;
-        const others = await Promise.all(scopes.map(async (scope) => ((await this.definesOther(first, scope)) ? [`${scope}/${first}`] : [])));
+        const others = await Promise.all(scopes.map(async (scope) => ((await this.partsOf(scope)).some((part) => part.others.has(first)) ? [`${scope}/${first}`] : [])));
         return { modules: await this.meaningsOf(reference, scopes), others: others.flat() };
     }
 
@@ -146,24 +151,21 @@ class PresentModules {
         const starts = (await Promise.all(scopes.map((scope) => this.modulesNamed(first, scope)))).flat();
         return Promise.all(
             starts.map(async (start) => {
-                const modules = rest.map((_, i) => [start, ...rest.slice(0, i + 1)].join("/"));
+                const modules = rest.map((_, i) => [start.path, ...rest.slice(0, i + 1)].join("/"));
                 const areDeclared = await Promise.all(modules.map((module) => this.isDeclared(module)));
-                return { path: modules[modules.length - 1] ?? start, isDeclared: areDeclared.every(Boolean) };
+                return { path: modules[modules.length - 1] ?? start.path, isDeclared: start.isDeclared && areDeclared.every(Boolean) };
             }),
         );
     }
 
-    /** Whether a module of the project defines `name` as something other than a module. */
-    private async definesOther(name: string, scope: string): Promise<boolean> {
-        const definition = new RegExp(`^(?:var(?:<[^<>]*>)*\\s+)?(?:\\([^()]*:\\)\\s*)?${name.replace(/[^\w]/g, "\\$&")}(?:\\s*<[^<>]*>)*\\s*(?!:=\\s*(?:module|import)\\b)[:(]`);
-        return (await this.partsOf(scope)).some(({ definitions }) => definitions.some((line) => definition.test(line)));
-    }
-
-    /** The module `name` of a scope, and the ones that an alias `name` in it stands for. */
-    private async modulesNamed(name: string, scope: string): Promise<string[]> {
+    /** The module `name` of a scope, and the ones that an alias `name` in it stands for. An alias of a module outside the project is taken at its word. */
+    private async modulesNamed(name: string, scope: string): Promise<PresentMeaning[]> {
         const module = `${scope}/${name}`;
-        const own = (await this.isDeclared(module)) ? [module] : [];
-        return [...own, ...(await this.partsOf(scope)).flatMap(({ aliases }) => aliases.get(name) ?? []).map((aliased) => this.inOneSpelling(aliased))];
+        const aliased = (await this.partsOf(scope)).flatMap(({ aliases }) => aliases.get(name) ?? []).map((target) => this.inOneSpelling(target));
+        return [
+            ...((await this.isDeclared(module)) ? [{ path: module, isDeclared: true }] : []),
+            ...(await Promise.all(aliased.map(async (target) => ({ path: target, isDeclared: !this.isOwn(target) || (await this.isDeclared(target)) })))),
+        ];
     }
 
     /** The parts that the files and the assets digest have of a module. None for one outside the project. */
@@ -275,16 +277,24 @@ class PresentModules {
     }
 }
 
-function toSource(text: string): Source {
-    const searchable = maskCommentsAndStrings(text);
-    const partOf = (lines: string[]): ModulePart => ({ definitions: lines, aliases: scanModuleAliases(lines) });
-    const source = new Map([["", partOf(searchable.split(LINE_SPLIT).filter((line) => /^\S/.test(line)))]]);
-    // The parts of one module in one file add up.
-    for (const declaration of findExplicitModuleDeclarations(text)) {
-        const chain = declaration.chain.join("/");
-        source.set(chain, partOf([...(source.get(chain)?.definitions ?? []), ...moduleMemberLines(searchable, declaration)]));
+/** What a Verse file has. Throws when its brackets do not match, as for a file that cannot be read. */
+export function toSource(text: string): Source {
+    return new Map([...moduleStatements(text)].map(([module, statements]) => [module, toPart(statements)]));
+}
+
+function toPart(statements: readonly string[]): ModulePart {
+    const others = new Set<string>();
+    const aliases = new Map<string, string>();
+    for (const statement of statements) {
+        const alias = moduleAliasIn(statement);
+        const name = DEFINITION.exec(statement)?.[1];
+        if (alias) {
+            aliases.set(alias.name, alias.path);
+        } else if (name !== undefined) {
+            others.add(name);
+        }
     }
-    return source;
+    return { others, aliases };
 }
 
 function isBelow(folder: string, file: string): boolean {

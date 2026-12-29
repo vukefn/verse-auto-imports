@@ -664,25 +664,26 @@ describe("ImportPathConverter with the compiler's answers", () => {
             });
         });
 
-        it.each<[string, string | null, string]>([
+        describe.each<[string, string | null, string]>([
             ["another plugin", PROJECT, "C:/Project/Plugins/Other/Content/a.verse"],
             ["a workspace without a project file", null, LiveDocument.FILE],
-        ])("checks the answer in %s by the path that the compiler gives", async (_place, projectVersePath, file) => {
-            const inPlugin = file.includes("Plugins") ? "../Plugins/Other/Content/" : "";
-            const meanings = { Shop: { path: "/other@fortnite.com/other/Shop" } };
-            const convert = (files: Record<string, string>) => {
-                const live = new LiveDocument(["using { Shop }"], meanings, { files: Object.fromEntries(Object.entries(files).map(([name, text]) => [inPlugin + name, text])) }, file);
-                return settle(startAbsolute(converterFor(projectVersePath), live));
-            };
+            ["a folder outside Content", PROJECT, "C:/Project/Feature.verse"],
+        ])("in %s, which the check cannot read", (_place, projectVersePath, file) => {
+            const convert = (path: string) => settle(startAbsolute(converterFor(projectVersePath), new LiveDocument(["using { Shop }"], { Shop: { path } }, {}, file)));
 
-            expect((await convert({ "Shop/a.verse": "" })).conversions).toMatchObject([{ isAmbiguous: false, convertedImport: "using { /other@fortnite.com/other/Shop }" }]);
-            expect((await convert({ "Store/a.verse": "" })).conversions).toMatchObject([{ isAmbiguous: true, doubt: "outdated" }]);
+            it.each(["/other@fortnite.com/other/Shop", "/Fortnite.com/Shop"])("writes %s as the compiler gives it", async (path) => {
+                expect((await convert(path)).conversions).toMatchObject([{ isAmbiguous: false, convertedImport: `using { ${path} }` }]);
+            });
+
+            it("asks about a path that ends in another name", async () => {
+                expect((await convert("/other@fortnite.com/other/Store")).conversions).toMatchObject([{ isAmbiguous: true, doubt: "unchecked", possiblePaths: ["/other@fortnite.com/other/Store"] }]);
+            });
         });
 
-        it("asks in a file outside Content, where it cannot check the answer", async () => {
-            const live = new LiveDocument(["using { Shop }"], { Shop: { path: `${PROJECT}/Shop` } }, {}, "C:/Project/Feature.verse");
+        it("writes the path of a module in another plugin, which no list has", async () => {
+            const live = new LiveDocument(["using { /other@fortnite.com/other }", "using { Shop }"], { Shop: { path: "/other@fortnite.com/other/Shop" } });
 
-            expect((await toAbsolute(live)).conversions).toMatchObject([{ isAmbiguous: true, doubt: "unchecked", possiblePaths: [`${PROJECT}/Shop`] }]);
+            expect((await toAbsolute(live)).conversions).toMatchObject([{ isAmbiguous: false, convertedImport: "using { /other@fortnite.com/other/Shop }" }]);
         });
     });
 

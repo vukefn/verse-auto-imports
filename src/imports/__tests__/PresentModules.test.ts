@@ -51,7 +51,7 @@ describe("presentMeanings", () => {
         ["a module in a comment", { "a.verse": "<#\n" + SHOP + "#>\n" }, []],
         ["a folder and a module of one path", { "Shop/a.verse": NOTHING, "a.verse": SHOP }, ["/Shop"]],
         ["two folders around the file", { "Shop/a.verse": NOTHING, "Systems/Shop/a.verse": NOTHING }, ["/Systems/Shop", "/Shop"]],
-        ["an alias in another file", { "Systems/Economy/a.verse": `Shop := import(${PROJECT}/Other/Store)` }, ["/Other/Store"]],
+        ["an alias in another file", { "Systems/Economy/a.verse": `Shop := import(${PROJECT}/Other/Store)`, "Other/Store/a.verse": NOTHING }, ["/Other/Store"]],
         ["the assets that UEFN generated", { "../Digests/mygame-Assets.digest.verse": `# Verse path: ${PROJECT}\n${SHOP}` }, ["/Shop"]],
         ["the assets that UEFN generated before 44.00", { "../Digests/mygame-Assets/Assets.digest.verse": `# Module import path: ${PROJECT}/Shop\n${SHOP}` }, ["/Shop"]],
         ["the assets of another project", { "../Digests/other-Assets.digest.verse": `# Verse path: /other@fortnite.com/other\n${SHOP}` }, []],
@@ -116,8 +116,20 @@ describe("presentMeanings", () => {
         expect((await meaningOf(`using { ${PROJECT}/Other/Near }`, "using { Shop }"))?.others).toEqual(expected.map((name) => `${PROJECT}/Other/Near/${name}`));
     });
 
+    it("does not declare the target of an alias that is gone", async () => {
+        Object.assign(files, { "Other/a.verse": `Near := module:\n    Shop := import(${PROJECT}/Gone)\n` });
+
+        expect((await meaningOf(`using { ${PROJECT}/Other/Near }`, "using { Shop }"))?.modules).toEqual([{ path: `${PROJECT}/Gone`, isDeclared: false }]);
+    });
+
+    it("cannot tell a meaning while the brackets of a file do not match", async () => {
+        Object.assign(files, { "a.verse": "Near := module {\n" });
+
+        expect(await meaningOf("using { Shop }")).toBeUndefined();
+    });
+
     it("follows an alias inside a module", async () => {
-        Object.assign(files, { "Other/a.verse": `Near := module:\n    Shop := import(${PROJECT}/Store)\n` });
+        Object.assign(files, { "Other/a.verse": `Near := module:\n    Shop := import(${PROJECT}/Store)\n`, "Store/a.verse": NOTHING });
 
         expect(await modulesOf(`using { ${PROJECT}/Other/Near }`, "using { Shop }")).toEqual(["/Store"]);
     });

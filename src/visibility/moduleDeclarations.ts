@@ -4,7 +4,7 @@
  * specifier in place. No VS Code dependencies.
  */
 
-import { countBraces, indentOf, maskCommentsAndStrings, scanBraces } from "../utils/verseText";
+import { countBraces, indentOf, maskCommentsAndStrings } from "../utils/verseText";
 
 /**
  * A declaration in any of the three styles a macro body is written in:
@@ -195,22 +195,103 @@ export function findExplicitModuleDeclarations(content: string): ModuleDeclarati
     return declarations;
 }
 
+/** The body that a statement is directly in: a module's, or the file itself. */
+interface Body {
+    /** The names of its module in this file, joined with "/". */
+    chain: string;
+    /** The bracket depth of its statements. */
+    depth: number;
+    /** The indentation of its declaration, which ends a body without braces. */
+    indent: number;
+    isBraced: boolean;
+    /** The indentation of its last statement, undefined until a line below the declaration has one. */
+    memberIndent: number | undefined;
+}
+
 /**
- * The first line of each definition directly in the body of a module, without
- * its indentation. The first of them sets the indentation of all.
+ * The statements directly in the file, at `""`, and directly in each explicit
+ * module, at its names joined with "/". Each is the full text of a definition
+ * with its comments and strings masked. The declaration of a module that has a
+ * body is left out, and its body is an entry of its own.
  *
- * @param searchable The text that has the declaration, with its comments and strings masked.
+ * Indentation is read from the raw text, because the compiler counts a comment
+ * at the start of a line as the line's first character.
+ *
+ * @throws When the brackets do not match, because nothing then says where a body ends.
  */
-export function moduleMemberLines(searchable: string, { bodyStyle, bodyStart, insertionPoint }: ModuleDeclaration): string[] {
-    const isBraced = bodyStyle === "{";
-    const { closedAt } = isBraced ? scanBraces(searchable, bodyStart, searchable.length, 1) : { closedAt: -1 };
-    const [onDeclarationLine, ...below] = searchable.slice(bodyStart, closedAt === -1 ? undefined : closedAt).split(/\r?\n/);
-    const written = below.filter((line) => line.trim() !== "");
-    const declarationIndent = indentOf(searchable, searchable.lastIndexOf("\n", insertionPoint - 1) + 1);
-    const end = isBraced ? -1 : written.findIndex((line) => indentOf(line, 0) <= declarationIndent);
-    const body = end === -1 ? written : written.slice(0, end);
-    const members = body.filter((line) => indentOf(line, 0) === indentOf(body[0], 0));
-    return [onDeclarationLine, ...members].map((line) => line.trim()).filter((line) => line !== "");
+export function moduleStatements(content: string): Map<string, string[]> {
+    const searchable = maskCommentsAndStrings(content);
+    const declarations = new Map(findExplicitModuleDeclarations(content).map((declaration) => [declaration.bodyStart, declaration]));
+    const statements = new Map<string, string[]>([["", []]]);
+    const outer: Body[] = [];
+    let body: Body = { chain: "", depth: 0, indent: 0, isBraced: true, memberIndent: undefined };
+    let depth = 0;
+    let start = 0;
+    let lineStart = 0;
+    // Whether the line is part of the statement above it, such as a class body.
+    let isNested = false;
+
+    const pending = (end: number) => searchable.slice(start, end).trim();
+    const endStatement = (end: number, next = end) => {
+        if (pending(end) !== "") statements.get(body.chain)!.push(pending(end));
+        start = next;
+    };
+    const closeBody = (end: number) => {
+        endStatement(end);
+        body = outer.pop()!;
+        isNested = false;
+    };
+    const startLine = (indent: number) => {
+        while (!body.isBraced && body.depth === depth && indent <= body.indent) closeBody(lineStart);
+        if (body.depth !== depth) return;
+        // A statement beside the declaration can go on below it.
+        body.memberIndent ??= /[:=.]$/.test(pending(lineStart)) ? body.indent : indent;
+        isNested = indent > body.memberIndent;
+        if (isNested) return;
+        endStatement(lineStart);
+        body.memberIndent = indent;
+    };
+
+    for (const line of searchable.split("\n")) {
+        const first = line.trimStart()[0];
+        // A brace on a line of its own opens the body of the statement above it.
+        if (first !== undefined && first !== "{") startLine(indentOf(content, lineStart));
+
+        for (const { 0: token, index } of line.matchAll(/'[^']*'|[()[\]{}:;.]/g)) {
+            const offset = lineStart + index;
+            const declaration = declarations.get(offset + 1);
+            const isAtBodyDepth = depth === body.depth;
+            if ("([{".includes(token)) {
+                depth++;
+            } else if (")]}".includes(token)) {
+                depth--;
+                if (depth < 0) throw new Error("A closing bracket has no opening one");
+                while (body.depth > depth) {
+                    closeBody(offset);
+                    start = offset + 1;
+                }
+            } else if (token === ";" && isAtBodyDepth && !isNested) {
+                while (!body.isBraced && body.memberIndent === undefined) closeBody(offset);
+                endStatement(offset, offset + 1);
+            }
+
+            // The word `module` can stand below the name, but the name is on the first line of its statement.
+            if (declaration && isAtBodyDepth && !pending(declaration.insertionPoint).includes("\n")) {
+                const chain = body.chain === "" ? declaration.name : `${body.chain}/${declaration.name}`;
+                const indent = indentOf(content, content.lastIndexOf("\n", declaration.insertionPoint - 1) + 1);
+                outer.push(body);
+                body = { chain, depth, indent, isBraced: token === "{", memberIndent: undefined };
+                start = offset + 1;
+                isNested = false;
+                if (!statements.has(chain)) statements.set(chain, []);
+            }
+        }
+        lineStart += line.length + 1;
+    }
+
+    if (depth > 0) throw new Error("An opening bracket has no closing one");
+    endStatement(searchable.length);
+    return statements;
 }
 
 /**

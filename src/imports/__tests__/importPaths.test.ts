@@ -1,17 +1,5 @@
 import * as path from "path";
-import {
-    contentPlace,
-    isProjectContent,
-    definitionPath,
-    definitionPathsIn,
-    firstUnlexableSegment,
-    isInProject,
-    nameInPath,
-    namesSameModule,
-    pathSegments,
-    referenceSegments,
-    relativeReference,
-} from "../importPaths";
+import { contentPlace, definitionPath, definitionPathsIn, firstUnlexableSegment, isInProject, nameInPath, namesSameModule, pathSegments, referenceSegments, relativeReference } from "../importPaths";
 
 const PROJECT = "/mygame@fortnite.com/mygame";
 
@@ -98,27 +86,28 @@ describe("relativeReference", () => {
     });
 });
 
-describe("contentPlace and isProjectContent", () => {
+describe("contentPlace", () => {
     const ROOT = path.resolve("/work/Project");
-    const directoryOf = (workspace: string, file: string, rootPlugin: string | null) => {
-        const place = contentPlace(path.join(ROOT, workspace), path.join(ROOT, file));
-        return place && { directory: place.directory, isOwn: isProjectContent(place.contentFolder, path.join(ROOT, workspace), rootPlugin) };
-    };
 
-    it.each<[string, string, string | null, { directory: string; isOwn: boolean } | null]>([
-        ["", "Content/a.verse", null, { directory: "", isOwn: true }],
-        ["", "Content/Systems/Shop/a.verse", null, { directory: "Systems/Shop", isOwn: true }],
-        ["", "Content/Systems/Content/a.verse", null, { directory: "Systems/Content", isOwn: true }],
+    it.each<[string, string, string | null, [string, string] | null]>([
+        ["", "Content/a.verse", null, ["Content", ""]],
+        ["", "Content/Systems/Shop/a.verse", null, ["Content", "Systems/Shop"]],
+        ["", "Content/Systems/Content/a.verse", null, ["Content", "Systems/Content"]],
         ["", "a.verse", null, null],
-        ["", "Plugins/MyGame/Content/Systems/a.verse", "MyGame", { directory: "Systems", isOwn: true }],
-        ["", "Plugins/Other/Content/Systems/a.verse", "MyGame", { directory: "Systems", isOwn: false }],
-        ["", "Plugins/MyGame/Content/a.verse", null, { directory: "", isOwn: false }],
+        ["", "Systems/Content/a.verse", null, null],
+        ["", "Plugins/MyGame/Content/Systems/a.verse", "MyGame", ["Plugins/MyGame/Content", "Systems"]],
+        ["", "Plugins/Other/Content/Systems/a.verse", "MyGame", null],
+        ["", "Plugins/MyGame/Content/a.verse", null, null],
         ["", "../Elsewhere/Content/a.verse", null, null],
-        ["Content", "Content/Systems/a.verse", null, { directory: "Systems", isOwn: true }],
-        ["Plugins/MyGame/Content", "Plugins/MyGame/Content/Systems/a.verse", null, { directory: "Systems", isOwn: true }],
-        ["Plugins/MyGame/Content", "Plugins/MyGame/Content/Systems/a.verse", "MyGame", { directory: "Systems", isOwn: true }],
-        ["Plugins/Other/Content", "Plugins/Other/Content/Systems/a.verse", "MyGame", { directory: "Systems", isOwn: false }],
+        ["Content", "Content/Systems/a.verse", null, ["Content", "Systems"]],
+        ["Plugins/MyGame/Content", "Plugins/MyGame/Content/Systems/a.verse", null, ["Plugins/MyGame/Content", "Systems"]],
+        ["Plugins/MyGame/Content", "Plugins/MyGame/Content/Systems/a.verse", "MyGame", ["Plugins/MyGame/Content", "Systems"]],
+        ["Plugins/Other/Content", "Plugins/Other/Content/Systems/a.verse", "MyGame", null],
+        ["Plugins/MyGame", "Plugins/MyGame/Content/Systems/a.verse", "MyGame", ["Plugins/MyGame/Content", "Systems"]],
+        ["Plugins/Other", "Plugins/Other/Content/Systems/a.verse", "MyGame", null],
     ])("in the workspace folder '%s', places %s with root plugin %s", (workspace, file, rootPlugin, expected) => {
-        expect(directoryOf(workspace, file, rootPlugin)).toEqual(expected);
+        const place = contentPlace(path.join(ROOT, workspace), path.join(ROOT, file), rootPlugin);
+
+        expect(place).toEqual(expected && { contentFolder: path.join(ROOT, expected[0]), directory: expected[1] });
     });
 });

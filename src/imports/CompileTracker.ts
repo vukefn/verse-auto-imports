@@ -35,6 +35,11 @@ export class CompileTracker implements vscode.Disposable {
         }
     }
 
+    /** Whether a compile ended after the last edit. */
+    isCurrent(): boolean {
+        return !this.isCompileDue;
+    }
+
     dispose(): void {
         this.subscriptions.forEach((subscription) => subscription.dispose());
     }

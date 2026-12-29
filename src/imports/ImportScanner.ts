@@ -1366,7 +1366,13 @@ export function allUsingPaths(lines: string[]): string[] {
  * The qualifier is admitted on the same terms: nothing checks it here.
  */
 const MODULE_ALIAS_STATEMENT =
-    /^(?:\([^()]*:\)\s*)?([A-Za-z_][A-Za-z0-9_]*(?:'[^']*')?)(?:\s*<[^<>\n]+>)*\s*:=\s*import\s*(?:\(\s*(\/(?:[^\s()[\]']|'[^']*')*)\s*\)|\[\s*(\/(?:[^\s()[\]']|'[^']*')*)\s*\])$/;
+    /^(?:\([^()]*:\)\s*)?([A-Za-z_][A-Za-z0-9_]*(?:'[^']*')?)(?:\s*<[^<>]+>)*\s*:=\s*import\s*(?:\(\s*(\/(?:[^\s()[\]']|'[^']*')*)\s*\)|\[\s*(\/(?:[^\s()[\]']|'[^']*')*)\s*\])$/;
+
+/** The module alias that a statement without comments declares, with the path as written. */
+export function moduleAliasIn(statement: string): { name: string; path: string } | undefined {
+    const match = statement.trim().match(MODULE_ALIAS_STATEMENT);
+    return match ? { name: match[1], path: match[2] ?? match[3] } : undefined;
+}
 
 /**
  * The names a file binds to a module with `Name := import(/Path)`, at column 0,
@@ -1417,9 +1423,9 @@ export function scanModuleAliases(lines: string[]): Map<string, string> {
             continue;
         }
         for (const { text: statement } of splitOutsideQuotes(classifications[i].codeOutsideLiterals, ";")) {
-            const match = statement.trim().match(MODULE_ALIAS_STATEMENT);
-            if (match) {
-                aliases.set(match[1], match[2] ?? match[3]);
+            const alias = moduleAliasIn(statement);
+            if (alias) {
+                aliases.set(alias.name, alias.path);
             }
         }
     }

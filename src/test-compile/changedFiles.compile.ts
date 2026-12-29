@@ -14,7 +14,12 @@ const oldFile = (folder: string) => `${folder}/${folder}Old/old.verse`;
 const newFile = (folder: string) => `${folder}/${folder}New/new.verse`;
 
 const MODULES: VerseSources = Object.assign(
-    { "Renamed/Before/before.verse": lines("RenamedCount<public>:int = 1"), "Left/Behind/behind.verse": lines("LeftCount<public>:int = 1") },
+    {
+        "Renamed/Before/before.verse": lines("RenamedCount<public>:int = 1"),
+        "Left/Behind/behind.verse": lines("LeftCount<public>:int = 1"),
+        "Aliased/Target/target.verse": lines("AliasedCount<public>:int = 1"),
+        "Aliased/alias.verse": lines(`TargetAlias<public> := import(${PROJECT}/Aliased/Target)`),
+    },
     ...FOLDERS.map((folder) => ({ [oldFile(folder)]: shelfOf(folder), [newFile(folder)]: other(folder, "New"), [`${folder}/${folder}Old/rest.verse`]: other(folder, "Rest") })),
 );
 
@@ -117,6 +122,14 @@ const CASES: ConversionCase[] = [
         text: lines("using { Before }"),
         offered: [`${PROJECT}/Renamed/Before`],
         errorCodes: [3506],
+    },
+    {
+        name: "an alias of a folder that was renamed, whose old path the user has to confirm",
+        to: "absolute",
+        folder: "Aliased",
+        change: async (live) => live.renameFolder("Aliased/Target", "Aliased/Renamed"),
+        text: lines("using { TargetAlias }"),
+        offered: [`${PROJECT}/Aliased/Target`],
     },
     {
         name: "a folder that was renamed",

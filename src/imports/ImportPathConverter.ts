@@ -5,7 +5,7 @@ import { askCompiler, CompilerAnswer, CompilerError, compilerErrors, isCompilerA
 import { CompileTracker } from "./CompileTracker";
 import { editFailureReason } from "./EditOutcome";
 import { ImportFormatter } from "./ImportFormatter";
-import { contentPlace, definitionPathsIn, firstUnlexableSegment, isInProject, isProjectContent, nameInPath, namesSameModule, pathSegments, referenceSegments } from "./importPaths";
+import { contentPlace, definitionPathsIn, firstUnlexableSegment, isInProject, nameInPath, namesSameModule, pathSegments, referenceSegments } from "./importPaths";
 import { ConvertibleImport, LINE_SPLIT, scanConvertibleImports, scanModuleAliases } from "./ImportScanner";
 import { LineTracker } from "./LineTracker";
 import { presentMeanings, PresentMeaning, PresentMeanings } from "./PresentModules";
@@ -220,13 +220,9 @@ export class ImportPathConverter implements vscode.Disposable {
 
         await this.compileTracker.whenCompiled(COMPILE_TIMEOUT_MS);
 
-        const knownPlace = await this.placeOf(document.uri);
-        let place = knownPlace;
+        const place = await this.placeOf(document.uri);
         const symbols = new SymbolLookup(SYMBOL_LOOKUP_LIMIT_MS);
-        const readFiles = () => {
-            place = typeof knownPlace === "string" ? (this.placeByAnswers(document.uri, answers) ?? knownPlace) : knownPlace;
-            return this.meaningsNow(document, relative, place, symbols);
-        };
+        const readFiles = () => this.meaningsNow(document, relative, place, symbols);
         const positions = () => this.positionsOf(document, relative);
         // A name that reaches nothing has an error, so silence without any error
         // means that the server is still starting.
@@ -241,11 +237,18 @@ export class ImportPathConverter implements vscode.Disposable {
         // The files can be newer than the compile. A path or an error is then the
         // one for the text before it, and another compile can follow.
         let meanings = await readFiles();
+        const doubtOf = (form: AbsolutePaths, i: number): ImportConversionResult["doubt"] => {
+            const meaning = meanings[i];
+            if (typeof place === "string" || (meaning && isOfOtherPlugin(form, meaning, place))) {
+                return this.compileTracker.isCurrent() && this.endsInReference(form.paths[0], relative[i].statement) ? undefined : "unchecked";
+            }
+            if (!meaning) return "unchecked";
+            return agrees(form, meaning, place) ? undefined : "outdated";
+        };
         const canBeOld = (answer: CompilerAnswer, i: number) => {
             if (isGone(relative[i])) return false;
             const form = this.absoluteForm(relative[i].statement, answer);
-            const meaning = meanings[i];
-            return "reason" in form || (meaning !== undefined && !agrees(form, meaning, place));
+            return "reason" in form || doubtOf(form, i) !== undefined;
         };
         if (answers.some((answer, i) => isDecided(answer) && canBeOld(answer, i))) {
             const second = await askCompiler(
@@ -267,15 +270,9 @@ export class ImportPathConverter implements vscode.Disposable {
                 report.declined.push({ originalImport, reason: outcome.reason });
                 return;
             }
-            const meaning = meanings[i];
-            let doubt: ImportConversionResult["doubt"];
-            if (!meaning) {
-                doubt = "unchecked";
-            } else if (!agrees(outcome, meaning, place)) {
-                doubt = "outdated";
-            }
+            const doubt = doubtOf(outcome, i);
             const isAmbiguous = outcome.isAmbiguous || doubt !== undefined;
-            const paths = meaning && doubt ? pathsToConfirm(outcome, meaning, place) : outcome.paths;
+            const paths = doubt === "outdated" && typeof place !== "string" ? pathsToConfirm(outcome, meanings[i]!, place) : outcome.paths;
             report.conversions.push({
                 originalImport,
                 convertedImport: isAmbiguous ? "" : this.restate(originalImport, paths[0]),
@@ -294,6 +291,13 @@ export class ImportPathConverter implements vscode.Disposable {
         if (typeof place === "string") return imports.map(() => undefined);
         const references = () => imports.map(({ statement, line }) => ({ reference: this.extractPathFromImport(statement), line: this.lineOf(document, statement, line) }));
         return presentMeanings(document, references, place.scopePath, place.project, symbols);
+    }
+
+    /** Whether the last segments of an absolute path are the ones that a relative import names. */
+    private endsInReference(path: string, importStatement: string): boolean {
+        const names = referenceSegments(this.extractPathFromImport(importStatement)).map(({ text }) => text);
+        const tail = pathSegments(path).slice(-names.length);
+        return names.length === tail.length && names.every((name, i) => name === tail[i]);
     }
 
     /** The paths a relative import can mean by the compiler's answer, or why there is none to write. */
@@ -417,23 +421,10 @@ export class ImportPathConverter implements vscode.Disposable {
         if (!versePath) return "No .uefnproject file was found for this file.";
 
         const workspaceFolder = vscode.workspace.getWorkspaceFolder(documentUri)?.uri.fsPath;
-        const content = workspaceFolder === undefined ? null : contentPlace(workspaceFolder, documentUri.fsPath);
-        if (!content || !isProjectContent(content.contentFolder, workspaceFolder!, await this.projectPathHandler.getRootPluginName(documentUri))) {
-            return "This file is not in the project's Content folder.";
-        }
-        return toPlace(versePath, content);
-    }
-
-    /**
-     * Where a file is by the compiler's answers for its imports, for a file of
-     * which the project is not known. A Content folder has a path of two names,
-     * and an answer that is in another package fails the check of the files.
-     */
-    private placeByAnswers(documentUri: vscode.Uri, answers: readonly CompilerAnswer[]): Place | undefined {
-        const workspaceFolder = vscode.workspace.getWorkspaceFolder(documentUri);
-        const content = workspaceFolder && contentPlace(workspaceFolder.uri.fsPath, documentUri.fsPath);
-        const answered = answers.find(({ path }) => path !== null && !isEpicPath(path))?.path;
-        return content && answered ? toPlace(`/${pathSegments(answered).slice(0, 2).join("/")}`, content) : undefined;
+        const content = workspaceFolder === undefined ? null : contentPlace(workspaceFolder, documentUri.fsPath, await this.projectPathHandler.getRootPluginName(documentUri));
+        if (!content) return "This file is not in the project's Content folder.";
+        const { contentFolder, directory } = content;
+        return { scopePath: [versePath, ...directory.split("/").filter((folder) => folder !== "")].join("/"), project: { versePath, contentFolder } };
     }
 
     /** `importStatement` with another path, in the style the author wrote. */
@@ -518,13 +509,8 @@ function toLineReplacement({ originalImport, convertedImport, line }: ImportConv
     return { from: originalImport, to: comment ? `${convertedImport} ${comment}` : convertedImport, line };
 }
 
-function toPlace(versePath: string, { contentFolder, directory }: { contentFolder: string; directory: string }): Place {
-    return { scopePath: [versePath, ...directory.split("/").filter((folder) => folder !== "")].join("/"), project: { versePath, contentFolder } };
-}
-
 /** Whether the present files give an import the same modules as the compiler. */
-function agrees(form: AbsolutePaths, meanings: PresentMeanings, place: Place | string): boolean {
-    if (typeof place === "string") return false;
+function agrees(form: AbsolutePaths, meanings: PresentMeanings, place: Place): boolean {
     const { paths, isAmbiguous } = form;
     const { versePath } = place.project;
     const isSame = (a: string, b: string) => namesSameModule(a, b, versePath);
@@ -541,12 +527,12 @@ function agrees(form: AbsolutePaths, meanings: PresentMeanings, place: Place | s
 /**
  * What the user can pick from when the compiler and the present files do not
  * agree: what the files give, and the compiler's paths when they give nothing.
- * A path in a third package stays too, because the file itself can be in it.
+ * A path in another plugin stays too, because the check cannot see into one.
  */
-function pathsToConfirm(form: AbsolutePaths, meanings: PresentMeanings, place: Place | string): string[] {
+function pathsToConfirm(form: AbsolutePaths, meanings: PresentMeanings, place: Place): string[] {
     const present = modulesIn(meanings, form, place).filter((module) => module.isDeclared && isWritable(module));
-    if (present.length === 0 || typeof place === "string") return form.paths;
-    const elsewhere = form.paths.filter((candidate) => !isInProject(candidate, place.project.versePath) && !isEpicPath(candidate));
+    if (present.length === 0) return form.paths;
+    const elsewhere = form.paths.filter((candidate) => isInOtherPlugin(candidate, place));
     return [...new Set([...present.map((module) => module.path), ...elsewhere])];
 }
 
@@ -555,8 +541,17 @@ function pathsToConfirm(form: AbsolutePaths, meanings: PresentMeanings, place: P
  * project they come from the server's list, which holds more than modules, and
  * a definition there does not change.
  */
-function modulesIn({ modules }: PresentMeanings, { dropped }: AbsolutePaths, place: Place | string): PresentMeaning[] {
-    return modules.filter((module) => module.path !== dropped || (typeof place !== "string" && isInProject(module.path, place.project.versePath)));
+function modulesIn({ modules }: PresentMeanings, { dropped }: AbsolutePaths, place: Place): PresentMeaning[] {
+    return modules.filter((module) => module.path !== dropped || isInProject(module.path, place.project.versePath));
+}
+
+/** Whether the compiler alone can say what an import means, because it names a module of another plugin and nothing in the present files. */
+function isOfOtherPlugin(form: AbsolutePaths, meanings: PresentMeanings, place: Place): boolean {
+    return modulesIn(meanings, form, place).length === 0 && form.paths.every((candidate) => isInOtherPlugin(candidate, place));
+}
+
+function isInOtherPlugin(versePath: string, { project }: Place): boolean {
+    return !isInProject(versePath, project.versePath) && !isEpicPath(versePath);
 }
 
 function isEpicPath(path: string): boolean {

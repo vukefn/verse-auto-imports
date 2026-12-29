@@ -1,4 +1,6 @@
-import { findExplicitModuleDeclarations, moduleMemberLines } from "../moduleDeclarations";
+import * as fs from "fs";
+import * as path from "path";
+import { findExplicitModuleDeclarations, moduleStatements } from "../moduleDeclarations";
 
 describe("findExplicitModuleDeclarations", () => {
     it("finds the colon form", () => {
@@ -185,15 +187,40 @@ describe("findExplicitModuleDeclarations", () => {
     });
 });
 
-describe("moduleMemberLines", () => {
-    it.each([
-        ["a colon body, up to the next line at its own indentation", "A := module:\n    X:int = 1\n\n    c := class:\n        Y:int = 1\nZ:int = 1\n", ["X:int = 1", "c := class:"]],
-        ["a braced body, up to its brace", "A := module {\n    X:int = 1\n    c := class { Y:int = 1 }\n}\nZ:int = 1\n", ["X:int = 1", "c := class { Y:int = 1 }"]],
-        ["a body on the line of the declaration", "A := module { X:int = 1 }\nZ:int = 1\n", ["X:int = 1"]],
-        ["the dotted form", "A := module. X:int = 1\nZ:int = 1\n", ["X:int = 1"]],
-        ["an empty body", "A := module {}\n", []],
-        ["a body without its closing brace", "A := module {\n    X:int = 1\n", ["X:int = 1"]],
-    ])("reads %s", (_name, content, members) => {
-        expect(moduleMemberLines(content, findExplicitModuleDeclarations(content)[0])).toEqual(members);
+describe("moduleStatements", () => {
+    it.each<[string, string, Record<string, string[]>]>([
+        ["a colon body", "A := module:\n    X:int = 1\n\n    c := class:\n        Y:int = 1\nZ:int = 1\n", { "": ["Z:int = 1"], A: ["X:int = 1", "c := class:\n        Y:int = 1"] }],
+        [
+            "a braced body without indentation",
+            "A := module\n{\nX:int = 1\nB := module { Y:int = 1; Z:int = 2 }\n}\nW:int = 1\n",
+            { "": ["W:int = 1"], A: ["X:int = 1"], "A/B": ["Y:int = 1", "Z:int = 2"] },
+        ],
+        ["the dotted form, which a semicolon ends", "A := module. X:int = 1; Y:int = 2\n", { "": ["Y:int = 2"], A: ["X:int = 1"] }],
+        ["a dotted chain with a body below", "A := module. B := module:\n    X:int = 1\nY:int = 1\n", { "": ["Y:int = 1"], A: [], "A/B": ["X:int = 1"] }],
+        ["a class body below a statement beside the declaration", "A := module { c := class:\n    X:int = 1\n}\n", { "": [], A: ["c := class:\n    X:int = 1"] }],
+        ["both parts of a module", "A := module { X:int = 1 }\nA := module { Y:int = 1 }\n", { "": [], A: ["X:int = 1", "Y:int = 1"] }],
+        ["semicolons inside brackets", "s := struct { X:int = 0; Y:int = 0 }; Z:int = 1\n", { "": ["s := struct { X:int = 0; Y:int = 0 }", "Z:int = 1"] }],
+        ["brackets that end left of the body", "A := module:\n    X:[]int = array{\n1}\n    Y:int = 1\n", { "": [], A: ["X:[]int = array{\n1}", "Y:int = 1"] }],
+        ["a value on the next line", "X :=\n    import(\n        /P/Y)\nZ:int = 1\n", { "": ["X :=\n    import(\n        /P/Y)", "Z:int = 1"] }],
+        ["a module on the line below its name", "A :=\n    module:\n        X:int = 1\nY:int = 1\n", { "": ["Y:int = 1"], A: ["X:int = 1"] }],
+        ["a comment that takes a line out of the body", "A := module:\n    X:int = 1\n<# n #>    Y:int = 1\n", { "": ["Y:int = 1"], A: ["X:int = 1"] }],
+        ["a bracket in a quoted name", "X'(':int = 1\nY:int = 1\n", { "": ["X'(':int = 1", "Y:int = 1"] }],
+    ])("reads %s", (_name, content, expected) => {
+        expect(Object.fromEntries(moduleStatements(content))).toEqual(expected);
+        expect(Object.fromEntries(moduleStatements(content.replace(/\n/g, "\r\n")))).toEqual(JSON.parse(JSON.stringify(expected).replace(/\\n/g, "\\r\\n")));
+    });
+
+    it.each(["A := module {\n    X:int = 1\n", "A := module { X:int = 1 }}\n", "F(X:int\n"])("gives no answer when the brackets do not match: %j", (content) => {
+        expect(() => moduleStatements(content)).toThrow("bracket");
+    });
+
+    it("finds every module of Epic's digests", () => {
+        const digests = path.join(__dirname, "..", "..", "..", "test-fixtures", "digests");
+        for (const digest of fs.readdirSync(digests).filter((file) => file.endsWith(".verse"))) {
+            const content = fs.readFileSync(path.join(digests, digest), "utf8");
+            const declared = new Set(findExplicitModuleDeclarations(content).map(({ chain }) => chain.join("/")));
+
+            expect([...moduleStatements(content).keys()].filter((module) => module !== "").sort()).toEqual([...declared].sort());
+        }
     });
 });
