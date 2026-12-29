@@ -11,7 +11,7 @@ const DIGEST_NAMES = ["Fortnite", "Verse", "UnrealEngine"] as const;
 /** The Verse path of the test project, which its `Content` folder answers to. */
 export const PROJECT_VERSE_PATH = "/vukefn@fortnite.com/CompileTest";
 
-const PROJECT_NAME = "CompileTest";
+export const PROJECT_NAME = "CompileTest";
 
 /** The packages each built-in digest compiles against. */
 const DIGEST_DEPENDENCIES: Record<(typeof DIGEST_NAMES)[number], string[]> = {
@@ -25,6 +25,8 @@ export type VerseSources = Readonly<Record<string, string>>;
 
 /** A Verse project on disk, laid out as UEFN writes one. */
 export interface VerseProject {
+    /** The folder of the `.uefnproject` file. It is in a folder called Plugins and has another name than the root plugin, which is the hardest place for a project to be told from a plugin. */
+    projectDirectory: string;
     contentFolder: string;
     /** What UEFN generates for the project's assets. */
     assetsDigestFile: string;
@@ -50,7 +52,8 @@ export async function withVerseProject<T>(sources: VerseSources, assetsDigest: s
 }
 
 function writeProject(root: string, sources: VerseSources, assetsDigest: string): VerseProject {
-    const contentFolder = path.join(root, "Content");
+    const projectDirectory = path.join(root, "Plugins", `${PROJECT_NAME}Copy`);
+    const contentFolder = path.join(projectDirectory, "Content");
     const assetsFolder = path.join(root, "Digests", `${PROJECT_NAME}-Assets`);
     const digestFolder = path.join(root, "Digests", "BuiltIn");
     const projectFolder = path.join(root, "vproject");
@@ -82,6 +85,7 @@ function writeProject(root: string, sources: VerseSources, assetsDigest: string)
     fs.writeFileSync(path.join(projectFolder, `${PROJECT_NAME}.vproject`), JSON.stringify({ packages, maxNumPersistentVars: 6 }, null, 4));
 
     return {
+        projectDirectory,
         contentFolder,
         assetsDigestFile,
         workspaceFolders: [
