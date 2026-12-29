@@ -82,7 +82,7 @@ describe("reads are scoped to the document they decide about", () => {
 
     it("provideCodeActions asks for the edited document's configuration", async () => {
         const importHandler = { extractImportSuggestions: jest.fn().mockResolvedValue([]) } as unknown as ImportHandler;
-        const provider = new ImportCodeActionProvider(vscode.window.createOutputChannel("test"), importHandler);
+        const provider = new ImportCodeActionProvider(importHandler);
 
         await provider.provideCodeActions(
             makeDocument(),
@@ -110,7 +110,7 @@ describe("reads are scoped to the document they decide about", () => {
         ["organizeImports", (editor: ImportDocumentEditor, document: vscode.TextDocument) => editor.organizeImports(document, [])],
         ["computeEmptyLinesAfterImportsEdits", async (editor: ImportDocumentEditor, document: vscode.TextDocument) => void editor.computeEmptyLinesAfterImportsEdits(document)],
     ])("%s asks for the edited document's configuration", async (_name, run) => {
-        const editor = new ImportDocumentEditor(vscode.window.createOutputChannel("test"), new ImportFormatter());
+        const editor = new ImportDocumentEditor(new ImportFormatter());
 
         await run(editor, makeDocument());
 
@@ -129,7 +129,7 @@ describe("reads are scoped to the document they decide about", () => {
                 extractImportSuggestions: jest.fn().mockResolvedValue([]),
                 addImportsToDocument: jest.fn().mockResolvedValue(1),
             } as unknown as ImportHandler;
-            const handler = new DiagnosticsHandler(vscode.window.createOutputChannel("test"), importHandler, () => false);
+            const handler = new DiagnosticsHandler(importHandler, () => false);
             handler.setDelay(10);
 
             await handler.handle(makeDocument());
@@ -232,7 +232,7 @@ describe("the status menu drives its toggles through the registered commands", (
         getConfiguration.mockReturnValue(config);
         (vscode.window.showQuickPick as jest.Mock).mockImplementation(async (items: Array<{ label: string; action?: () => Promise<void> }>) => items.find((item) => item.label.includes(label)));
 
-        await new StatusBarHandler(vscode.window.createOutputChannel("test")).showMenu();
+        await new StatusBarHandler().showMenu();
         return config;
     }
 

@@ -1,5 +1,6 @@
 import { StatusBarHandler } from "../StatusBarHandler";
 import * as vscode from "vscode";
+import { logger } from "../../utils";
 
 describe("StatusBarHandler snooze timer lifecycle", () => {
     beforeEach(() => {
@@ -13,8 +14,7 @@ describe("StatusBarHandler snooze timer lifecycle", () => {
     });
 
     function makeHandler(): StatusBarHandler {
-        const outputChannel = vscode.window.createOutputChannel("test");
-        return new StatusBarHandler(outputChannel);
+        return new StatusBarHandler();
     }
 
     it("runs exactly one interval while snoozed", () => {
@@ -71,8 +71,7 @@ describe("StatusBarHandler snooze state", () => {
     });
 
     function makeHandler(): StatusBarHandler {
-        const outputChannel = vscode.window.createOutputChannel("test");
-        return new StatusBarHandler(outputChannel);
+        return new StatusBarHandler();
     }
 
     function updateMock(): jest.Mock {
@@ -156,7 +155,7 @@ describe("StatusBarHandler teardown", () => {
     });
 
     it("disposes the configuration listener", () => {
-        const handler = new StatusBarHandler(vscode.window.createOutputChannel("test"));
+        const handler = new StatusBarHandler();
 
         const registrations = (vscode.workspace.onDidChangeConfiguration as jest.Mock).mock.results;
         expect(registrations).toHaveLength(1);
@@ -189,7 +188,7 @@ describe("StatusBarHandler display", () => {
     }
 
     function makeItem(): { handler: StatusBarHandler; item: ItemSurface } {
-        const handler = new StatusBarHandler(vscode.window.createOutputChannel("test"));
+        const handler = new StatusBarHandler();
         const item = (vscode.window.createStatusBarItem as jest.Mock).mock.results[0].value as ItemSurface;
         return { handler, item };
     }
@@ -242,7 +241,7 @@ describe("StatusBarHandler acknowledgment surfaces", () => {
     });
 
     function makeHandler(): StatusBarHandler {
-        return new StatusBarHandler(vscode.window.createOutputChannel("test"));
+        return new StatusBarHandler();
     }
 
     function statusBarTexts(): string[] {
@@ -283,6 +282,16 @@ describe("StatusBarHandler acknowledgment surfaces", () => {
     function pickItemByDescription(prefix: string): void {
         (vscode.window.showQuickPick as jest.Mock).mockImplementation(async (items: ActionItem[]) => items.find((item) => item.description?.startsWith(prefix)));
     }
+
+    it("opens the user log channel from the View Output Logs row", async () => {
+        const showUserChannel = jest.spyOn(logger, "showUserChannel");
+        (vscode.window.showQuickPick as jest.Mock).mockImplementation(async (items: vscode.QuickPickItem[]) => items.find((item) => item.label.includes("View Output Logs")));
+
+        await makeHandler().showMenu();
+
+        expect(showUserChannel).toHaveBeenCalledTimes(1);
+        showUserChannel.mockRestore();
+    });
 
     it("confirms a grouping menu pick in the status bar, not a toast", async () => {
         pickItemByDescription("Digest imports");

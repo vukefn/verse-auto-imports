@@ -28,7 +28,7 @@ export class StatusBarHandler {
     private snoozeInterval: NodeJS.Timeout | null = null;
     private readonly configListener: vscode.Disposable;
 
-    constructor(private outputChannel: vscode.OutputChannel) {
+    constructor() {
         this.statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, STATUS_BAR_PRIORITY);
         // Clicking the item invokes this id, which CommandsHandler registers.
         // The registration is pinned by the integration suite, this literal by
@@ -279,7 +279,7 @@ export class StatusBarHandler {
             label: "$(output) View Output Logs",
             description: "Open extension output channel",
             action: () => {
-                this.outputChannel.show();
+                logger.showUserChannel();
             },
         });
 

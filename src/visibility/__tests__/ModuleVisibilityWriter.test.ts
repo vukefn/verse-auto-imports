@@ -131,7 +131,7 @@ const writer = (rootPluginName: string | null = null): ModuleVisibilityWriter =>
         getRootPluginName: jest.fn().mockResolvedValue(rootPluginName),
         getProjectFileDirectory: jest.fn().mockResolvedValue(null),
     } as unknown as ProjectPathHandler;
-    return new ModuleVisibilityWriter({} as vscode.OutputChannel, handler);
+    return new ModuleVisibilityWriter(handler);
 };
 
 /** The operations of the edit that was applied, or [] when none was. */
@@ -451,7 +451,7 @@ describe("ModuleVisibilityWriter", () => {
             getProjectFileDirectory: jest.fn().mockResolvedValue(null),
         } as unknown as ProjectPathHandler;
 
-        await new ModuleVisibilityWriter({} as vscode.OutputChannel, handler).makeModulePublic(REQUEST);
+        await new ModuleVisibilityWriter(handler).makeModulePublic(REQUEST);
 
         expect(vscode.workspace.applyEdit).not.toHaveBeenCalled();
         expect(vscode.window.showWarningMessage).toHaveBeenCalledWith(expect.stringContaining(".uefnproject"));

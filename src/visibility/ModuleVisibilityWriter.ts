@@ -59,10 +59,7 @@ interface UnreadableFile {
  * rather than a no-op - see resolveVisibility for the two rules that avoid it.
  */
 export class ModuleVisibilityWriter {
-    constructor(
-        private readonly outputChannel: vscode.OutputChannel,
-        private readonly projectPathHandler: ProjectPathHandler,
-    ) {}
+    constructor(private readonly projectPathHandler: ProjectPathHandler) {}
 
     /**
      * Puts the `<public>` declarations that make the requested module
