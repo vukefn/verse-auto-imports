@@ -3,7 +3,7 @@ import * as vscode from "vscode";
 import { logger, activeResource, settingsFor, writeSetting } from "../utils";
 import { DiagnosticsHandler, importCount } from "../diagnostics";
 import { ConversionReport, DeclinedConversion, EditFailure, editFailureReason, ImportConversionResult, ImportHandler, ImportPathConverter, ImportCodeLensProvider, readUnchanged } from "../imports";
-import { StatusBarHandler } from "../ui";
+import { SNOOZE_MINUTES, StatusBarHandler } from "../ui";
 import { ModuleVisibilityRequest, ModuleVisibilityWriter } from "../visibility";
 import { DiagnosticPosition, QualifiedNameReplacement } from "../types";
 
@@ -26,7 +26,6 @@ type CommandEntry = [string, (...args: any[]) => any];
  */
 export class CommandsHandler {
     private static readonly STATUS_MESSAGE_DURATION_MS = 3000;
-    private static readonly SNOOZE_DURATION_MINUTES = 5;
 
     constructor(private readonly deps: CommandsDependencies) {}
 
@@ -316,7 +315,7 @@ export class CommandsHandler {
     }
 
     async showStatusMenu(): Promise<void> {
-        await this.deps.statusBarHandler.showMenu();
+        this.deps.statusBarHandler.showMenu();
     }
 
     private toggleCommands(): CommandEntry[] {
@@ -381,7 +380,7 @@ export class CommandsHandler {
     }
 
     async snoozeAutoImport(): Promise<void> {
-        this.deps.statusBarHandler.startSnooze(CommandsHandler.SNOOZE_DURATION_MINUTES);
+        this.deps.statusBarHandler.startSnooze(SNOOZE_MINUTES);
     }
 
     async cancelSnooze(): Promise<void> {
