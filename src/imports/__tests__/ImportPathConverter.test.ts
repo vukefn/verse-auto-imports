@@ -554,7 +554,7 @@ describe("ImportPathConverter with the compiler's answers", () => {
                 await jest.advanceTimersByTimeAsync(1_000);
                 live.editOther();
 
-                expect((await settle(conversion)).conversions).toMatchObject([{ isAmbiguous: true, possiblePaths: ["/Fortnite.com/UI"] }]);
+                expect((await settle(conversion)).conversions).toMatchObject([{ isAmbiguous: true, canBeOutdated: true, possiblePaths: ["/Fortnite.com/UI"] }]);
             });
 
             it("lets the user confirm the path when the server has not read a file on the disk", async () => {
@@ -562,7 +562,7 @@ describe("ImportPathConverter with the compiler's answers", () => {
                 await jest.advanceTimersByTimeAsync(0);
                 makeUnreadFile();
 
-                expect((await settle(startAbsolute(converter, live))).conversions).toMatchObject([{ isAmbiguous: true, possiblePaths: ["/Fortnite.com/UI"] }]);
+                expect((await settle(startAbsolute(converter, live))).conversions).toMatchObject([{ isAmbiguous: true, canBeOutdated: true, possiblePaths: ["/Fortnite.com/UI"] }]);
             });
 
             it("lets the user confirm the path when no compile shows up", async () => {
@@ -570,7 +570,7 @@ describe("ImportPathConverter with the compiler's answers", () => {
                 live.publishes = false;
                 live.insertLines(1, "# note");
 
-                expect((await settle(startAbsolute(converter, live))).conversions).toMatchObject([{ isAmbiguous: true, possiblePaths: ["/Fortnite.com/UI"] }]);
+                expect((await settle(startAbsolute(converter, live))).conversions).toMatchObject([{ isAmbiguous: true, canBeOutdated: true, possiblePaths: ["/Fortnite.com/UI"] }]);
             });
         });
 

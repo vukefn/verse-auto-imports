@@ -101,6 +101,8 @@ export class CompileTracker implements vscode.Disposable {
     /** Records what makes the server compile, but changes no meaning. */
     private recordTrigger(): void {
         if (this.run && this.isRunning()) {
+            // After a syntax error with nothing due, the server was idle until now.
+            if (this.hasSyntaxError && !this.isAnotherDue) this.run.since = Date.now();
             this.isAnotherDue = true;
             // Also when the expected compile does not run, one starts now.
             this.run.isCertain = true;
@@ -135,7 +137,7 @@ export class CompileTracker implements vscode.Disposable {
     /** The compile ended without a result, so only a later one can contain the last change. */
     private recordSyntaxError(): void {
         this.hasSyntaxError = true;
-        if (this.run) this.run.isCertain = true;
+        if (this.run) this.run = { since: Date.now(), isCertain: true };
     }
 }
 

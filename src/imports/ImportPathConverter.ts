@@ -22,6 +22,8 @@ export interface ImportConversionResult {
     /** Whether the user must confirm one of `possiblePaths` before anything can be written. */
     isAmbiguous: boolean;
     possiblePaths?: string[];
+    /** Whether the server can have answered from the files before a change. */
+    canBeOutdated?: boolean;
     /**
      * The line the conversion acts on, where the caller knows it, as it was when
      * the turn began. Statement text is not unique in a document, so this is what
@@ -255,6 +257,7 @@ export class ImportPathConverter implements vscode.Disposable {
                 moduleName: this.lastSegmentOf(originalImport),
                 isAmbiguous,
                 possiblePaths: isAmbiguous ? paths : undefined,
+                canBeOutdated,
                 line,
             });
         });

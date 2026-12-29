@@ -94,6 +94,32 @@ describe("ServerFiles", () => {
         expect(await files.areRead()).toBe(false);
     });
 
+    it("counts a new file as read when a second event brings the same text", async () => {
+        write(`${CONTENT}/New/second.verse`, "A:int = 1\n");
+        verseFiles.fireChange(`${CONTENT}/New/second.verse`);
+        expect(await files.areRead()).toBe(true);
+
+        write(`${CONTENT}/New/second.verse`, "A:int = 2\n");
+        expect(await files.areRead()).toBe(false);
+    });
+
+    it("counts an open file as read when a program replaces it", async () => {
+        setOpen(OLD);
+        edit(OLD);
+        disk.set(OLD, "A:int = 1\n");
+        verseFiles.fireCreate(OLD);
+        expect(await files.areRead()).toBe(true);
+    });
+
+    it("notices a file that changes while the files are listed", async () => {
+        (vscode.workspace.findFiles as jest.Mock).mockImplementationOnce(async () => {
+            const listed = [...disk.keys()].map((file) => vscode.Uri.file(file));
+            write(OLD, "");
+            return listed;
+        });
+        expect(await files.areRead()).toBe(false);
+    });
+
     it("notices a renamed or moved folder without an event for its files", async () => {
         disk.set(`${CONTENT}/Older/old.verse`, disk.get(OLD)!);
         disk.delete(OLD);

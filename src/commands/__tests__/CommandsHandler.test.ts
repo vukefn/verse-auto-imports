@@ -594,6 +594,17 @@ describe("CommandsHandler path conversion", () => {
         expect(vscode.window.showInformationMessage).not.toHaveBeenCalled();
     });
 
+    it("says in the pick when a path can be out of date", async () => {
+        const conversions = [ambiguousConversion(), { ...ambiguousConversion(), canBeOutdated: true }];
+        const { handler } = makeConversionHandler({ conversions });
+
+        await handler.convertAllToFullPath(makeDocument());
+
+        const titles = (vscode.window.showQuickPick as jest.Mock).mock.calls.slice(-2).map(([, { title }]) => title);
+        expect(titles[0]).not.toBe(titles[1]);
+        expect(titles[1]).toBe("Verse files changed, so the path may be out of date");
+    });
+
     it("says nothing when the user dismisses the only pick", async () => {
         (vscode.window.showQuickPick as jest.Mock).mockResolvedValue(undefined);
         const { handler, converter } = makeConversionHandler({ conversions: [ambiguousConversion()] });

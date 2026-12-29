@@ -120,11 +120,21 @@ describe("CompileTracker", () => {
         expect(late.isCurrent()).toBe(true);
     });
 
+    it("counts a compile that can have started at a syntax error from there", () => {
+        edit();
+        publish(marker, 0);
+        after(5_000, edit);
+        after(1_000, compile);
+        after(7_000, () => expect(tracker.isCurrent()).toBe(false));
+        after(1_100, () => expect(tracker.isCurrent()).toBe(true));
+    });
+
     it("does not wait for minutes after a syntax error that the project opened with", () => {
         publish(marker, 0);
         after(300_000, edit);
         after(900, compile);
-        after(33_000, () => expect(tracker.isCurrent()).toBe(true));
+        after(2_000, () => expect(tracker.isCurrent()).toBe(false));
+        after(1_000, () => expect(tracker.isCurrent()).toBe(true));
     });
 
     it.each<[string, () => void]>([

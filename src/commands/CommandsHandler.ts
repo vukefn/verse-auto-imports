@@ -552,9 +552,15 @@ export class CommandsHandler {
             path,
         }));
 
+        let title: string | undefined;
+        if (result.canBeOutdated) {
+            title = "Verse files changed, so the path may be out of date";
+        } else if (items.length > 1) {
+            title = "Multiple locations found";
+        }
         const selected = await vscode.window.showQuickPick(items, {
             placeHolder: `Select the absolute path for '${result.moduleName}'`,
-            title: items.length > 1 ? "Multiple locations found" : undefined,
+            title,
         });
 
         return selected?.path;

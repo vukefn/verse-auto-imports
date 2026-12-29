@@ -16,7 +16,7 @@ import { isVerseFile, PROJECT_FILES, VERSE_FILES } from "./verseFiles";
  * It reads everything again when a project file changes.
  */
 export class ServerFiles implements vscode.Disposable {
-    /** The files that the server knows, by URI, with the text that it has. Undefined for a text that is not known here. */
+    /** The files that the server knows, by URI, with the text that it has. Undefined when the file could not be read. */
     private readonly serverTexts = new Map<string, string | undefined>();
     /** The folders that the server knows. One stays known when its last file goes. */
     private readonly folders = new Set<string>();
@@ -50,10 +50,14 @@ export class ServerFiles implements vscode.Disposable {
 
     /** Whether the server has read every Verse file of the workspace as it is now. */
     async areRead(): Promise<boolean> {
-        await this.work;
-        if (this.outdated.size > 0) return false;
         const present = new Set((await findSources()).map(String));
-        return present.size === this.serverTexts.size && [...present].every((file) => this.serverTexts.has(file));
+        // After the listing, because a file can change during it.
+        let handled: Promise<void>;
+        do {
+            handled = this.work;
+            await handled;
+        } while (handled !== this.work);
+        return this.outdated.size === 0 && present.size === this.serverTexts.size && [...present].every((file) => this.serverTexts.has(file));
     }
 
     dispose(): void {
@@ -83,14 +87,11 @@ export class ServerFiles implements vscode.Disposable {
 
     private recordNewFile(uri: vscode.Uri): void {
         if (!isSource(uri)) return;
+        const file = uri.toString();
         this.enqueue(async () => {
-            if (this.serverTexts.has(uri.toString())) {
-                await this.compareWithDisk(uri);
-            } else if (this.folders.has(folderOf(uri))) {
-                // The server can have read it before its text was complete.
-                this.serverTexts.set(uri.toString(), undefined);
-            }
+            if (!this.serverTexts.has(file) && this.folders.has(folderOf(uri))) this.serverTexts.set(file, await readText(uri));
         });
+        this.recordNewText(uri);
     }
 
     private recordNewText(uri: vscode.Uri): void {
@@ -104,15 +105,15 @@ export class ServerFiles implements vscode.Disposable {
             const file = uri.toString();
             // The server still has another text of an outdated file than the editor had.
             if (this.outdated.has(file)) return;
-            // One that the server does not know stays unknown, also when it was open.
-            if (!this.serverTexts.has(file)) return;
-            this.serverTexts.set(file, text);
+            if (this.serverTexts.has(file)) this.serverTexts.set(file, text);
             await this.compareWithDisk(uri);
         });
     }
 
     private async compareWithDisk(uri: vscode.Uri): Promise<void> {
         const file = uri.toString();
+        // One that the server does not know stays unknown, also when it was open.
+        if (!this.serverTexts.has(file)) return;
         const textOnDisk = await readText(uri);
         // A file that is gone has a deletion event of its own.
         if (textOnDisk === undefined) return;
