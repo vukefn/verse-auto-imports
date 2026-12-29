@@ -158,6 +158,31 @@ describe("the status menu", () => {
         expect(rows(menu)).toContain(`${ICONS.on} Auto Import`);
     });
 
+    // The first row changes the file, so it must not get the selection of a row that goes away.
+    it("selects the row above when the selected one goes away", () => {
+        handler.startSnooze(5);
+        const menu = openMenu();
+        menu.activeItems = menu.items.filter((item) => item.label.includes("Add 5 Minutes"));
+
+        jest.advanceTimersByTime(5 * 60 * 1000);
+
+        expect(menu.activeItems[0].label).toBe(`${ICONS.snooze} Snooze`);
+    });
+
+    it("keeps the scroll position for a new state, and not for another page", async () => {
+        const menu = openMenu();
+        expect(menu.keepScrollPosition).toBe(false);
+
+        await menu.accept("Sort Imports");
+        expect(menu.keepScrollPosition).toBe(true);
+
+        await menu.accept("CodeLens Visibility");
+        expect(menu.keepScrollPosition).toBe(false);
+
+        await menu.accept("Always");
+        expect(menu.keepScrollPosition).toBe(false);
+    });
+
     it.each([
         ["Optimize Imports", ["verseAutoImports.optimizeImports"]],
         ["Export Debug Logs", ["verseAutoImports.exportDebugLogs"]],

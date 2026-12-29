@@ -30,8 +30,8 @@ export interface MenuPage {
  */
 export class QuickMenu {
     private readonly quickPick = vscode.window.createQuickPick<MenuRow | vscode.QuickPickItem>();
-    /** The pages behind the current one, each with the row that led away from it. */
-    private readonly history: Array<{ page: MenuPage; key: string }> = [];
+    /** The page behind the current one, with the row that opened the current one. Null on the main page. */
+    private parent: { page: MenuPage; key: string } | null = null;
     private rendered = "";
     private hidden = false;
     /** Choices run one after another, because two quick ones on the same toggle would both read the old value. */
@@ -67,8 +67,7 @@ export class QuickMenu {
 
     /** Shows the current state, with the same row still selected. Does nothing when no row changed. */
     refresh(): void {
-        const active = this.quickPick.activeItems[0];
-        this.render(active && "key" in active ? active.key : undefined);
+        this.render(keyOf(this.quickPick.activeItems[0]), true);
     }
 
     dispose(): void {
@@ -85,7 +84,7 @@ export class QuickMenu {
 
         if (row.opens) {
             if (isCurrent()) {
-                this.history.push({ page, key: row.key });
+                this.parent = { page, key: row.key };
                 this.openPage(row.opens, row.opens.initialKey?.());
             }
             return;
@@ -100,7 +99,7 @@ export class QuickMenu {
             return;
         }
 
-        if (isCurrent() && this.history.length > 0) {
+        if (isCurrent() && this.parent) {
             this.goBack();
         } else {
             this.refresh();
@@ -108,23 +107,22 @@ export class QuickMenu {
     }
 
     private goBack(): void {
-        const previous = this.history.pop();
-        if (previous) {
-            this.openPage(previous.page, previous.key);
+        const parent = this.parent;
+        if (parent) {
+            this.parent = null;
+            this.openPage(parent.page, parent.key);
         }
     }
 
     private openPage(page: MenuPage, selectedKey?: string): void {
         this.page = page;
         this.quickPick.title = page.title;
-        this.quickPick.buttons = this.history.length > 0 ? [vscode.QuickInputButtons.Back] : [];
+        this.quickPick.buttons = this.parent ? [vscode.QuickInputButtons.Back] : [];
         this.quickPick.value = "";
-        this.quickPick.keepScrollPosition = false;
-        this.render(selectedKey);
-        this.quickPick.keepScrollPosition = true;
+        this.render(selectedKey, false);
     }
 
-    private render(selectedKey?: string): void {
+    private render(selectedKey: string | undefined, keepScrollPosition: boolean): void {
         if (this.hidden) {
             return;
         }
@@ -135,10 +133,34 @@ export class QuickMenu {
         }
         this.rendered = rendered;
 
+        const selected = this.findRow(rows, selectedKey);
+        // VS Code sends all changes of one turn together, so the last value of a
+        // property is the one that holds for the new rows.
+        this.quickPick.keepScrollPosition = keepScrollPosition;
         this.quickPick.items = rows;
-        const selected = rows.find((row) => "key" in row && row.key === selectedKey);
         if (selected) {
             this.quickPick.activeItems = [selected];
         }
     }
+
+    /**
+     * The row with `key`, or when it is gone the nearest one that was above it.
+     * VS Code selects the first row without this, and the next Enter would then
+     * run an action that the user did not go to.
+     */
+    private findRow(rows: ReadonlyArray<MenuRow | vscode.QuickPickItem>, key: string | undefined): MenuRow | vscode.QuickPickItem | undefined {
+        const shownKeys = this.quickPick.items.map(keyOf);
+        const candidates = [key, ...shownKeys.slice(0, Math.max(0, shownKeys.indexOf(key))).reverse()];
+        for (const candidate of candidates) {
+            const row = candidate !== undefined && rows.find((other) => keyOf(other) === candidate);
+            if (row) {
+                return row;
+            }
+        }
+        return undefined;
+    }
+}
+
+function keyOf(row: MenuRow | vscode.QuickPickItem | undefined): string | undefined {
+    return row && "key" in row ? row.key : undefined;
 }
