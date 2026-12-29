@@ -148,7 +148,7 @@ function segmentsBelow(folder: string, target: string): string[] | null {
  * has none that the project's Verse path addresses: that is its own one and the
  * root plugin's, and another plugin has a path of its own.
  *
- * @param projectDirectory The folder of the `.uefnproject` file. The project itself can be in a folder called Plugins, so only the one directly below this folder holds its plugins.
+ * @param projectDirectory The folder of the `.uefnproject` file. The project itself can be in a folder called Plugins, so only one below this folder holds its plugins.
  * @param rootPluginName Null when it is not known.
  */
 export function contentPlace(workspaceFolderPath: string, filePath: string, projectDirectory: string, rootPluginName: string | null): { contentFolder: string; directory: string } | null {
@@ -163,7 +163,8 @@ export function contentPlace(workspaceFolderPath: string, filePath: string, proj
     const inProject = segmentsBelow(projectDirectory, contentFolder);
     if (!inProject) return null;
 
-    const isInPlugin = inProject.length === 3 && foldAscii(inProject[0]) === foldAscii(PLUGINS_FOLDER);
-    const isOwn = isInPlugin && rootPluginName ? foldAscii(inProject[1]) === foldAscii(rootPluginName) : depth <= 1;
+    const [pluginsFolder, pluginName] = inProject.length < 3 ? [] : inProject.slice(-3);
+    const isInPlugin = pluginsFolder !== undefined && foldAscii(pluginsFolder) === foldAscii(PLUGINS_FOLDER);
+    const isOwn = isInPlugin && rootPluginName ? foldAscii(pluginName) === foldAscii(rootPluginName) : depth <= 1;
     return isOwn ? { contentFolder, directory: directories.slice(depth).join("/") } : null;
 }

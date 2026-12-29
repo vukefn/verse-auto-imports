@@ -106,6 +106,7 @@ describe.each(["/work/Project", "/work/Plugins/ProjectCopy"])("contentPlace in t
         ["Plugins/MyGame/Content", "Plugins/MyGame/Content/Systems/a.verse", null, ["Plugins/MyGame/Content", "Systems"]],
         ["Plugins/MyGame/Content", "Plugins/MyGame/Content/Systems/a.verse", "MyGame", ["Plugins/MyGame/Content", "Systems"]],
         ["Plugins/Other/Content", "Plugins/Other/Content/Systems/a.verse", "MyGame", null],
+        ["Plugins/MyGame/Plugins/Other/Content", "Plugins/MyGame/Plugins/Other/Content/a.verse", "MyGame", null],
         ["Plugins/MyGame", "Plugins/MyGame/Content/Systems/a.verse", "MyGame", ["Plugins/MyGame/Content", "Systems"]],
         ["Plugins/Other", "Plugins/Other/Content/Systems/a.verse", "MyGame", null],
     ])("in the workspace folder '%s', places %s with root plugin %s", (workspace, file, rootPlugin, expected) => {
