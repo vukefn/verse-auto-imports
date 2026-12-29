@@ -43,6 +43,8 @@ export class QuickMenu {
     private parent: { page: MenuPage; key: string } | null = null;
     /** Choices run one after another, because two quick ones on the same toggle would both read the old value. */
     private pending: Promise<void> = Promise.resolve();
+    /** Whether a choice is being carried out, so that a change of the rows comes from it. */
+    private choosing = false;
 
     constructor(private page: MenuPage) {}
 
@@ -52,26 +54,33 @@ export class QuickMenu {
 
     /** Shows the current state, with the same row still selected. Does nothing when no row changed. */
     refresh(): void {
+        this.update(false);
+    }
+
+    /** Does the refresh, with `force` also when no row changed. */
+    private update(force: boolean): void {
         const quickPick = this.quickPick;
         if (!quickPick) {
             return;
         }
         const rows = this.page.rows();
         const shown = quickPick.items;
-        if (JSON.stringify(rows) === JSON.stringify(shown)) {
+        if (!force && JSON.stringify(rows) === JSON.stringify(shown)) {
             return;
         }
 
         const active = quickPick.activeItems[0] as Row | undefined;
-        const selected = active && rows.find((row) => keyOf(row) === keyOf(active));
-        // A search can hide a row when its text changes, such as "off" for a
-        // row that is now on. It ends then, so the user sees what they changed.
-        // It stays for a change elsewhere, which can come while the user types,
-        // and when it finds no row, so that the next Enter still does nothing.
-        const endsSearch = quickPick.value !== "" && active !== undefined && JSON.stringify(selected) !== JSON.stringify(active);
+        const row = active && nearestRow(rows, shown, active);
+        // A choice can change its row so that the search hides it, such as "off"
+        // for a row that is now on. The search ends then, so the user sees what
+        // they changed. No other change ends it, because the user can be typing.
+        const endsSearch = this.choosing && quickPick.value !== "" && JSON.stringify(row) !== JSON.stringify(active);
+        const search = endsSearch ? "" : quickPick.value;
+        // A row that the search hides must not be selected: Enter would run it.
+        const selected = row && (JSON.stringify(row) === JSON.stringify(active) || isFoundBy(row, search)) ? row : undefined;
 
         if (JSON.stringify(rows.map(keyOf)) !== JSON.stringify(shown.map(keyOf))) {
-            this.openPage(this.page, active && nearestKey(rows, shown, keyOf(active)), endsSearch ? "" : quickPick.value);
+            this.openPage(this.page, keyOf(selected), search);
             return;
         }
         if (endsSearch) {
@@ -85,7 +94,14 @@ export class QuickMenu {
     }
 
     dispose(): void {
-        this.quickPick?.hide();
+        this.close();
+    }
+
+    /** Hides the menu. The event for it comes later, and a refresh before that must not open the menu again. */
+    private close(): void {
+        const quickPick = this.quickPick;
+        this.quickPick = null;
+        quickPick?.hide();
     }
 
     private openPage(page: MenuPage, selectedKey?: string, search = ""): void {
@@ -151,7 +167,7 @@ export class QuickMenu {
         const page = this.page;
         this.pending = this.pending.then(() => this.choose(row, page));
         if (row.closes) {
-            quickPick.hide();
+            this.close();
         }
     }
 
@@ -171,32 +187,48 @@ export class QuickMenu {
             return;
         }
 
+        const shown = this.quickPick?.items;
+        this.choosing = true;
+        let failed = false;
         try {
             await row.run?.();
         } catch (error) {
+            failed = true;
             logger.error("QuickMenu", `Menu action failed: ${error}`);
             vscode.window.showErrorMessage(`Action failed: ${error instanceof Error ? error.message : String(error)}`);
-            this.refresh();
-            return;
         }
 
-        if (isShown() && this.parent) {
+        if (!failed && isShown() && this.parent) {
             this.goBack();
         } else {
-            this.refresh();
+            // VS Code ignores a second click on a row that it still has as the
+            // chosen one, so a choice that changed no row sets the rows again.
+            this.update(this.quickPick?.items === shown);
         }
+        this.choosing = false;
     }
 }
 
 /**
- * `key`, or when no row has it any more, the key of the nearest row that was
- * above it. VS Code selects the first row without one, and the next Enter would
- * then run an action that the user did not go to.
+ * The row of `rows` with the key of `active`, or when it is gone, the nearest
+ * row that was above it. VS Code selects the first row without one, and the next
+ * Enter would then run an action that the user did not go to.
  */
-function nearestKey(rows: readonly Row[], shown: readonly Row[], key: string | undefined): string | undefined {
-    const present = new Set(rows.map(keyOf));
-    const above = shown.slice(0, shown.findIndex((row) => keyOf(row) === key) + 1).map(keyOf);
-    return above.reverse().find((candidate) => candidate !== undefined && present.has(candidate));
+function nearestRow(rows: readonly Row[], shown: readonly Row[], active: Row): Row | undefined {
+    const above = shown.slice(0, shown.findIndex((row) => keyOf(row) === keyOf(active)) + 1).reverse();
+    for (const candidate of above) {
+        const row = rows.find((other) => keyOf(other) !== undefined && keyOf(other) === keyOf(candidate));
+        if (row) {
+            return row;
+        }
+    }
+    return undefined;
+}
+
+/** Whether the search surely leaves the row in the list. VS Code also finds letters that are not together. */
+function isFoundBy(row: Row, search: string): boolean {
+    const label = row.label.replace(/\$\([^)]*\)/g, "");
+    return [label, row.description ?? ""].some((text) => text.toLowerCase().includes(search.toLowerCase()));
 }
 
 function keyOf(row: Row | undefined): string | undefined {

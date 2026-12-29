@@ -170,6 +170,13 @@ class FakeQuickPick {
         return this.rows.filter((row) => row.kind !== QuickPickItemKind.Separator && texts(row).some((text) => text.toLowerCase().includes(this.value.toLowerCase())));
     }
 
+    /** Clicks the row. As in VS Code, a click on the row that is still the chosen one does nothing. */
+    async click(label: string): Promise<void> {
+        if (!this.selectedItems.some((row) => row.label.includes(label) && this.rows.includes(row))) {
+            await this.accept(label);
+        }
+    }
+
     /** Chooses the active row. As in VS Code, `selectedItems` keeps the last choice when there is none. */
     async pressEnter(): Promise<void> {
         if (this.activeItems.length > 0) {

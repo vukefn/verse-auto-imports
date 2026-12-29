@@ -165,6 +165,8 @@ describe("the status menu", () => {
         expect(menu.activeItems[0].label).toContain(label);
         expect(menu.found()).toContain(menu.activeItems[0]);
         expect(menu.found().length).toBeGreaterThan(5);
+        // The whole list is back, so the row can be out of view at the old position.
+        expect(menu.keepScrollPosition).toBe(false);
     });
 
     it("keeps the search and its row when a snooze ends", () => {
@@ -179,6 +181,40 @@ describe("the status menu", () => {
         expect(shownPage()).not.toBe(menu);
         expect(shownPage().value).toBe("path");
         expect(shownPage().activeItems[0].label).toBe(label);
+    });
+
+    it("keeps the search when a snooze ends and changes the selected row", () => {
+        handler.startSnooze(5);
+        openMenu().value = "auto";
+
+        jest.advanceTimersByTime(5 * 60 * 1000);
+
+        expect(shownPage().value).toBe("auto");
+        expect(shownPage().activeItems[0].label).toBe(`${ICONS.on} Auto Import`);
+    });
+
+    it("selects no row that the search hides when a snooze ends", async () => {
+        handler.startSnooze(5);
+        openMenu().value = "add 5";
+
+        jest.advanceTimersByTime(5 * 60 * 1000);
+        await shownPage().pressEnter();
+
+        expect(shownPage().value).toBe("add 5");
+        expect(shownPage().activeItems).toEqual([]);
+        expect(handler.isSnoozeActive()).toBe(false);
+    });
+
+    // VS Code sends the event for a hidden quick pick some time after the call.
+    it("stays closed when the rows change before the event of the close arrives", async () => {
+        handler.startSnooze(5);
+        const menu = openMenu();
+        jest.spyOn(menu, "hide").mockImplementation(() => {});
+
+        await menu.accept("Open Settings");
+        jest.advanceTimersByTime(5 * 60 * 1000);
+
+        expect(vscode.window.createQuickPick).toHaveBeenCalledTimes(1);
     });
 
     it("keeps the search when another row changes", async () => {
@@ -349,10 +385,10 @@ describe("the status menu", () => {
         const menu = openMenu();
         executeCommand.mockRejectedValueOnce(new Error("read-only settings"));
 
-        await menu.accept("Preserve Import Locations");
+        await menu.click("Preserve Import Locations");
         expect(vscode.window.showErrorMessage).toHaveBeenCalledWith("Action failed: read-only settings");
 
-        await menu.accept("Preserve Import Locations");
+        await menu.click("Preserve Import Locations");
         expect(settings["behavior.preserveImportLocations"]).toBe(false);
     });
 });
