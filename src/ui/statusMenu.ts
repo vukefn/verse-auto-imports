@@ -57,10 +57,7 @@ export function statusMenu(snooze: SnoozeControl): MenuPage {
                 separator("Import Behavior"),
                 toggleRow("Preserve Import Locations", config.get<boolean>("behavior.preserveImportLocations", true), command("verseAutoImports.togglePreserveLocations")),
                 toggleRow("Sort Imports Alphabetically", config.get<boolean>("behavior.sortImportsAlphabetically", true), toggleSortImports),
-                {
-                    ...toggleRow("Dot Syntax", config.get<string>("behavior.importSyntax", "curly") === "dot", command("verseAutoImports.toggleImportSyntax")),
-                    description: "using. /Path",
-                },
+                toggleRow("Dot Syntax", config.get<string>("behavior.importSyntax", "curly") === "dot", command("verseAutoImports.toggleImportSyntax"), "using. /Path"),
                 choiceRow("$(list-unordered)", IMPORT_GROUPING),
 
                 separator("Path Conversion"),
@@ -117,8 +114,20 @@ function command(id: string, ...args: unknown[]): () => Promise<void> {
     };
 }
 
-function toggleRow(label: string, enabled: boolean, run: MenuRow["run"]): MenuRow {
-    return { key: label, label: `${enabled ? ICONS.on : ICONS.off} ${label}`, run };
+/**
+ * An option that is on or off. The description repeats the state in words,
+ * because a screen reader speaks the name of the icon and not its meaning.
+ */
+function toggleRow(label: string, enabled: boolean, run: MenuRow["run"], detail?: string): MenuRow {
+    return { key: label, label: stateLabel(label, enabled), description: joinWords(enabled ? "On" : "Off", detail), run };
+}
+
+function stateLabel(label: string, enabled: boolean): string {
+    return `${enabled ? ICONS.on : ICONS.off} ${label}`;
+}
+
+function joinWords(...words: Array<string | undefined>): string {
+    return words.filter(Boolean).join(", ");
 }
 
 function closingRow(icon: string, label: string, run: MenuRow["run"]): MenuRow {
@@ -140,14 +149,18 @@ function choicePage(choice: Choice): MenuPage {
         title: choice.title,
         initialKey: () => currentValue(choice),
         rows: () =>
-            choice.options.map(({ value, label, description }) => ({
-                ...toggleRow(label, value === currentValue(choice), async () => {
-                    await writeSetting(choice.setting, value, activeResource());
-                    logger.debug("StatusMenu", `${choice.setting} changed to: ${value}`);
-                }),
-                key: value,
-                description,
-            })),
+            choice.options.map(({ value, label, description }) => {
+                const selected = value === currentValue(choice);
+                return {
+                    key: value,
+                    label: stateLabel(label, selected),
+                    description: joinWords(selected ? "Selected" : undefined, description),
+                    run: async () => {
+                        await writeSetting(choice.setting, value, activeResource());
+                        logger.debug("StatusMenu", `${choice.setting} changed to: ${value}`);
+                    },
+                };
+            }),
     };
 }
 

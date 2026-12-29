@@ -62,11 +62,11 @@ describe("the status menu", () => {
     }
 
     const SETTING_ROWS = [
-        `${ICONS.on} Preserve Import Locations`,
-        `${ICONS.on} Sort Imports Alphabetically`,
-        `${ICONS.off} Dot Syntax | using. /Path`,
+        `${ICONS.on} Preserve Import Locations | On`,
+        `${ICONS.on} Sort Imports Alphabetically | On`,
+        `${ICONS.off} Dot Syntax | Off, using. /Path`,
         "$(list-unordered) Import Grouping | None $(chevron-right)",
-        `${ICONS.on} Path Conversion Helper`,
+        `${ICONS.on} Path Conversion Helper | On`,
         "$(eye) CodeLens Visibility | On Hover $(chevron-right)",
         "$(output) View Output Logs",
         "$(export) Export Debug Logs",
@@ -74,7 +74,7 @@ describe("the status menu", () => {
     ];
 
     it("lists its rows while auto import is on", () => {
-        expect(rows(openMenu())).toEqual(["$(file-code) Optimize Imports", `${ICONS.on} Auto Import`, `${ICONS.snooze} Snooze | 5 minutes`, ...SETTING_ROWS]);
+        expect(rows(openMenu())).toEqual(["$(file-code) Optimize Imports", `${ICONS.on} Auto Import | On`, `${ICONS.snooze} Snooze | 5 minutes`, ...SETTING_ROWS]);
     });
 
     it("lists the snooze rows while snoozed", () => {
@@ -92,7 +92,7 @@ describe("the status menu", () => {
     it("offers no snooze while auto import is off", () => {
         settings["general.autoImport"] = false;
 
-        expect(rows(openMenu())).toEqual(["$(file-code) Optimize Imports", `${ICONS.off} Auto Import`, ...SETTING_ROWS]);
+        expect(rows(openMenu())).toEqual(["$(file-code) Optimize Imports", `${ICONS.off} Auto Import | Off`, ...SETTING_ROWS]);
     });
 
     it.each(["Auto Import", "Preserve Import Locations", "Sort Imports Alphabetically"])("stays open after %s, with the new state and the same row selected", async (label) => {
@@ -155,7 +155,7 @@ describe("the status menu", () => {
 
         jest.advanceTimersByTime(5 * 60 * 1000);
 
-        expect(rows(menu)).toContain(`${ICONS.on} Auto Import`);
+        expect(rows(menu)).toContain(`${ICONS.on} Auto Import | On`);
     });
 
     // The first row changes the file, so it must not get the selection of a row that goes away.
@@ -225,6 +225,15 @@ describe("the status menu", () => {
         expect(menu.title).toBe("Verse Auto Imports");
         expect(menu.buttons).toEqual([]);
         expect(menu.activeItems[0]).toMatchObject({ label: expect.stringContaining(submenu), description: `${option} $(chevron-right)` });
+    });
+
+    it("says in words which choice is selected", async () => {
+        settings["behavior.importGrouping"] = "localFirst";
+        const menu = openMenu();
+
+        await menu.accept("Import Grouping");
+
+        expect(rows(menu)).toEqual([`${ICONS.off} None`, `${ICONS.off} Digest First | Verse.org, Fortnite.com, UnrealEngine.com`, `${ICONS.on} Local First | Selected, Your project`]);
     });
 
     it("goes back without a change on the back button", async () => {
