@@ -22,6 +22,8 @@
           - "src/imports/importPaths.ts"
           - "src/imports/__tests__/importPaths*"
           - "src/imports/compilerAnswers.ts"
+          - "src/imports/CompileTracker.ts"
+          - "src/imports/__tests__/CompileTracker*"
           - "src/imports/LineTracker.ts"
           - "src/imports/__tests__/LineTracker*"
           - "src/imports/__tests__/compilerAnswers*"

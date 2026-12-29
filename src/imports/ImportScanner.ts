@@ -1,4 +1,5 @@
 import { ImportFormatter } from "./ImportFormatter";
+import { splitOutsideQuotes } from "./importPaths";
 import { LexedLine, LexState, lexVerseLine } from "../utils/verseLexer";
 import { scanBraces } from "../utils/verseText";
 
@@ -1367,7 +1368,8 @@ export function allUsingPaths(lines: string[]): string[] {
  * The aliased path is matched but not captured. Nothing may read it - see
  * scanModuleAliases - and a capture is an invitation to.
  */
-const MODULE_ALIAS_STATEMENT = /^(?:\([^()]*:\)\s*)?([A-Za-z_][A-Za-z0-9_]*(?:'[^']*')?)(?:\s*<[^<>\n]+>)*\s*:=\s*import\s*(?:\(\s*\/[^\s()[\]]*\s*\)|\[\s*\/[^\s()[\]]*\s*\])$/;
+const MODULE_ALIAS_STATEMENT =
+    /^(?:\([^()]*:\)\s*)?([A-Za-z_][A-Za-z0-9_]*(?:'[^']*')?)(?:\s*<[^<>\n]+>)*\s*:=\s*import\s*(?:\(\s*\/(?:[^\s()[\]']|'[^']*')*\s*\)|\[\s*\/(?:[^\s()[\]']|'[^']*')*\s*\])$/;
 
 /**
  * The names a file binds to a module with `Name := import(/Path)`, at column 0.
@@ -1406,8 +1408,8 @@ const MODULE_ALIAS_STATEMENT = /^(?:\([^()]*:\)\s*)?([A-Za-z_][A-Za-z0-9_]*(?:'[
  * written as string text declares nothing, and one following a `;` is found -
  * `;` separates definitions in a scope exactly as a newline does.
  *
- * An alias this misses costs nothing but an offer to replace it with the path
- * it stands for: the compiler resolves the name, so the path is the right one.
+ * An alias this misses can make a relative path ambiguous that a conversion or
+ * an auto-import writes, because nothing else lists the aliases of a file.
  */
 export function scanModuleAliases(lines: string[]): Set<string> {
     const aliases = new Set<string>();
@@ -1417,7 +1419,7 @@ export function scanModuleAliases(lines: string[]): Set<string> {
         if (classifications[i].kind !== "code" || lines[i].length === 0 || /^\s/.test(lines[i])) {
             continue;
         }
-        for (const statement of classifications[i].codeOutsideLiterals.split(";")) {
+        for (const { text: statement } of splitOutsideQuotes(classifications[i].codeOutsideLiterals, ";")) {
             const match = statement.trim().match(MODULE_ALIAS_STATEMENT);
             if (match) {
                 aliases.add(match[1]);

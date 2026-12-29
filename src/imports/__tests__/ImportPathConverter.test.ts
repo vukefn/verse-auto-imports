@@ -276,6 +276,9 @@ class LiveDocument {
     static readonly FILE = "C:/Project/Content/Systems/Economy/Feature.verse";
 
     private compiled: string[];
+    /** Whether the server publishes the diagnostics of a compile, as it does unless it is slower than the test. */
+    publishes = true;
+    private readonly resultListeners = new Set<(event: vscode.DiagnosticChangeEvent) => void>();
     private readonly changeListeners = new Set<(event: vscode.TextDocumentChangeEvent) => void>();
     readonly document: vscode.TextDocument;
 
@@ -291,6 +294,10 @@ class LiveDocument {
         (vscode.workspace.onDidChangeTextDocument as jest.Mock).mockImplementation((listener: (event: vscode.TextDocumentChangeEvent) => void) => {
             this.changeListeners.add(listener);
             return { dispose: () => this.changeListeners.delete(listener) };
+        });
+        (vscode.languages.onDidChangeDiagnostics as jest.Mock).mockImplementation((listener: (event: vscode.DiagnosticChangeEvent) => void) => {
+            this.resultListeners.add(listener);
+            return { dispose: () => this.resultListeners.delete(listener) };
         });
         applyEditMock()
             .mockReset()
@@ -335,6 +342,11 @@ class LiveDocument {
         this.compileLater();
     }
 
+    /** Gives a name another meaning for the server. */
+    mean(name: string, path: string): void {
+        this.meanings[name] = { path };
+    }
+
     close(): void {
         Object.assign(this.document, { isClosed: true });
     }
@@ -346,7 +358,10 @@ class LiveDocument {
 
     private compileLater(): void {
         const written = [...this.lines];
-        setTimeout(() => (this.compiled = written), LiveDocument.COMPILE_MS);
+        setTimeout(() => {
+            this.compiled = written;
+            if (this.publishes) this.resultListeners.forEach((listener) => listener({ uris: [this.document.uri] }));
+        }, LiveDocument.COMPILE_MS);
     }
 
     /** Makes the server read one line of the text before the others. */
@@ -371,6 +386,7 @@ describe("ImportPathConverter with the compiler's answers", () => {
         (vscode.workspace as unknown as { workspaceFolders: unknown }).workspaceFolders = undefined;
         applyEditMock().mockReset().mockResolvedValue(true);
         (vscode.workspace.onDidChangeTextDocument as jest.Mock).mockReset().mockReturnValue({ dispose: jest.fn() });
+        (vscode.languages.onDidChangeDiagnostics as jest.Mock).mockReset().mockReturnValue({ dispose: jest.fn() });
         (vscode.commands.executeCommand as jest.Mock).mockReset().mockResolvedValue(undefined);
         (vscode.workspace.findFiles as jest.Mock).mockReset().mockResolvedValue([]);
         (vscode.languages.getDiagnostics as jest.Mock).mockReset().mockReturnValue([]);
@@ -482,6 +498,34 @@ describe("ImportPathConverter with the compiler's answers", () => {
             live.typeUncompiled(["using { B.Shop }"]);
 
             expect((await toAbsolute(live)).conversions).toMatchObject([{ convertedImport: `using { ${PROJECT}/B/Shop }` }]);
+        });
+
+        describe("right after an edit that gives the name another meaning", () => {
+            // The server resolves `UI` to Epic's module as long as the first line is `/Fortnite.com`.
+            const editedDocument = () => {
+                const live = new LiveDocument(["using { UI }"], { UI: { path: "/Fortnite.com/UI" } });
+                const converter = converterFor(PROJECT);
+                return { live, converter };
+            };
+            const changeMeaning = (live: LiveDocument) => {
+                live.insertLines(1, "# note");
+                setTimeout(() => live.mean("UI", `${PROJECT}/UI`), LiveDocument.COMPILE_MS);
+            };
+
+            it("waits for the answer of the new compile", async () => {
+                const { live, converter } = editedDocument();
+                changeMeaning(live);
+
+                expect((await settle(startAbsolute(converter, live))).conversions).toMatchObject([{ isAmbiguous: false, convertedImport: `using { ${PROJECT}/UI }` }]);
+            });
+
+            it("lets the user confirm the path when no compile shows up", async () => {
+                const { live, converter } = editedDocument();
+                live.publishes = false;
+                live.insertLines(1, "# note");
+
+                expect((await settle(startAbsolute(converter, live))).conversions).toMatchObject([{ isAmbiguous: true, possiblePaths: ["/Fortnite.com/UI"] }]);
+            });
         });
 
         it("waits for a server that is still starting", async () => {

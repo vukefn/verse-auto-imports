@@ -22,7 +22,7 @@ const FIRST_SEGMENT_LABEL = /^[A-Za-z0-9_][A-Za-z0-9_.-]*(?:@[A-Za-z0-9_][A-Za-z
 const QUALIFIED_NAME = String.raw`\((\/(?:[^()']|'[^']*')*):\)(${IDENT})`;
 
 /** The parts of `text` between separators, where a separator inside a quoted name separates nothing. */
-function splitOutsideQuotes(text: string, separator: "/" | "."): { text: string; offset: number }[] {
+export function splitOutsideQuotes(text: string, separator: "/" | "." | ";"): { text: string; offset: number }[] {
     const parts: { text: string; offset: number }[] = [];
     let start = 0;
     let quoted = false;

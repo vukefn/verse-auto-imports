@@ -146,12 +146,14 @@ describe("ImportCodeLensProvider hide timers and teardown", () => {
     }
 
     it("disposes every listener it registered", () => {
-        const provider = new ImportCodeLensProvider(new ImportPathConverter({} as ProjectPathHandler));
+        const converter = new ImportPathConverter({} as ProjectPathHandler);
+        const provider = new ImportCodeLensProvider(converter);
 
         const disposals = registeredDisposals();
-        expect(disposals).toHaveLength(2);
+        expect(disposals).toHaveLength(3);
 
         provider.dispose();
+        converter.dispose();
 
         for (const dispose of disposals) {
             expect(dispose).toHaveBeenCalledTimes(1);

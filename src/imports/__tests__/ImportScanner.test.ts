@@ -1432,6 +1432,10 @@ describe("scanModuleAliases", () => {
         expect(scanModuleAliases(["Utils := import[/MyGame/Utilities]"])).toEqual(new Set(["Utils"]));
     });
 
+    it("reads an alias of a path with a space, a bracket or a semicolon in quotes", () => {
+        expect(scanModuleAliases(["A := import(/MyGame/S'x y')", "B := import(/MyGame/S'x)y'/Z)", "C := import(/MyGame/S'x;y'); D := import(/MyGame/D)"])).toEqual(new Set(["A", "B", "C", "D"]));
+    });
+
     it("reads an alias whose left side carries a path qualifier", () => {
         expect(scanModuleAliases(["(/MyGame/Utilities:)Utils := import(/MyGame/Utilities)"])).toEqual(new Set(["Utils"]));
     });

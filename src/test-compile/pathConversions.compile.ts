@@ -25,8 +25,11 @@ const MODULES: VerseSources = {
     "Game/Items/items.verse": lines("ItemCount<public>:int = 1"),
     "Game/Rules/rules.verse": lines("RuleCount<public>:int = 1"),
     "Levels/levels.verse": lines("LevelCount<public>:int = 1"),
+    "Hut/Attic/attic.verse": lines("AtticCount<public>:int = 1"),
     "Den/Lair/lair.verse": lines("LairCount<public>:int = 1"),
     "Shop/shop.verse": lines("RootShop<public>:int = 1"),
+    // The server lists no alias, and a scan of the open file does not see these.
+    "Aliases/aliases.verse": lines(`SpacedAlias := import(${PROJECT}/Quoted/S'x y')`, `SplitAlias := import(${PROJECT}/Quoted/S'x;y')`),
     "Near/Shop/shop.verse": lines("NearShop<public>:int = 1"),
 };
 
@@ -36,6 +39,8 @@ interface ConversionCase extends Omit<FileConversion, "file"> {
     /** The folder of the file, the `Content` folder itself unless given. */
     folder?: string;
     text: string;
+    /** The file before the user typed `text` over it. */
+    before?: string;
     /** The import block after the conversion. The text as it was when left out. */
     becomes?: string;
     /** For each import that is left as it was, a part of the reason. */
@@ -99,22 +104,9 @@ const CASES: ConversionCase[] = [
     {
         name: "an alias of a quoted path with a space or a semicolon",
         to: "absolute",
-        text: lines(
-            `SpacedAlias := import(${PROJECT}/Quoted/S'x y')`,
-            `SplitAlias := import(${PROJECT}/Quoted/S'x;y')`,
-            "using { SpacedAlias }",
-            "using { SplitAlias }",
-            "",
-            "CaseI:int = Spaced + Split",
-        ),
-        becomes: lines(
-            `SpacedAlias := import(${PROJECT}/Quoted/S'x y')`,
-            `SplitAlias := import(${PROJECT}/Quoted/S'x;y')`,
-            `using { ${PROJECT}/Quoted/S'x y' }`,
-            `using { ${PROJECT}/Quoted/S'x;y' }`,
-            "",
-            "CaseI:int = Spaced + Split",
-        ),
+        folder: "Aliases",
+        text: lines("using { SpacedAlias }", "using { SplitAlias }", "", "CaseI:int = Spaced + Split"),
+        becomes: lines(`using { ${PROJECT}/Quoted/S'x y' }`, `using { ${PROJECT}/Quoted/S'x;y' }`, "", "CaseI:int = Spaced + Split"),
     },
     {
         name: "an alias after a comma, which is no statement of Verse",
@@ -193,6 +185,20 @@ const CASES: ConversionCase[] = [
         becomes: lines("using { Rules }", "", "CaseS:int = RuleCount"),
     },
     {
+        name: "a name that means another module since the edit just before",
+        to: "absolute",
+        before: lines("using { /Fortnite.com }", "using { UI }"),
+        text: lines("using { /UnrealEngine.com/Temporary }", "using { UI }"),
+        becomes: lines("using { /UnrealEngine.com/Temporary }", "using { /UnrealEngine.com/Temporary/UI }"),
+    },
+    {
+        name: "a folder whose name is an alias of a quoted path",
+        to: "relative",
+        folder: "Hut",
+        text: lines(`Attic := import(${PROJECT}/Quoted/S'x y')`, `using { ${PROJECT}/Hut/Attic }`, "", "CaseV:int = AtticCount"),
+        declined: [/'Attic' is also the name of a module alias/],
+    },
+    {
         name: "a folder whose name is an alias of the file",
         to: "relative",
         folder: "Den",
@@ -227,7 +233,7 @@ const CASES: ConversionCase[] = [
     },
 ];
 
-const TESTS = CASES.map((testCase, i) => ({ ...testCase, file: `${testCase.folder ? `${testCase.folder}/` : ""}case_${i}.verse` }));
+const TESTS = CASES.map((testCase, i) => ({ ...testCase, typed: testCase.before && testCase.text, file: `${testCase.folder ? `${testCase.folder}/` : ""}case_${i}.verse` }));
 
 /**
  * One project and one server for all cases, because the server takes longer to
@@ -238,7 +244,7 @@ let errorsAfter: CompileError[];
 
 beforeAll(async () => {
     const serverPath = findEpicServer();
-    converted = await convertFiles(serverPath, { ...MODULES, ...Object.fromEntries(TESTS.map(({ file, text }) => [file, text])) }, TESTS);
+    converted = await convertFiles(serverPath, { ...MODULES, ...Object.fromEntries(TESTS.map(({ file, before, text }) => [file, before ?? text])) }, TESTS);
     ({ errors: errorsAfter } = await compileVerse(serverPath, { ...MODULES, ...Object.fromEntries([...converted].map(([file, { text }]) => [file, text])) }));
 });
 

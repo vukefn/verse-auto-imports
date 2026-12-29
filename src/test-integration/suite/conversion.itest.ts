@@ -45,4 +45,21 @@ describe("path conversion", () => {
         }
         assert.deepStrictEqual(opened, []);
     });
+
+    it("takes an empty result of the server as the sign that it compiled an edit", async () => {
+        const document = await openFixture("conversion.verse");
+        const results = vscode.languages.createDiagnosticCollection("verse-itest-results");
+        try {
+            const edit = new vscode.WorkspaceEdit();
+            edit.replace(document.uri, new vscode.Range(0, 0, document.lineCount, 0), `${RELATIVE}\n# edited\n`);
+            await vscode.workspace.applyEdit(edit);
+            setTimeout(() => results.set(document.uri, []), 600);
+
+            // Without the sign, the command would wait for the user to confirm the path.
+            await vscode.commands.executeCommand("verseAutoImports.convertToFullPath", document, RELATIVE, 0);
+            assert.strictEqual(document.lineAt(0).text, ABSOLUTE);
+        } finally {
+            results.dispose();
+        }
+    });
 });

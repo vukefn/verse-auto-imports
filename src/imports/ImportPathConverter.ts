@@ -3,6 +3,7 @@ import * as vscode from "vscode";
 import { logger } from "../utils";
 import { ProjectPathHandler } from "../project";
 import { askCompiler, CompilerAnswer, CompilerError, compilerErrors, isCompilerAvailable } from "./compilerAnswers";
+import { CompileTracker } from "./CompileTracker";
 import { editFailureReason } from "./EditOutcome";
 import { ImportFormatter } from "./ImportFormatter";
 import { contentRelativeDirectory, definitionPathsIn, firstUnlexableSegment, nameInPath, pathSegments, referenceSegments } from "./importPaths";
@@ -68,6 +69,9 @@ const FIRST_COMPILE_TIMEOUT_MS = 30_000;
 /** How long an answer that can be one of an older compile may take to become another one. */
 const SECOND_LOOK_TIMEOUT_MS = 3_000;
 
+/** How long a conversion to absolute waits for the compile of the last edit, before the user has to confirm the path. */
+const COMPILE_TIMEOUT_MS = 10_000;
+
 /** How long a conversion to relative waits for a server that is silent, as it is while it compiles the last edit. */
 const RELATIVE_LOOKUP_LIMIT_MS = 10_000;
 
@@ -78,7 +82,7 @@ const NO_ANSWER = "The Verse language server gave no answer for this import. Fix
  * relative reference to it, with the compiler's answers as the only evidence
  * of which module a name means. Nothing is written before the answers are in.
  */
-export class ImportPathConverter {
+export class ImportPathConverter implements vscode.Disposable {
     private readonly formatter = new ImportFormatter();
 
     /** The last turn of each document, for the next one to wait on. */
@@ -87,7 +91,14 @@ export class ImportPathConverter {
     /** Where the lines of each document went during its turn. */
     private readonly lineTrackers = new Map<string, LineTracker>();
 
+    /** Sees every edit from the start of the extension, because a conversion can come right after one. */
+    private readonly compileTracker = new CompileTracker();
+
     constructor(private readonly projectPathHandler: ProjectPathHandler) {}
+
+    dispose(): void {
+        this.compileTracker.dispose();
+    }
 
     /** Whether Epic's Verse extension is there to ask. No conversion works without it. */
     isAvailable(): boolean {
@@ -179,7 +190,8 @@ export class ImportPathConverter {
      *
      * A name that the compiler calls ambiguous comes back `isAmbiguous`, with
      * the modules it could be in `possiblePaths`. So does one that resolves to a
-     * module of another name.
+     * module of another name, and each one when the server has not shown in time
+     * that it compiled the last edit.
      *
      * @param imports The imports to convert; every one of the document when omitted.
      */
@@ -188,6 +200,8 @@ export class ImportPathConverter {
         const relative = imports.filter(({ statement }) => !this.isFullPathImport(statement));
         const report: ConversionReport = { conversions: [], unchanged: imports.length - relative.length, declined: [] };
         if (relative.length === 0) return report;
+
+        await this.compileTracker.whenCurrent(document.uri, COMPILE_TIMEOUT_MS);
 
         const positions = () => this.positionsOf(document, relative);
         // A name that reaches nothing has an error, so silence without any error
@@ -217,6 +231,7 @@ export class ImportPathConverter {
             answers = second.map((answer, i) => (isDecided(answer) ? answer : answers[i]));
         }
 
+        const canBeOutdated = !this.compileTracker.isCurrent(document.uri);
         relative.forEach((relativeImport, i) => {
             const { statement: originalImport, line } = relativeImport;
             const outcome = isGone(relativeImport) ? { reason: editFailureReason("rejected") } : this.absoluteForm(originalImport, answers[i]);
@@ -226,7 +241,7 @@ export class ImportPathConverter {
                 return;
             }
             const { paths } = outcome;
-            const isAmbiguous = outcome.isAmbiguous || isOtherName(answers[i], i);
+            const isAmbiguous = outcome.isAmbiguous || canBeOutdated || isOtherName(answers[i], i);
             report.conversions.push({
                 originalImport,
                 convertedImport: isAmbiguous ? "" : this.restate(originalImport, paths[0]),
