@@ -13,11 +13,13 @@ export interface MenuRow extends vscode.QuickPickItem {
     closes?: boolean;
 }
 
+type Row = MenuRow | vscode.QuickPickItem;
+
 /** One list of the menu. A page that a row opens gets a back button, and a choice on it goes back. */
 export interface MenuPage {
     title: string;
     /** Builds the rows from the current state. Called again at each refresh. */
-    rows(): Array<MenuRow | vscode.QuickPickItem>;
+    rows(): Row[];
     /** The key of the row that is selected when the page opens. The first row without it. */
     initialKey?(): string;
 }
@@ -30,16 +32,15 @@ export interface MenuPage {
  */
 export class QuickMenu {
     /**
-     * The quick pick of the current page, or null while the menu is closed.
+     * The quick pick on the screen, or null while the menu is closed.
      *
-     * Each page has its own, because VS Code reports a choice as a row number.
-     * One that is still on its way when the rows of a shared quick pick change
-     * would run the row that has this number on the new page.
+     * Its rows never move: another page or another set of rows gets a new one.
+     * VS Code reports a choice as a row number, and one that is still on its
+     * way when the rows move would run the row that now has this number.
      */
-    private quickPick: vscode.QuickPick<MenuRow | vscode.QuickPickItem> | null = null;
+    private quickPick: vscode.QuickPick<Row> | null = null;
     /** The page behind the current one, with the row that opened the current one. Null on the main page. */
     private parent: { page: MenuPage; key: string } | null = null;
-    private rendered = "";
     /** Choices run one after another, because two quick ones on the same toggle would both read the old value. */
     private pending: Promise<void> = Promise.resolve();
 
@@ -51,21 +52,56 @@ export class QuickMenu {
 
     /** Shows the current state, with the same row still selected. Does nothing when no row changed. */
     refresh(): void {
-        this.render(keyOf(this.quickPick?.activeItems[0]), true);
+        const quickPick = this.quickPick;
+        if (!quickPick) {
+            return;
+        }
+        const rows = this.page.rows();
+        const shown = quickPick.items;
+        if (JSON.stringify(rows) === JSON.stringify(shown)) {
+            return;
+        }
+
+        // No active row means that the search matches none. It must stay so,
+        // because the next Enter would otherwise run a row nobody went to.
+        const active = quickPick.activeItems[0] as Row | undefined;
+        if (JSON.stringify(rows.map(keyOf)) !== JSON.stringify(shown.map(keyOf))) {
+            if (active) {
+                this.openPage(this.page, nearestKey(rows, shown, keyOf(active)));
+            } else {
+                this.openPage(this.page, undefined, quickPick.value);
+            }
+            return;
+        }
+
+        const selected = active && rows.find((row) => keyOf(row) === keyOf(active));
+        // The search can hide a row when its text changes, such as "off" for a
+        // row that is now on. It ends then, so the user sees what they changed.
+        const endsSearch = quickPick.value !== "" && selected !== undefined && JSON.stringify(selected) !== JSON.stringify(active);
+        if (endsSearch) {
+            quickPick.value = "";
+        }
+        quickPick.keepScrollPosition = !endsSearch;
+        quickPick.items = rows;
+        if (selected) {
+            quickPick.activeItems = [selected];
+        }
     }
 
     dispose(): void {
         this.quickPick?.hide();
     }
 
-    private openPage(page: MenuPage, selectedKey?: string): void {
+    private openPage(page: MenuPage, selectedKey?: string, search = ""): void {
         const previous = this.quickPick;
-        const quickPick = vscode.window.createQuickPick<MenuRow | vscode.QuickPickItem>();
+        const quickPick = vscode.window.createQuickPick<Row>();
         this.page = page;
         this.quickPick = quickPick;
 
         quickPick.title = page.title;
         quickPick.buttons = this.parent ? [vscode.QuickInputButtons.Back] : [];
+        quickPick.matchOnDescription = true;
+        quickPick.value = search;
         quickPick.onDidAccept(() => this.accept(quickPick));
         quickPick.onDidTriggerButton((button) => {
             if (button === vscode.QuickInputButtons.Back && this.quickPick === quickPick) {
@@ -73,15 +109,19 @@ export class QuickMenu {
             }
         });
         quickPick.onDidHide(() => {
-            // The next page hides this one too, and the menu is then still open.
+            // The next quick pick hides this one too, and the menu is then still open.
             if (this.quickPick === quickPick) {
                 this.quickPick = null;
             }
             quickPick.dispose();
         });
 
-        this.rendered = "";
-        this.render(selectedKey, false);
+        const rows = page.rows();
+        quickPick.items = rows;
+        const selected = selectedKey === undefined ? undefined : rows.find((row) => keyOf(row) === selectedKey);
+        if (selected) {
+            quickPick.activeItems = [selected];
+        }
         quickPick.show();
         previous?.dispose();
     }
@@ -94,8 +134,8 @@ export class QuickMenu {
         }
     }
 
-    private accept(quickPick: vscode.QuickPick<MenuRow | vscode.QuickPickItem>): void {
-        // Enter with a filter that matches no row also comes here, and
+    private accept(quickPick: vscode.QuickPick<Row>): void {
+        // Enter with a search that matches no row also comes here, and
         // selectedItems then still holds the row of the last choice.
         if (this.quickPick !== quickPick || quickPick.activeItems.length === 0) {
             return;
@@ -104,7 +144,8 @@ export class QuickMenu {
         if (!("key" in row)) {
             return;
         }
-        this.pending = this.pending.then(() => this.choose(row, quickPick));
+        const page = this.page;
+        this.pending = this.pending.then(() => this.choose(row, page));
         if (row.closes) {
             quickPick.hide();
         }
@@ -113,12 +154,14 @@ export class QuickMenu {
     /**
      * Does what the row says. The choice may have waited for an earlier one, so
      * its action always runs, but it changes the page only while the menu still
-     * shows the quick pick it was made in.
+     * shows the page it was made on.
      */
-    private async choose(row: MenuRow, quickPick: vscode.QuickPick<MenuRow | vscode.QuickPickItem>): Promise<void> {
+    private async choose(row: MenuRow, page: MenuPage): Promise<void> {
+        const isShown = () => this.quickPick !== null && this.page === page;
+
         if (row.opens) {
-            if (this.quickPick === quickPick) {
-                this.parent = { page: this.page, key: row.key };
+            if (isShown()) {
+                this.parent = { page, key: row.key };
                 this.openPage(row.opens, row.opens.initialKey?.());
             }
             return;
@@ -133,57 +176,25 @@ export class QuickMenu {
             return;
         }
 
-        if (this.quickPick === quickPick && this.parent) {
+        if (isShown() && this.parent) {
             this.goBack();
         } else {
             this.refresh();
         }
     }
-
-    private render(selectedKey: string | undefined, keepScrollPosition: boolean): void {
-        const quickPick = this.quickPick;
-        if (!quickPick) {
-            return;
-        }
-        const rows = this.page.rows();
-        const rendered = JSON.stringify(rows);
-        if (rendered === this.rendered) {
-            return;
-        }
-        this.rendered = rendered;
-
-        const selected = findRow(rows, selectedKey, quickPick.items);
-        // VS Code sends all changes of one turn together, so the last value of a
-        // property is the one that holds for the new rows.
-        quickPick.keepScrollPosition = keepScrollPosition;
-        quickPick.items = rows;
-        if (selected) {
-            quickPick.activeItems = [selected];
-        }
-    }
 }
 
 /**
- * The row with `key`, or when it is gone the nearest one that was above it in
- * `shown`. VS Code selects the first row without this, and the next Enter would
- * then run an action that the user did not go to. No row without a key, because
- * then the filter matches none.
+ * `key`, or when no row has it any more, the key of the nearest row that was
+ * above it. VS Code selects the first row without one, and the next Enter would
+ * then run an action that the user did not go to.
  */
-function findRow(rows: ReadonlyArray<MenuRow | vscode.QuickPickItem>, key: string | undefined, shown: ReadonlyArray<MenuRow | vscode.QuickPickItem>): MenuRow | vscode.QuickPickItem | undefined {
-    if (key === undefined) {
-        return undefined;
-    }
-    const shownKeys = shown.map(keyOf);
-    const candidates = [key, ...shownKeys.slice(0, Math.max(0, shownKeys.indexOf(key))).reverse()];
-    for (const candidate of candidates) {
-        const row = candidate !== undefined && rows.find((other) => keyOf(other) === candidate);
-        if (row) {
-            return row;
-        }
-    }
-    return undefined;
+function nearestKey(rows: readonly Row[], shown: readonly Row[], key: string | undefined): string | undefined {
+    const present = new Set(rows.map(keyOf));
+    const above = shown.slice(0, shown.findIndex((row) => keyOf(row) === key) + 1).map(keyOf);
+    return above.reverse().find((candidate) => candidate !== undefined && present.has(candidate));
 }
 
-function keyOf(row: MenuRow | vscode.QuickPickItem | undefined): string | undefined {
+function keyOf(row: Row | undefined): string | undefined {
     return row && "key" in row ? row.key : undefined;
 }

@@ -60,7 +60,10 @@ export class StatusBarHandler {
                 this.menu?.refresh();
             }),
             // The setting can differ between the folders of a workspace.
-            vscode.window.onDidChangeActiveTextEditor(() => this.updateDisplay()),
+            vscode.window.onDidChangeActiveTextEditor(() => {
+                this.updateDisplay();
+                this.menu?.refresh();
+            }),
         ];
     }
 

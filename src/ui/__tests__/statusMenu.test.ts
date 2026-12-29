@@ -103,14 +103,11 @@ describe("the status menu", () => {
     });
 
     it.each(["Auto Import", "Preserve Import Locations", "Sort Imports Alphabetically"])("stays open after %s, with the new state and the same row selected", async (label) => {
-        const menu = openMenu();
+        await openMenu().accept(label);
+        expect(shownPage().activeItems[0].label).toBe(`${ICONS.off} ${label}`);
 
-        await menu.accept(label);
-        expect(menu.visible).toBe(true);
-        expect(menu.activeItems[0].label).toBe(`${ICONS.off} ${label}`);
-
-        await menu.accept(label);
-        expect(menu.activeItems[0].label).toBe(`${ICONS.on} ${label}`);
+        await shownPage().accept(label);
+        expect(shownPage().activeItems[0].label).toBe(`${ICONS.on} ${label}`);
     });
 
     it("runs two quick choices of one toggle one after the other", async () => {
@@ -131,17 +128,62 @@ describe("the status menu", () => {
         expect(settings).toEqual({ "behavior.preserveImportLocations": false, "behavior.sortImportsAlphabetically": false });
     });
 
-    it("does nothing on Enter while the filter matches no row, also after a new state", async () => {
+    it("does nothing on Enter while the search finds no row, also when the rows change", async () => {
         const menu = openMenu();
         await menu.accept("Sort Imports");
 
-        menu.filterOutAllRows();
+        menu.type("zzzz");
         await menu.pressEnter();
         handler.startSnooze(5);
-        await menu.pressEnter();
+        await shownPage().pressEnter();
 
         expect(settings).toEqual({ "behavior.sortImportsAlphabetically": false });
-        expect(menu.activeItems).toEqual([]);
+        expect(shownPage().found()).toEqual([]);
+    });
+
+    it("finds a row by its state and its value", () => {
+        const menu = openMenu();
+
+        menu.type("off");
+        expect(menu.found().map((row) => row.label)).toEqual([`${ICONS.off} Dot Syntax`]);
+
+        menu.type("on hover");
+        expect(menu.found().map((row) => row.label)).toEqual(["$(eye) CodeLens Visibility"]);
+    });
+
+    it.each([
+        ["off", "Preserve Import Locations"],
+        ["cancel", "Snooze"],
+    ])("shows the changed row when a choice in a search for %s hides it", async (search, label) => {
+        settings["behavior.preserveImportLocations"] = false;
+        handler.startSnooze(5);
+        openMenu().type(search);
+
+        await shownPage().pressEnter();
+
+        const menu = shownPage();
+        expect(menu.activeItems[0].label).toContain(label);
+        expect(menu.found()).toContain(menu.activeItems[0]);
+        expect(menu.found().length).toBeGreaterThan(5);
+    });
+
+    it("keeps the search when another row changes", async () => {
+        const menu = openMenu();
+        menu.type("path");
+
+        await vscode.commands.executeCommand("verseAutoImports.togglePreserveLocations");
+
+        expect(rows(menu)).toContain(`${ICONS.off} Preserve Import Locations | Off`);
+        expect(menu.value).toBe("path");
+    });
+
+    it("shows the settings of the file that the user goes to", () => {
+        const menu = openMenu();
+        settings["behavior.sortImportsAlphabetically"] = false;
+
+        (vscode.window.onDidChangeActiveTextEditor as jest.Mock).mock.calls.forEach(([listener]) => listener(undefined));
+
+        expect(rows(menu)).toContain(`${ICONS.off} Sort Imports Alphabetically | Off`);
     });
 
     it("opens a submenu one time when its row is chosen two times", async () => {
@@ -153,7 +195,18 @@ describe("the status menu", () => {
         expect(shownPage().title).toBe("Verse Auto Imports");
     });
 
-    // VS Code reports a choice as a row number, which is another row on the next page.
+    // VS Code reports a choice as a row number, which is another row when the rows moved.
+    it("ignores a choice that arrives after its row moved", async () => {
+        handler.startSnooze(5);
+        const menu = openMenu();
+        jest.advanceTimersByTime(5 * 60 * 1000);
+
+        await menu.accept("Preserve Import Locations");
+
+        expect(settings).toEqual({});
+        expect(shownPage()).not.toBe(menu);
+    });
+
     it("ignores a choice that arrives after its page is gone", async () => {
         const menu = openMenu();
         await menu.accept("Import Grouping");
@@ -169,28 +222,26 @@ describe("the status menu", () => {
     });
 
     it("starts, extends and cancels a snooze without closing", async () => {
-        const menu = openMenu();
-
-        await menu.accept("Snooze");
+        await openMenu().accept("Snooze");
         expect(handler.isSnoozeActive()).toBe(true);
-        expect(menu.activeItems[0].label).toContain("Cancel Snooze");
+        expect(shownPage().activeItems[0].label).toContain("Cancel Snooze");
 
-        await menu.accept("Add 5 Minutes");
+        await shownPage().accept("Add 5 Minutes");
         jest.advanceTimersByTime(9 * 60 * 1000);
         expect(handler.isSnoozeActive()).toBe(true);
 
-        await menu.accept("Cancel Snooze");
+        await shownPage().accept("Cancel Snooze");
         expect(handler.isSnoozeActive()).toBe(false);
-        expect(menu.visible).toBe(true);
+        expect(shownPage().activeItems[0].label).toBe(`${ICONS.snooze} Snooze`);
     });
 
     it("shows the end of a snooze while it is open", () => {
         handler.startSnooze(5);
-        const menu = openMenu();
+        openMenu();
 
         jest.advanceTimersByTime(5 * 60 * 1000);
 
-        expect(rows(menu)).toContain(`${ICONS.on} Auto Import | On`);
+        expect(rows(shownPage())).toContain(`${ICONS.on} Auto Import | On`);
     });
 
     // The first row changes the file, so it must not get the selection of a row that goes away.
@@ -201,7 +252,7 @@ describe("the status menu", () => {
 
         jest.advanceTimersByTime(5 * 60 * 1000);
 
-        expect(menu.activeItems[0].label).toBe(`${ICONS.snooze} Snooze`);
+        expect(shownPage().activeItems[0].label).toBe(`${ICONS.snooze} Snooze`);
     });
 
     it("keeps the scroll position for a new state, and not for another page", async () => {

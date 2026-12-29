@@ -87,6 +87,7 @@ const QuickInputButtons = {
 
 interface FakeQuickPickItem {
     label: string;
+    description?: string;
     kind?: number;
 }
 
@@ -99,13 +100,13 @@ class FakeQuickPick {
     private static shown: FakeQuickPick | null = null;
     title: string | undefined;
     value = "";
+    matchOnDescription = false;
     buttons: unknown[] = [];
     keepScrollPosition = false;
     activeItems: FakeQuickPickItem[] = [];
     selectedItems: FakeQuickPickItem[] = [];
     visible = false;
     private rows: FakeQuickPickItem[] = [];
-    private filterMatches = true;
     private readonly accepted = new EventEmitter<void>();
     private readonly triggered = new EventEmitter<unknown>();
     private readonly hidden = new EventEmitter<void>();
@@ -120,9 +121,7 @@ class FakeQuickPick {
 
     set items(rows: FakeQuickPickItem[]) {
         this.rows = rows;
-        if (this.filterMatches) {
-            this.activeItems = rows.filter((row) => row.kind !== QuickPickItemKind.Separator).slice(0, 1);
-        }
+        this.activeItems = this.found().slice(0, 1);
     }
 
     /** VS Code shows one quick pick at a time, so this hides the one before. */
@@ -152,17 +151,26 @@ class FakeQuickPick {
             throw new Error(`No row "${label}" in: ${this.rows.map((candidate) => candidate.label).join(", ")}`);
         }
         this.activeItems = [row];
-        this.selectedItems = [row];
         await this.pressEnter();
     }
 
-    /** Types a filter that matches no row. As in VS Code, `selectedItems` keeps the last chosen row. */
-    filterOutAllRows(): void {
-        this.filterMatches = false;
-        this.activeItems = [];
+    /** Replaces the search text, and selects the first row that it finds. */
+    type(text: string): void {
+        this.value = text;
+        this.activeItems = this.found().slice(0, 1);
     }
 
+    /** The rows that the search text leaves in the list. */
+    found(): FakeQuickPickItem[] {
+        const texts = (row: FakeQuickPickItem) => [row.label.replace(/\$\([^)]*\)/g, ""), this.matchOnDescription ? (row.description ?? "") : ""];
+        return this.rows.filter((row) => row.kind !== QuickPickItemKind.Separator && texts(row).some((text) => text.toLowerCase().includes(this.value.toLowerCase())));
+    }
+
+    /** Chooses the active row. As in VS Code, `selectedItems` keeps the last choice when there is none. */
     async pressEnter(): Promise<void> {
+        if (this.activeItems.length > 0) {
+            this.selectedItems = [...this.activeItems];
+        }
         this.accepted.fire();
         await flushPromises();
     }
