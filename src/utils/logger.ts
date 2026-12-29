@@ -153,10 +153,6 @@ export class Logger {
         this.debugChannel.clear();
     }
 
-    public getBufferSize(): number {
-        return this.logBuffer.length;
-    }
-
     /**
      * The whole export: a header identifying the build, then every buffered
      * entry.

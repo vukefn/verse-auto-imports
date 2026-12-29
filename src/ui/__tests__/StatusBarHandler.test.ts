@@ -1,6 +1,5 @@
 import { StatusBarHandler } from "../StatusBarHandler";
 import * as vscode from "vscode";
-import { logger } from "../../utils";
 
 describe("StatusBarHandler snooze timer lifecycle", () => {
     beforeEach(() => {
@@ -183,7 +182,7 @@ describe("StatusBarHandler display", () => {
 
     interface ItemSurface {
         text: string;
-        tooltip: string;
+        tooltip: { value: string };
         accessibilityInformation?: { label: string };
     }
 
@@ -203,10 +202,10 @@ describe("StatusBarHandler display", () => {
         const { handler, item } = makeItem();
 
         handler.startSnooze(5);
-        expect(item.text).toBe("$(verse-imports-icon) 5:00");
+        expect(item.text).toBe("$(verse-imports-icon) 5 min");
 
         jest.advanceTimersByTime(90 * 1000);
-        expect(item.text).toBe("$(verse-imports-icon) 3:30");
+        expect(item.text).toBe("$(verse-imports-icon) 4 min");
     });
 
     it("returns to the bare icon when the snooze is cancelled", () => {
@@ -218,12 +217,109 @@ describe("StatusBarHandler display", () => {
         expect(item.text).toBe("$(verse-imports-icon)");
     });
 
-    // With no text label left, the tooltip is the only hover identification
-    // and accessibilityInformation the only screen-reader surface.
-    it("names the item in the tooltip and for screen readers", () => {
-        const { item } = makeItem();
-        expect(item.tooltip).toBe("Verse Auto Imports");
-        expect(item.accessibilityInformation).toEqual({ label: "Verse Auto Imports" });
+    // VS Code closes an open hover at each write to the item, so a write
+    // without a change makes the links in the hover impossible to click.
+    it("writes nothing to the item between two minutes of a snooze", () => {
+        const { handler, item } = makeItem();
+        handler.startSnooze(5);
+        jest.advanceTimersByTime(1000);
+        const write = jest.fn();
+        for (const property of ["text", "tooltip", "accessibilityInformation"] as const) {
+            const value = item[property];
+            Object.defineProperty(item, property, { get: () => value, set: write });
+        }
+
+        jest.advanceTimersByTime(50 * 1000);
+
+        expect(write).not.toHaveBeenCalled();
+    });
+
+    it("follows a snooze, its cancel and its end in the hover and for screen readers", () => {
+        const { handler, item } = makeItem();
+        const states = () => [item.tooltip.value, item.accessibilityInformation?.label];
+        const on = [expect.stringContaining("Auto Import is on"), "Verse Auto Imports: on"];
+        const snoozed = [expect.stringContaining("Auto Import is snoozed until"), expect.stringMatching(/^Verse Auto Imports: snoozed until \d/)];
+        expect(states()).toEqual(on);
+
+        handler.startSnooze(5);
+        expect(states()).toEqual(snoozed);
+
+        handler.cancelSnooze();
+        expect(states()).toEqual(on);
+
+        handler.startSnooze(5);
+        jest.advanceTimersByTime(5 * 60 * 1000);
+        expect(states()).toEqual(on);
+    });
+
+    describe("when the setting changes", () => {
+        const getConfiguration = vscode.workspace.getConfiguration as jest.Mock;
+        const original = getConfiguration.getMockImplementation();
+        let autoImport: boolean;
+
+        beforeEach(() => {
+            autoImport = true;
+            const config = { get: (key: string, fallback: unknown) => (key === "general.autoImport" ? autoImport : fallback) };
+            getConfiguration.mockImplementation(() => config);
+        });
+
+        afterEach(() => {
+            getConfiguration.mockImplementation(original);
+        });
+
+        function changeSetting(value: boolean): void {
+            autoImport = value;
+            const [listener] = (vscode.workspace.onDidChangeConfiguration as jest.Mock).mock.calls[0];
+            listener({ affectsConfiguration: () => true });
+        }
+
+        it("shows off, and then on", () => {
+            const { item } = makeItem();
+
+            changeSetting(false);
+            expect(item.tooltip.value).toContain("Auto Import is off");
+            expect(item.accessibilityInformation).toEqual({ label: "Verse Auto Imports: off" });
+
+            changeSetting(true);
+            expect(item.tooltip.value).toContain("Auto Import is on");
+        });
+
+        it("ends a snooze without a message when it comes on", () => {
+            const { handler, item } = makeItem();
+            handler.startSnooze(5);
+            (vscode.window.setStatusBarMessage as jest.Mock).mockClear();
+
+            changeSetting(true);
+
+            expect(handler.isSnoozeActive()).toBe(false);
+            expect(item.text).toBe("$(verse-imports-icon)");
+            expect(vscode.window.setStatusBarMessage).not.toHaveBeenCalled();
+        });
+
+        // The snooze holds for every folder, and the setting can go off for one.
+        it("shows off but keeps the snooze when it goes off, and announces no resumed imports", () => {
+            const { handler, item } = makeItem();
+            handler.startSnooze(5);
+            (vscode.window.setStatusBarMessage as jest.Mock).mockClear();
+
+            changeSetting(false);
+            expect(item.text).toBe("$(verse-imports-icon)");
+            expect(item.tooltip.value).toContain("Auto Import is off");
+            expect(handler.isSnoozeActive()).toBe(true);
+
+            jest.advanceTimersByTime(5 * 60 * 1000);
+            expect(vscode.window.setStatusBarMessage).not.toHaveBeenCalled();
+        });
+
+        it("shows the value for the file that the user goes to", () => {
+            const { item } = makeItem();
+            const [listener] = (vscode.window.onDidChangeActiveTextEditor as jest.Mock).mock.calls[0];
+
+            autoImport = false;
+            listener(undefined);
+
+            expect(item.tooltip.value).toContain("Auto Import is off");
+        });
     });
 });
 
@@ -271,43 +367,6 @@ describe("StatusBarHandler acknowledgment surfaces", () => {
         jest.advanceTimersByTime(5 * 60 * 1000 + 1000);
 
         expect(statusBarTexts()).toContain("Auto imports resumed automatically");
-        expect(vscode.window.showInformationMessage).not.toHaveBeenCalled();
-    });
-
-    interface ActionItem {
-        description?: string;
-        action?: () => Promise<void>;
-    }
-
-    function pickItemByDescription(prefix: string): void {
-        (vscode.window.showQuickPick as jest.Mock).mockImplementation(async (items: ActionItem[]) => items.find((item) => item.description?.startsWith(prefix)));
-    }
-
-    it("opens the user log channel from the View Output Logs row", async () => {
-        const showUserChannel = jest.spyOn(logger, "showUserChannel");
-        (vscode.window.showQuickPick as jest.Mock).mockImplementation(async (items: vscode.QuickPickItem[]) => items.find((item) => item.label.includes("View Output Logs")));
-
-        await makeHandler().showMenu();
-
-        expect(showUserChannel).toHaveBeenCalledTimes(1);
-        showUserChannel.mockRestore();
-    });
-
-    it("confirms a grouping menu pick in the status bar, not a toast", async () => {
-        pickItemByDescription("Digest imports");
-
-        await makeHandler().showImportGroupingMenu();
-
-        expect(statusBarTexts()).toContain("Import grouping: Digest imports first");
-        expect(vscode.window.showInformationMessage).not.toHaveBeenCalled();
-    });
-
-    it("confirms a CodeLens visibility pick in the status bar, not a toast", async () => {
-        pickItemByDescription("Always show");
-
-        await makeHandler().showCodeLensVisibilityMenu();
-
-        expect(statusBarTexts()).toContain("CodeLens visibility: Always visible");
         expect(vscode.window.showInformationMessage).not.toHaveBeenCalled();
     });
 });

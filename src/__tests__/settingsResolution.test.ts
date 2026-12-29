@@ -230,9 +230,9 @@ describe("the status menu drives its toggles through the registered commands", (
             inspect: jest.fn().mockReturnValue(undefined),
         };
         getConfiguration.mockReturnValue(config);
-        (vscode.window.showQuickPick as jest.Mock).mockImplementation(async (items: Array<{ label: string; action?: () => Promise<void> }>) => items.find((item) => item.label.includes(label)));
 
-        await new StatusBarHandler().showMenu();
+        new StatusBarHandler().showMenu();
+        await (vscode.window.createQuickPick as jest.Mock).mock.results[0].value.accept(label);
         return config;
     }
 
