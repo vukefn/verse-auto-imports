@@ -99,7 +99,6 @@ interface FakeQuickPickItem {
 class FakeQuickPick {
     private static shown: FakeQuickPick | null = null;
     title: string | undefined;
-    value = "";
     matchOnDescription = false;
     buttons: unknown[] = [];
     keepScrollPosition = false;
@@ -107,6 +106,7 @@ class FakeQuickPick {
     selectedItems: FakeQuickPickItem[] = [];
     visible = false;
     private rows: FakeQuickPickItem[] = [];
+    private searchText = "";
     private readonly accepted = new EventEmitter<void>();
     private readonly triggered = new EventEmitter<unknown>();
     private readonly hidden = new EventEmitter<void>();
@@ -114,6 +114,16 @@ class FakeQuickPick {
     readonly onDidTriggerButton = this.triggered.event;
     readonly onDidHide = this.hidden.event;
     readonly dispose = jest.fn(() => this.hide());
+
+    get value(): string {
+        return this.searchText;
+    }
+
+    /** Selects the first row that the text finds, as VS Code does. */
+    set value(text: string) {
+        this.searchText = text;
+        this.activeItems = this.found().slice(0, 1);
+    }
 
     get items(): FakeQuickPickItem[] {
         return this.rows;
@@ -152,12 +162,6 @@ class FakeQuickPick {
         }
         this.activeItems = [row];
         await this.pressEnter();
-    }
-
-    /** Replaces the search text, and selects the first row that it finds. */
-    type(text: string): void {
-        this.value = text;
-        this.activeItems = this.found().slice(0, 1);
     }
 
     /** The rows that the search text leaves in the list. */

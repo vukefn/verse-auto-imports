@@ -62,22 +62,18 @@ export class QuickMenu {
             return;
         }
 
-        // No active row means that the search matches none. It must stay so,
-        // because the next Enter would otherwise run a row nobody went to.
         const active = quickPick.activeItems[0] as Row | undefined;
+        const selected = active && rows.find((row) => keyOf(row) === keyOf(active));
+        // A search can hide a row when its text changes, such as "off" for a
+        // row that is now on. It ends then, so the user sees what they changed.
+        // It stays for a change elsewhere, which can come while the user types,
+        // and when it finds no row, so that the next Enter still does nothing.
+        const endsSearch = quickPick.value !== "" && active !== undefined && JSON.stringify(selected) !== JSON.stringify(active);
+
         if (JSON.stringify(rows.map(keyOf)) !== JSON.stringify(shown.map(keyOf))) {
-            if (active) {
-                this.openPage(this.page, nearestKey(rows, shown, keyOf(active)));
-            } else {
-                this.openPage(this.page, undefined, quickPick.value);
-            }
+            this.openPage(this.page, active && nearestKey(rows, shown, keyOf(active)), endsSearch ? "" : quickPick.value);
             return;
         }
-
-        const selected = active && rows.find((row) => keyOf(row) === keyOf(active));
-        // The search can hide a row when its text changes, such as "off" for a
-        // row that is now on. It ends then, so the user sees what they changed.
-        const endsSearch = quickPick.value !== "" && selected !== undefined && JSON.stringify(selected) !== JSON.stringify(active);
         if (endsSearch) {
             quickPick.value = "";
         }
@@ -101,7 +97,6 @@ export class QuickMenu {
         quickPick.title = page.title;
         quickPick.buttons = this.parent ? [vscode.QuickInputButtons.Back] : [];
         quickPick.matchOnDescription = true;
-        quickPick.value = search;
         quickPick.onDidAccept(() => this.accept(quickPick));
         quickPick.onDidTriggerButton((button) => {
             if (button === vscode.QuickInputButtons.Back && this.quickPick === quickPick) {
@@ -123,6 +118,15 @@ export class QuickMenu {
             quickPick.activeItems = [selected];
         }
         quickPick.show();
+        if (search !== "") {
+            // Not before show, which selects the text that is there, and the
+            // next letter of the user would replace it. A search also selects
+            // its first row, so the row comes after it again.
+            quickPick.value = search;
+            if (selected) {
+                quickPick.activeItems = [selected];
+            }
+        }
         previous?.dispose();
     }
 

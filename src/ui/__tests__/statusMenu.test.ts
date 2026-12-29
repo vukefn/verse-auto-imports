@@ -132,7 +132,7 @@ describe("the status menu", () => {
         const menu = openMenu();
         await menu.accept("Sort Imports");
 
-        menu.type("zzzz");
+        menu.value = "zzzz";
         await menu.pressEnter();
         handler.startSnooze(5);
         await shownPage().pressEnter();
@@ -144,10 +144,10 @@ describe("the status menu", () => {
     it("finds a row by its state and its value", () => {
         const menu = openMenu();
 
-        menu.type("off");
+        menu.value = "off";
         expect(menu.found().map((row) => row.label)).toEqual([`${ICONS.off} Dot Syntax`]);
 
-        menu.type("on hover");
+        menu.value = "on hover";
         expect(menu.found().map((row) => row.label)).toEqual(["$(eye) CodeLens Visibility"]);
     });
 
@@ -157,7 +157,7 @@ describe("the status menu", () => {
     ])("shows the changed row when a choice in a search for %s hides it", async (search, label) => {
         settings["behavior.preserveImportLocations"] = false;
         handler.startSnooze(5);
-        openMenu().type(search);
+        openMenu().value = search;
 
         await shownPage().pressEnter();
 
@@ -167,9 +167,23 @@ describe("the status menu", () => {
         expect(menu.found().length).toBeGreaterThan(5);
     });
 
+    it("keeps the search and its row when a snooze ends", () => {
+        handler.startSnooze(5);
+        const menu = openMenu();
+        menu.value = "path";
+        const { label } = menu.found()[1];
+        menu.activeItems = [menu.found()[1]];
+
+        jest.advanceTimersByTime(5 * 60 * 1000);
+
+        expect(shownPage()).not.toBe(menu);
+        expect(shownPage().value).toBe("path");
+        expect(shownPage().activeItems[0].label).toBe(label);
+    });
+
     it("keeps the search when another row changes", async () => {
         const menu = openMenu();
-        menu.type("path");
+        menu.value = "path";
 
         await vscode.commands.executeCommand("verseAutoImports.togglePreserveLocations");
 
