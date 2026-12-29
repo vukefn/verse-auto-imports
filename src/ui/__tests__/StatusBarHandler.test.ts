@@ -284,16 +284,30 @@ describe("StatusBarHandler display", () => {
             expect(item.tooltip.value).toContain("Auto Import is on");
         });
 
-        it.each([true, false])("ends a snooze without a message when it becomes %s", (value) => {
+        it("ends a snooze without a message when it comes on", () => {
             const { handler, item } = makeItem();
             handler.startSnooze(5);
             (vscode.window.setStatusBarMessage as jest.Mock).mockClear();
 
-            changeSetting(value);
-            jest.advanceTimersByTime(10 * 60 * 1000);
+            changeSetting(true);
 
             expect(handler.isSnoozeActive()).toBe(false);
             expect(item.text).toBe("$(verse-imports-icon)");
+            expect(vscode.window.setStatusBarMessage).not.toHaveBeenCalled();
+        });
+
+        // The snooze holds for every folder, and the setting can go off for one.
+        it("shows off but keeps the snooze when it goes off, and announces no resumed imports", () => {
+            const { handler, item } = makeItem();
+            handler.startSnooze(5);
+            (vscode.window.setStatusBarMessage as jest.Mock).mockClear();
+
+            changeSetting(false);
+            expect(item.text).toBe("$(verse-imports-icon)");
+            expect(item.tooltip.value).toContain("Auto Import is off");
+            expect(handler.isSnoozeActive()).toBe(true);
+
+            jest.advanceTimersByTime(5 * 60 * 1000);
             expect(vscode.window.setStatusBarMessage).not.toHaveBeenCalled();
         });
 

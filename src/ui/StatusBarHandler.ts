@@ -49,9 +49,11 @@ export class StatusBarHandler {
                 if (!event.affectsConfiguration("verseAutoImports")) {
                     return;
                 }
-                // A snooze does not touch the setting, so this is the user, who
-                // turned auto import on or off. Either one replaces the snooze.
-                if (event.affectsConfiguration("verseAutoImports.general.autoImport", activeResource())) {
+                // A snooze does not touch the setting, so auto import comes on
+                // only when the user asks for imports now. Off must keep the
+                // snooze, which also holds for the other folders.
+                const resource = activeResource();
+                if (event.affectsConfiguration("verseAutoImports.general.autoImport", resource) && settingsFor(resource).get<boolean>("general.autoImport", true)) {
                     this.cancelSnoozeSilently();
                 }
                 this.updateDisplay();
@@ -175,8 +177,8 @@ export class StatusBarHandler {
 
     /**
      * Ends the snooze without a message, for the case where the user has just
-     * turned auto import on or off themselves: a message about it is noise on
-     * an action they took.
+     * turned auto import on themselves: they already know imports are back, and
+     * saying so again is noise on an action they took.
      */
     private cancelSnoozeSilently(): void {
         if (this.snoozeEndTime === null) {
@@ -184,7 +186,7 @@ export class StatusBarHandler {
         }
 
         this.clearSnoozeState();
-        logger.debug("StatusBarHandler", "Snooze cancelled by a change of the auto import setting");
+        logger.debug("StatusBarHandler", "Snooze cancelled because the user turned auto import on");
     }
 
     private endSnooze(): void {
@@ -192,7 +194,9 @@ export class StatusBarHandler {
         this.clearSnoozeState();
 
         this.updateDisplay();
-        vscode.window.setStatusBarMessage("Auto imports resumed automatically", STATUS_MESSAGE_DURATION_MS);
+        if (this.getState().kind === "on") {
+            vscode.window.setStatusBarMessage("Auto imports resumed automatically", STATUS_MESSAGE_DURATION_MS);
+        }
     }
 
     /**

@@ -42,7 +42,11 @@ export class QuickMenu {
         this.quickPick.onDidAccept(() => {
             const row = this.quickPick.selectedItems[0] ?? this.quickPick.activeItems[0];
             if (row && "key" in row) {
-                this.pending = this.pending.then(() => this.choose(row));
+                const page = this.page;
+                this.pending = this.pending.then(() => this.choose(row, page));
+                if (row.closes) {
+                    this.quickPick.hide();
+                }
             }
         });
         this.quickPick.onDidTriggerButton((button) => {
@@ -71,17 +75,20 @@ export class QuickMenu {
         this.quickPick.hide();
     }
 
-    private async choose(row: MenuRow): Promise<void> {
-        if (this.hidden) {
-            return;
-        }
+    /**
+     * Does what the row says. The choice may have waited for an earlier one, so
+     * its action always runs, but it changes the page only while the menu still
+     * shows the page it was made on.
+     */
+    private async choose(row: MenuRow, page: MenuPage): Promise<void> {
+        const isCurrent = () => !this.hidden && this.page === page;
+
         if (row.opens) {
-            this.history.push({ page: this.page, key: row.key });
-            this.openPage(row.opens, row.opens.initialKey?.());
+            if (isCurrent()) {
+                this.history.push({ page, key: row.key });
+                this.openPage(row.opens, row.opens.initialKey?.());
+            }
             return;
-        }
-        if (row.closes) {
-            this.quickPick.hide();
         }
 
         try {
@@ -93,7 +100,7 @@ export class QuickMenu {
             return;
         }
 
-        if (this.history.length > 0) {
+        if (isCurrent() && this.history.length > 0) {
             this.goBack();
         } else {
             this.refresh();

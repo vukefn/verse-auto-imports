@@ -114,6 +114,25 @@ describe("the status menu", () => {
         expect(settings["behavior.sortImportsAlphabetically"]).toBe(true);
     });
 
+    it("runs a choice that waits for an earlier one, also when the menu closes first", async () => {
+        const menu = openMenu();
+
+        const choices = [menu.accept("Preserve Import Locations"), menu.accept("Sort Imports")];
+        menu.hide();
+        await Promise.all(choices);
+
+        expect(settings).toEqual({ "behavior.preserveImportLocations": false, "behavior.sortImportsAlphabetically": false });
+    });
+
+    it("opens a submenu one time when its row is chosen two times", async () => {
+        const menu = openMenu();
+        await Promise.all([menu.accept("Import Grouping"), menu.accept("Import Grouping")]);
+
+        await menu.accept("Digest First");
+
+        expect(menu.title).toBe("Verse Auto Imports");
+    });
+
     it("starts, extends and cancels a snooze without closing", async () => {
         const menu = openMenu();
 
