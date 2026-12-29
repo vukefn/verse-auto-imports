@@ -208,7 +208,7 @@ export class ImportPathConverter implements vscode.Disposable {
         const report: ConversionReport = { conversions: [], unchanged: imports.length - relative.length, declined: [] };
         if (relative.length === 0) return report;
 
-        await this.compileTracker.whenCurrent(COMPILE_TIMEOUT_MS);
+        const wasCurrent = await this.compileTracker.whenCurrent(COMPILE_TIMEOUT_MS);
         const { changeCount } = this.compileTracker;
 
         const positions = () => this.positionsOf(document, relative);
@@ -240,7 +240,7 @@ export class ImportPathConverter implements vscode.Disposable {
         }
 
         // The files first, because a change can come while they are listed.
-        const canBeOutdated = !(await this.serverFiles.areRead()) || !this.compileTracker.isCurrent() || this.compileTracker.changeCount !== changeCount;
+        const canBeOutdated = !(await this.serverFiles.areRead()) || !wasCurrent || !this.compileTracker.isCurrent() || this.compileTracker.changeCount !== changeCount;
         relative.forEach((relativeImport, i) => {
             const { statement: originalImport, line } = relativeImport;
             const outcome = isGone(relativeImport) ? { reason: editFailureReason("rejected") } : this.absoluteForm(originalImport, answers[i]);

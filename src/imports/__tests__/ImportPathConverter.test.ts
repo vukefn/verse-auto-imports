@@ -348,6 +348,11 @@ class LiveDocument {
         );
     }
 
+    /** Ends a compile without a change of what the names mean. */
+    publishCompile(): void {
+        this.resultListeners.forEach((listener) => listener({ uris: [MARKER] }));
+    }
+
     /** Types in another file, which the server compiles too. */
     editOther(): void {
         this.changeListeners.forEach((listener) => listener({ document: { uri: OTHER_FILE }, contentChanges: [{}] } as unknown as vscode.TextDocumentChangeEvent));
@@ -563,6 +568,20 @@ describe("ImportPathConverter with the compiler's answers", () => {
                 makeUnreadFile();
 
                 expect((await settle(startAbsolute(converter, live))).conversions).toMatchObject([{ isAmbiguous: true, canBeOutdated: true, possiblePaths: ["/Fortnite.com/UI"] }]);
+            });
+
+            it("lets the user confirm the path when the compile ends only after the lookup", async () => {
+                const { live, converter } = editedDocument();
+                await jest.advanceTimersByTimeAsync(5_000);
+                live.publishes = false;
+                live.insertLines(1, "# note");
+                (vscode.workspace.findFiles as jest.Mock).mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve([]), 500)));
+                const conversion = startAbsolute(converter, live);
+                await jest.advanceTimersByTimeAsync(10_300);
+                live.publishCompile();
+                live.publishCompile();
+
+                expect((await settle(conversion)).conversions).toMatchObject([{ isAmbiguous: true, canBeOutdated: true, possiblePaths: ["/Fortnite.com/UI"] }]);
             });
 
             it("lets the user confirm the path when no compile shows up", async () => {

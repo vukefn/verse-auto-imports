@@ -41,7 +41,10 @@ export class CompileTracker implements vscode.Disposable {
     private compilesLeft = 0;
     /** Whether the last compile stopped at a syntax error. The server does not show the end of the ones after it that stop too. */
     private hasSyntaxError = false;
+    /** What the last compile took, at most. */
     private durationMs = UNMEASURED_COMPILE_MS;
+    /** Whether the server has to load the project again, which takes longer than the compiles before it. */
+    private isLoadDue = false;
     private readonly subscriptions: vscode.Disposable[];
 
     constructor() {
@@ -62,8 +65,8 @@ export class CompileTracker implements vscode.Disposable {
             verseFiles.onDidDelete(() => this.recordChange()),
             // The server compiles, but with the text that it had. A save comes here too.
             verseFiles.onDidChange(() => this.recordTrigger()),
-            projectFiles.onDidCreate(() => this.recordChange()),
-            projectFiles.onDidChange(() => this.recordChange()),
+            projectFiles.onDidCreate(() => this.recordProjectChange()),
+            projectFiles.onDidChange(() => this.recordProjectChange()),
             vscode.languages.onDidChangeDiagnostics(({ uris }) => {
                 const marker = uris.find(isCompileMarker);
                 if (!marker) return;
@@ -95,7 +98,9 @@ export class CompileTracker implements vscode.Disposable {
     }
 
     private isRunning(): boolean {
-        return this.run !== undefined && (this.run.isCertain || Date.now() - this.run.since < this.durationMs + NEXT_COMPILE_MARGIN_MS);
+        if (!this.run) return false;
+        const expectedMs = this.isLoadDue ? Math.max(this.durationMs, UNMEASURED_COMPILE_MS) : this.durationMs;
+        return this.run.isCertain || Date.now() - this.run.since < expectedMs + NEXT_COMPILE_MARGIN_MS;
     }
 
     /** Records what makes the server compile, but changes no meaning. */
@@ -110,6 +115,7 @@ export class CompileTracker implements vscode.Disposable {
         }
         this.run = { since: Date.now(), isCertain: true };
         this.isAnotherDue = false;
+        this.isLoadDue = false;
         this.compilesLeft = 0;
     }
 
@@ -120,18 +126,24 @@ export class CompileTracker implements vscode.Disposable {
         this.changeCount++;
     }
 
+    private recordProjectChange(): void {
+        this.recordChange();
+        this.isLoadDue = true;
+    }
+
     private recordCompile(): void {
         const now = Date.now();
         if (this.run) {
-            // With more than one trigger, or after a syntax error, the compile
-            // can have started later, so the time is only an upper limit.
+            // The compile can have started later, so the time is an upper limit.
+            // After a syntax error it can be minutes, and the last one is nearer.
             const elapsed = now - this.run.since;
-            this.durationMs = this.isAnotherDue || this.hasSyntaxError ? Math.min(this.durationMs, elapsed) : elapsed;
+            this.durationMs = this.hasSyntaxError ? Math.min(this.durationMs, elapsed) : elapsed;
         }
         this.run = this.isAnotherDue ? { since: now, isCertain: false } : undefined;
         this.isAnotherDue = false;
         this.hasSyntaxError = false;
         this.compilesLeft = Math.max(0, this.compilesLeft - 1);
+        if (this.compilesLeft === 0) this.isLoadDue = false;
     }
 
     /** The compile ended without a result, so only a later one can contain the last change. */

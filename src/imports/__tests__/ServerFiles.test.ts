@@ -12,6 +12,7 @@ describe("ServerFiles", () => {
     let verseFiles: FileSystemWatcher;
     let projectFiles: FileSystemWatcher;
     let onEdit: (event: unknown) => void;
+    let onOpen: (document: unknown) => void;
     let onClose: (document: unknown) => void;
 
     beforeEach(async () => {
@@ -28,6 +29,7 @@ describe("ServerFiles", () => {
         files = new ServerFiles();
         const lastListener = (event: unknown) => (event as jest.Mock).mock.lastCall![0] as (event: unknown) => void;
         onEdit = lastListener(vscode.workspace.onDidChangeTextDocument);
+        onOpen = lastListener(vscode.workspace.onDidOpenTextDocument);
         onClose = lastListener(vscode.workspace.onDidCloseTextDocument);
         [verseFiles, projectFiles] = (vscode.workspace.createFileSystemWatcher as jest.Mock).mock.results.slice(-2).map(({ value }) => value as FileSystemWatcher);
         expect(await files.areRead()).toBe(true);
@@ -51,6 +53,10 @@ describe("ServerFiles", () => {
         verseFiles.fireDelete(file);
     };
     const edit = (file: string) => onEdit({ document: { uri: vscode.Uri.file(file) }, contentChanges: [{}] });
+    const open = (file: string) => {
+        setOpen(file);
+        onOpen({ uri: vscode.Uri.file(file) });
+    };
     const close = (file: string, text: string) => {
         setOpen();
         onClose({ uri: vscode.Uri.file(file), getText: () => text });
@@ -138,6 +144,23 @@ describe("ServerFiles", () => {
         setOpen(OLD);
         expect(await files.areRead()).toBe(false);
         edit(OLD);
+        expect(await files.areRead()).toBe(true);
+    });
+
+    it("does not count another text of a file as read that opens before its event", async () => {
+        disk.set(OLD, "");
+        open(OLD);
+        verseFiles.fireChange(OLD);
+        expect(await files.areRead()).toBe(false);
+
+        close(OLD, "");
+        expect(await files.areRead()).toBe(false);
+    });
+
+    it("counts a file as read that opens and closes without a change", async () => {
+        open(OLD);
+        expect(await files.areRead()).toBe(true);
+        close(OLD, disk.get(OLD)!);
         expect(await files.areRead()).toBe(true);
     });
 

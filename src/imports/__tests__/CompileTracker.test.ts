@@ -105,7 +105,7 @@ describe("CompileTracker", () => {
         after(2_500, edit);
         after(700, () => expect(tracker.isCurrent()).toBe(false));
         after(200, compile);
-        after(3_000, () => expect(tracker.isCurrent()).toBe(true));
+        after(5_500, () => expect(tracker.isCurrent()).toBe(true));
     });
 
     it("knows that the server compiled already when it starts later", () => {
@@ -118,6 +118,40 @@ describe("CompileTracker", () => {
         jest.advanceTimersByTime(900);
         onDiagnostics({ uris: [marker] });
         expect(late.isCurrent()).toBe(true);
+    });
+
+    describe("after a compile of 900 ms", () => {
+        beforeEach(() => {
+            compile();
+            after(1_000, edit);
+            after(900, compile);
+        });
+
+        it("waits as long as a longer compile took for the one after it", () => {
+            after(1_000, edit);
+            after(5_000, edit);
+            after(10_000, compile);
+            after(16_000, () => expect(tracker.isCurrent()).toBe(false));
+            compile();
+            expect(tracker.isCurrent()).toBe(true);
+        });
+
+        it("waits longer when the project loads again after the running compile", () => {
+            after(1_000, edit);
+            after(500, () => projectFiles.fireChange("C:/Project/Project.vproject"));
+            after(400, compile);
+            after(15_000, () => expect(tracker.isCurrent()).toBe(false));
+            compile();
+            expect(tracker.isCurrent()).toBe(true);
+        });
+
+        it("does not wait for the time that a syntax error stood", () => {
+            after(1_000, edit);
+            publish(marker, 0);
+            for (let i = 0; i < 60; i++) after(1_000, edit);
+            after(900, compile);
+            after(3_000, () => expect(tracker.isCurrent()).toBe(true));
+        });
     });
 
     it("counts a compile that can have started at a syntax error from there", () => {

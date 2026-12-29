@@ -41,6 +41,11 @@ export class ServerFiles implements vscode.Disposable {
             vscode.workspace.onDidChangeTextDocument(({ document: { uri }, contentChanges }) => {
                 if (contentChanges.length > 0) this.enqueue(async () => void this.outdated.delete(uri.toString()));
             }),
+            // The server does not take over the text of a file that only opens, and
+            // the event of a change on the disk can still be on its way.
+            vscode.workspace.onDidOpenTextDocument(({ uri }) => {
+                if (isSource(uri)) this.enqueue(() => this.compareWithDisk(uri));
+            }),
             vscode.workspace.onDidCloseTextDocument((document) => {
                 if (isSource(document.uri)) this.recordClosing(document.uri, withPlainLineEnds(document.getText()));
             }),
