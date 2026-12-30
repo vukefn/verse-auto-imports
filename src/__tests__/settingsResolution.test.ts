@@ -69,8 +69,7 @@ describe("reads are scoped to the document they decide about", () => {
     });
 
     it("provideCodeActions asks for the edited document's configuration", async () => {
-        const importHandler = { extractImportSuggestions: jest.fn().mockResolvedValue([]) } as unknown as ImportHandler;
-        const provider = new ImportCodeActionProvider(importHandler);
+        const provider = new ImportCodeActionProvider(new ImportHandler());
 
         await provider.provideCodeActions(
             makeDocument(),
