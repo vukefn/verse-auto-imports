@@ -24,9 +24,8 @@ export interface ImportConversionResult {
     /** Why the user must confirm the server's answer: the present files do not agree with it, or they could not tell. */
     doubt?: "outdated" | "unchecked";
     /**
-     * The line the conversion acts on, where the caller knows it, as it was when
-     * the turn began. Statement text is not unique in a document, so this is what
-     * keeps the edit on the line the user chose, also after that line moved.
+     * The line the conversion acts on, as it was when the turn began. Two lines can
+     * hold the same statement, so this decides which one the edit is for.
      */
     line?: number;
 }
@@ -95,10 +94,9 @@ const NO_ANSWER = "The Verse language server gave no answer for this import. Fix
 const FILES_NOT_READ = "The project's Verse files could not be read. Try again in a moment.";
 
 /**
- * Converts a `using` between the absolute Verse path of a module and the
- * relative reference to it. The compiler says which module a name means, and
- * the present files have to agree before anything is written, because the
- * compiler can have read an older state of them.
+ * Converts a `using` between the absolute Verse path of a module and the relative
+ * reference to it. The compiler can have read older files, so the present files
+ * have to agree with its answer.
  */
 export class ImportPathConverter implements vscode.Disposable {
     private readonly formatter = new ImportFormatter();
@@ -125,8 +123,8 @@ export class ImportPathConverter implements vscode.Disposable {
 
     /**
      * Runs `work` when the earlier turns of the document are over. One turn holds
-     * one conversion with all its edits, because the next conversion reads what
-     * this one writes. A turn inside a turn of the same document never starts.
+     * one conversion with all its edits, because the next one reads what it writes.
+     * A turn inside a turn of the same document never starts.
      */
     async inTurn<T>(document: vscode.TextDocument, work: () => Promise<T>): Promise<T> {
         const key = document.uri.toString();
@@ -154,9 +152,8 @@ export class ImportPathConverter implements vscode.Disposable {
 
     /**
      * The line that holds an import statement now, or -1. With a recorded line,
-     * only that line counts, wherever it went: another line with the same text
-     * is another import. Without one, it is the first line that a CodeLens can
-     * stand on.
+     * only that line counts, wherever it went. Without one, it is the first line
+     * that a CodeLens can stand on.
      */
     private lineOf(document: vscode.TextDocument, importStatement: string, recordedLine?: number): number {
         const statement = importStatement.trim();
@@ -180,11 +177,8 @@ export class ImportPathConverter implements vscode.Disposable {
 
     /**
      * Whether an import comes from Fortnite.com, UnrealEngine.com or Verse.org,
-     * which have no relative form to convert to.
-     *
-     * The three are fixed here, unlike the digest prefixes ImportFormatter
-     * reads from `behavior.digestImportPrefixes`: a prefix the user adds is a
-     * grouping preference, not a claim that a module lives outside the project.
+     * which have no relative form. The prefixes in `behavior.digestImportPrefixes`
+     * do not count: they are for grouping, and can name modules of a project.
      */
     isBuiltinModule(importStatement: string): boolean {
         const path = this.extractPathFromImport(importStatement);
@@ -192,9 +186,8 @@ export class ImportPathConverter implements vscode.Disposable {
     }
 
     /**
-     * The module name to put in front of a user, or null when the statement
-     * names nothing: the last segment of an absolute path, and the whole of a
-     * relative reference, which names the module more precisely.
+     * The module name to show for a statement, or null when it names nothing: the
+     * last segment of an absolute path, or the whole relative reference.
      */
     extractModuleName(importStatement: string): string | null {
         const path = this.extractPathFromImport(importStatement);
@@ -203,14 +196,14 @@ export class ImportPathConverter implements vscode.Disposable {
     }
 
     /**
-     * Finds the absolute form of relative imports, and writes nothing. Call it
-     * in a turn, together with the `applyConversion` calls for its result.
+     * Finds the absolute form of relative imports, and writes nothing. Call it in a
+     * turn, together with the `applyConversion` calls for its result.
      *
-     * A name that the compiler calls ambiguous comes back `isAmbiguous`, with
-     * the modules it could be in `possiblePaths`. So does one that does not mean
-     * the same in the present files, with the modules that it means there.
+     * An import comes back `isAmbiguous` when the compiler calls its name
+     * ambiguous, or when the present files give it another meaning.
      *
-     * @param imports The imports to convert; every one of the document when omitted.
+     * @param imports The imports to convert; every one of the document when
+     * omitted.
      */
     async convertToFullPath(document: vscode.TextDocument, imports?: readonly ConvertibleImport[]): Promise<ConversionReport> {
         imports ??= this.scan(document);
@@ -347,14 +340,12 @@ export class ImportPathConverter implements vscode.Disposable {
 
     /**
      * Writes the relative form of absolute imports as one edit. An import stays
-     * absolute when its relative form could name another module, by the server or
-     * by the present files, and all of them do when the document changes before
-     * the edit.
+     * absolute when its relative form could name another module, and all of them do
+     * when the document changes before the edit. Epic's own modules are not
+     * counted. Call it in a turn.
      *
-     * Epic's own modules have no relative form, and count as nothing at all.
-     * Call it in a turn.
-     *
-     * @param imports The imports to convert; every one of the document when omitted.
+     * @param imports The imports to convert; every one of the document when
+     * omitted.
      */
     async convertToRelativePath(document: vscode.TextDocument, imports?: readonly ConvertibleImport[]): Promise<ConversionReport> {
         const { version } = document;
@@ -457,10 +448,9 @@ export class ImportPathConverter implements vscode.Disposable {
     }
 
     /**
-     * Writes a conversion over the line it came from, keeping that line's
-     * indentation and trailing comment. False when the line is no longer
-     * findable, the edit is refused, or an ambiguous conversion has no
-     * `selectedPath`.
+     * Writes a conversion over the line it came from, with that line's indentation
+     * and trailing comment. False when the line is gone, the edit fails, or an
+     * ambiguous conversion has no `selectedPath`.
      */
     async applyConversion(document: vscode.TextDocument, conversion: ImportConversionResult, selectedPath?: string): Promise<boolean> {
         const convertedImport = conversion.isAmbiguous ? selectedPath && this.restate(conversion.originalImport, selectedPath) : conversion.convertedImport;
@@ -526,9 +516,9 @@ function agrees(form: AbsolutePaths, meanings: PresentMeanings, place: Place): b
 }
 
 /**
- * What the user can pick from when the compiler and the present files do not
- * agree: what the files give, and the compiler's paths when they give nothing.
- * A path in another plugin stays too, because the check cannot see into one.
+ * What the user can pick from when the compiler and the present files do not agree:
+ * what the files give, or else the compiler's paths. A path in another plugin stays
+ * too, because the check cannot see into one.
  */
 function pathsToConfirm(form: AbsolutePaths, meanings: PresentMeanings, place: Place): string[] {
     const present = modulesIn(meanings, form, place).filter((module) => module.isDeclared && isWritable(module));
@@ -539,8 +529,7 @@ function pathsToConfirm(form: AbsolutePaths, meanings: PresentMeanings, place: P
 
 /**
  * The present modules without the meaning that the compiler dropped. Outside the
- * project they come from the server's list, which holds more than modules, and
- * a definition there does not change.
+ * project they come from the server's list, which holds more than modules.
  */
 function modulesIn({ modules }: PresentMeanings, { dropped }: AbsolutePaths, place: Place): PresentMeaning[] {
     return modules.filter((module) => module.path !== dropped || isInProject(module.path, place.project.versePath));

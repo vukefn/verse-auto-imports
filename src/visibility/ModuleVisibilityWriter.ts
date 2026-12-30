@@ -15,7 +15,6 @@ const CONTENT_FOLDER = "Content";
 /** Files read at a time while scanning for existing declarations. */
 const SCAN_CONCURRENCY = 8;
 
-/** Why an attempt to publicize a module produced no edit. */
 type Refusal = { reason: string };
 
 /** The version recorded for a file that did not exist when it was read. */
@@ -29,12 +28,8 @@ interface ScannedFile {
 }
 
 /**
- * A file as it stood when its text was read, so a change made while the rest of
- * the project was still being scanned can be caught before anything is written.
- *
- * `version` is ABSENT for a file that did not exist. The definitions file is
- * created with `ignoreIfExists`, so one that appears during the scan would
- * otherwise be prepended to rather than created.
+ * A file as it stood when its text was read, so that a later change is caught
+ * before anything is written. `version` is ABSENT for a file that did not exist.
  */
 interface Snapshot {
     uri: vscode.Uri;
@@ -42,45 +37,29 @@ interface Snapshot {
 }
 
 /**
- * A project file the scan listed but could not open.
- *
- * Not a file that declares nothing: a part written in ignorance of one it holds
- * can disagree with it, which the compiler rejects.
+ * A project file the scan could not open. It must stop the request: it can hold a
+ * declaration that a new one would contradict.
  */
 interface UnreadableFile {
     unreadable: vscode.Uri;
 }
 
 /**
- * Applies the `<public>` declarations that make an internal module reachable.
- *
- * The whole project is scanned before anything is written, because a second
- * explicit part of a module that disagrees with the first is a compile error
- * rather than a no-op - see resolveVisibility for the two rules that avoid it.
+ * Applies the `<public>` declarations that make an internal module reachable. The
+ * whole project is scanned first, because two parts of a module that disagree do
+ * not compile.
  */
 export class ModuleVisibilityWriter {
     constructor(private readonly projectPathHandler: ProjectPathHandler) {}
 
     /**
-     * Puts the `<public>` declarations that make the requested module
-     * reachable through the refactor preview, and reports what came back.
+     * Offers the `<public>` declarations that make the requested module reachable
+     * in the refactor preview, and reports what came back. One conflict refuses the
+     * whole request, see resolveVisibility.
      *
-     * Refuses rather than half-applying, and everything else the same request
-     * would have changed goes with it. A module declared anything but
-     * `<public>` or `<internal>` is left alone, whether it is the one to
-     * publicize or one a new declaration would sit inside; so is one the chain
-     * would have to declare a second time in a user file. A declaration the
-     * definitions file itself carries is extended instead of restated: the new
-     * declarations nest inside its existing block. That governs
-     * what is offered, not what lands - the preview lets the user apply a
-     * subset, so what is reported afterwards is intent rather than outcome.
-     *
-     * @param sourceUri the document whose diagnostic asked for this, which is
-     * what picks the workspace folder in a multi-root workspace. The first
-     * folder is used instead whenever this names nothing usable - it is
-     * absent, it sits outside every folder, or its folder holds no Content
-     * root - so a caller that cannot name a document still gets the
-     * single-root behaviour rather than a refusal.
+     * @param sourceUri the document whose diagnostic asked for this, which picks
+     * the workspace folder. The first folder serves when it is absent, outside
+     * every folder, or in a folder without a Content root.
      */
     async makeModulePublic(request: ModuleVisibilityRequest, sourceUri?: vscode.Uri): Promise<void> {
         const outcome = await this.buildEdit(request, sourceUri);
@@ -91,8 +70,8 @@ export class ModuleVisibilityWriter {
             return;
         }
 
-        // As late as possible, and never earlier: every moment between this
-        // check and applyEdit is window the check cannot cover.
+        // As late as possible: a change between this check and applyEdit goes
+        // unnoticed.
         const drifted = await this.findDrift(outcome.snapshots);
         if (drifted) {
             const name = vscode.workspace.asRelativePath(drifted, false);
@@ -101,64 +80,46 @@ export class ModuleVisibilityWriter {
             return;
         }
 
-        // isRefactoring does not open the preview - it only makes
-        // files.refactoring.autoSave apply. The preview comes from the
-        // needsConfirmation metadata buildEdit puts on every entry.
+        // isRefactoring does not open the preview. The needsConfirmation metadata
+        // of the entries does.
         const applied = await vscode.workspace.applyEdit(outcome.edit, { isRefactoring: true });
         if (!applied) {
-            // A cancelled preview, a preview nothing was selected in, and a
-            // failed apply all arrive as false, so neither the log line nor
-            // the message can claim which of them happened. Logged at
-            // info because cancelling is an ordinary user action and the most
-            // likely way to get here.
+            // A cancelled preview, an empty selection and a failed apply all arrive
+            // as false, so the message cannot say which it was.
             logger.info("ModuleVisibilityWriter", `Nothing written for ${request.targetPath}: the preview was cancelled or empty, or the edit failed`);
             vscode.window.setStatusBarMessage(`No changes were written for '${request.moduleName}'`, 3000);
             return;
         }
 
-        // Only what was offered is known, never what was ticked, so the
-        // summary is logged as intent and kept out of the message.
+        // The user can apply a part of the preview, so the summary is what was
+        // offered and not what was written.
         logger.info("ModuleVisibilityWriter", `Applied the previewed changes for ${request.targetPath}`, { intended: outcome.summary });
         vscode.window.setStatusBarMessage(`Applied the previewed changes for '${request.moduleName}'`, 3000);
     }
 
     /**
-     * The single edit that satisfies a request, with what every file it was
-     * computed from looked like at read time, or why there is none.
-     *
-     * The folder this resolves decides all four of the Content root written
-     * to, the project Verse path every module path is measured against, the
-     * scope `moduleVisibility.definitionsFileName` is read at, and the subtree
-     * the declaration scan sweeps, so a wrong one rules on declarations it
-     * never read rather than merely writing the wrong file.
+     * The single edit that satisfies a request, with the state of every file it was
+     * computed from, or why there is none.
      */
     private async buildEdit(request: ModuleVisibilityRequest, sourceUri?: vscode.Uri): Promise<{ edit: vscode.WorkspaceEdit; summary: string; snapshots: Snapshot[] } | Refusal> {
-        // The target module cannot be resolved to a folder directly: its path
-        // is a Verse path, and turning one into a URI needs the Content root
-        // this is on the way to finding. The requesting document is in the
-        // right folder already, and the target shares it - the compiler
-        // resolved both under one projectVersePath.
+        // The target's path is a Verse path, which gives no folder. The requesting
+        // document is in the same project.
         const requestedFolder = sourceUri ? vscode.workspace.getWorkspaceFolder(sourceUri) : undefined;
         const firstFolder = vscode.workspace.workspaceFolders?.[0];
         if (!requestedFolder && !firstFolder) {
             return { reason: "no workspace folder is open." };
         }
 
-        // A folder holding no Content root cannot host the declaration, and a
-        // workspace can carry one legitimately - notes or art opened alongside
-        // the project. A document in such a folder falls back rather than
-        // refusing, since the project's own folder can still serve it.
+        // A workspace can hold a folder without a Content root, such as notes, so a
+        // document there falls back to the project's own folder.
         const located = (await this.locateContentRoot(requestedFolder)) ?? (await this.locateContentRoot(firstFolder));
         if (!located) {
             return { reason: `no '${CONTENT_FOLDER}' folder was found in the workspace, so there is nowhere to declare the module.` };
         }
         const { workspaceFolder, contentRoot } = located;
 
-        // Read for the folder that won above rather than for the requesting
-        // document, because the fallback can settle on a different one. A path
-        // taken from the document's folder would then name a project this edit
-        // is not being written into, and every segment below is measured
-        // against it.
+        // Read for the folder that won above, which can be another one than that of
+        // the requesting document.
         const projectVersePath = await this.projectPathHandler.getProjectVersePath(workspaceFolder.uri);
         if (!projectVersePath) {
             return { reason: "no .uefnproject file was found, so module paths cannot be resolved." };
@@ -180,19 +141,16 @@ export class ModuleVisibilityWriter {
             return { reason: "verseAutoImports.moduleVisibility.definitionsFileName must be a plain file name ending in .verse." };
         }
 
-        // Every module on the path is looked up, the reachable prefix included:
-        // the chain written into the definitions file has to nest through them,
-        // and a part it writes must repeat whatever they already declare.
+        // The reachable prefix is looked up too, because the written chain nests
+        // through it.
         const scan = await this.findDeclarations(contentRoot, [...prefix, ...segments.map((segment) => segment.name)], configuredDefinitionsUri);
         if ("unreadable" in scan) {
             return { reason: `'${vscode.workspace.asRelativePath(scan.unreadable, false)}' could not be read, so whether it declares part of '${request.moduleName}' is unknown.` };
         }
 
-        // The on-disk spelling wins over the configured one wherever the scan
-        // listed the file: VS Code keeps two URI spellings of one Windows file
-        // as two documents, so keying the whole-file replace by the configured
-        // spelling while the scan keys its edits by disk writes the same file
-        // twice in one applyEdit, and whichever document saves last wins.
+        // VS Code keeps two spellings of one Windows file as two documents. The
+        // edits of the scan use the spelling on disk, so this one must too, or one
+        // applyEdit writes the file twice.
         const definitionsUri = scan.definitionsOnDisk ?? configuredDefinitionsUri;
         const definitionsKey = definitionsUri.toString();
 
@@ -209,25 +167,20 @@ export class ModuleVisibilityWriter {
 
         const edit = new vscode.WorkspaceEdit();
 
-        // needsConfirmation on an entry is the only thing an extension can set
-        // that opens the refactor preview, and it must go on every entry the
-        // user is meant to see - one without it is applied unseen. One shared
-        // label names the whole refactoring, and gathers the entries under a
-        // single node in the preview's group-by-category view.
+        // needsConfirmation is what opens the preview, and an entry without it is
+        // applied unseen. The shared label puts all entries under one node.
         const confirm = (description: string): vscode.WorkspaceEditEntryMetadata => ({
             needsConfirmation: true,
             label: `Make module '${request.moduleName}' public`,
             description,
         });
 
-        // Every scanned file, not only the ones an edit addresses: the text of
-        // each fed resolveVisibility's ruling, so a change to any of them
-        // invalidates the whole result rather than one offset.
+        // Every scanned file, because the text of each one was part of the
+        // decision.
         const snapshots: Snapshot[] = [...scanned.values()].map((file) => ({ uri: file.uri, version: file.version }));
 
-        // A specifier edit inside the definitions file would overlap the
-        // whole-file replace below, which VS Code rejects, so it is folded into
-        // that replacement's text instead of being applied separately.
+        // A specifier edit inside the definitions file would overlap the whole-file
+        // replace below, which VS Code rejects, so it goes into the replaced text.
         const inDefinitions = resolved.chain.length > 0 ? resolved.edits.filter((specifierEdit) => specifierEdit.file === definitionsKey) : [];
         const elsewhere = resolved.edits.filter((specifierEdit) => !inDefinitions.includes(specifierEdit));
 
@@ -250,17 +203,15 @@ export class ModuleVisibilityWriter {
                 if (!nested) {
                     return { reason: `the definitions file declares '${resolved.anchor.path}' in a form the extension cannot extend. Declare '${request.moduleName}' inside it by hand.` };
                 }
-                // One pass together with the specifier rewrites: every span
-                // addresses the text as scanned, so applying either half first
-                // would shift the other's offsets.
+                // In one pass with the specifier rewrites, because every span
+                // addresses the text as scanned.
                 content = applySpecifierEdits(existing, [...inDefinitions, { file: definitionsKey, path: resolved.anchor.path, span: nested.span, text: nested.text }]);
             } else {
                 content = appendDeclarationBlock(applySpecifierEdits(existing, inDefinitions), buildDeclarationBlock(resolved.chain));
             }
 
-            // The module path, as the specifier entries carry, rather than the
-            // file name: the preview groups by file by default, so the name is
-            // already on the node above and the description would say nothing.
+            // The module path and not the file name, which the preview already
+            // shows on the node above.
             const metadata = confirm([...(resolved.anchor ? [resolved.anchor.path] : []), ...resolved.chain.map((segment) => segment.name)].join("/"));
             if (existing.length === 0 && !scannedDefinitions) {
                 edit.createFile(definitionsUri, { ignoreIfExists: true }, metadata);
@@ -274,22 +225,12 @@ export class ModuleVisibilityWriter {
     }
 
     /**
-     * The first file that changed since its text was read, or null when every
-     * one still stands as it was.
+     * The first file that changed since its text was read or that no longer opens,
+     * or null when none did.
      *
-     * A file that no longer opens counts as changed: it was readable when the
-     * offsets were taken from it, so whatever happened to it since invalidates
-     * them. VS Code offers nothing atomic here - WorkspaceEdit carries no
-     * version and applyEdit accepts none - so this narrows the window to the
-     * gap before the apply rather than closing it.
-     *
-     * That window is now the whole preview session, because applyEdit does not
-     * return until the user dismisses the preview. Text edits still fail closed
-     * past this point: the extension host stamps a version on edits to
-     * documents it knows, and a stale one aborts the apply. The createFile path
-     * does not, having no document to stamp - a definitions file created while
-     * the preview sits open is kept by `ignoreIfExists`, and the block is then
-     * prepended to it.
+     * The preview stays open after this check. VS Code itself refuses a stale edit
+     * to an open document, but not a definitions file that is created meanwhile:
+     * the block then goes to its start.
      */
     private async findDrift(snapshots: readonly Snapshot[]): Promise<vscode.Uri | null> {
         for (const snapshot of snapshots) {
@@ -316,13 +257,6 @@ export class ModuleVisibilityWriter {
         return null;
     }
 
-    /**
-     * Adds one specifier rewrite per existing declaration, resolving offsets
-     * against the text they came from.
-     *
-     * @param confirm builds the metadata each entry carries into the preview,
-     * from the description that entry should show.
-     */
     private addSpecifierEdits(
         edit: vscode.WorkspaceEdit,
         specifierEdits: readonly SpecifierEdit[],
@@ -332,9 +266,7 @@ export class ModuleVisibilityWriter {
         for (const specifierEdit of specifierEdits) {
             const file = scanned.get(specifierEdit.file);
             if (!file) {
-                // Every SpecifierEdit.file is a key findDeclarations put in
-                // `scanned`, so a miss means the two disagree about which files
-                // were read. Skipping the edit would half-apply the module.
+                // Skipping the edit would apply only a part of the change.
                 logger.error("ModuleVisibilityWriter", `No scanned text for ${specifierEdit.file}`);
                 throw new Error(`ModuleVisibilityWriter: no scanned text for ${specifierEdit.file}`);
             }
@@ -350,14 +282,9 @@ export class ModuleVisibilityWriter {
     }
 
     /**
-     * A folder paired with its Content root, or null when there is no folder or
-     * it holds none.
-     *
-     * The root is resolved at whatever depth it sits, since UEFN nests it under
-     * `Plugins/<Name>` and a workspace opened at the project root holds no
-     * Content at its own top level. The root plugin that admits such a root is
-     * read for this folder rather than for the workspace, so the fallback to
-     * the first folder cannot answer from the project the document sits in.
+     * A folder paired with its Content root, or null when there is no folder or it
+     * holds none. The root plugin is read for this folder, so that the fallback
+     * cannot answer from another project.
      */
     private async locateContentRoot(folder: vscode.WorkspaceFolder | undefined): Promise<{ workspaceFolder: vscode.WorkspaceFolder; contentRoot: vscode.Uri } | null> {
         if (!folder) {
@@ -372,12 +299,8 @@ export class ModuleVisibilityWriter {
      * The configured definitions file, at the Content root, or null when the
      * setting does not name one.
      *
-     * The setting is a file NAME, so anything carrying a path is refused rather
-     * than resolved: `Uri.joinPath` would place the file in another directory,
-     * or outside Content entirely, and an empty value would address the Content
-     * directory itself. The `.verse` suffix is required because a file the
-     * compiler does not read would leave the error standing while the quick fix
-     * reported success.
+     * Only a bare file name with the `.verse` suffix counts: a path could lead
+     * outside Content, and the compiler does not read another suffix.
      */
     private definitionsUri(contentRoot: vscode.Uri): vscode.Uri | null {
         const fileName = settingsFor(contentRoot).get<string>("moduleVisibility.definitionsFileName", "_definitions.verse").trim();
@@ -390,13 +313,9 @@ export class ModuleVisibilityWriter {
     }
 
     /**
-     * The definitions file's text and the version it was read at, "" at ABSENT
-     * when it does not exist, or undefined when it exists but could not be read
-     * - which must not be treated as empty, since that would discard whatever
-     * it holds.
-     *
-     * The undefined is now rare rather than gone: where findFiles listed the
-     * file, findDeclarations opens it first and refuses there instead.
+     * The definitions file's text and version, "" at ABSENT when it does not exist,
+     * or undefined when it could not be read. Never treat undefined as empty: that
+     * would discard what the file holds.
      */
     private async readDefinitions(uri: vscode.Uri): Promise<{ text: string; version: number } | undefined> {
         try {
@@ -414,29 +333,14 @@ export class ModuleVisibilityWriter {
     }
 
     /**
-     * Every explicit declaration of any of these module names in the project,
-     * bound to its Content-relative path, with the text each was read from, or
-     * the first file the scan could not open.
+     * Every explicit declaration of these module names in the project, bound to its
+     * Content-relative path, with the text each was read from, or the first file
+     * that could not be opened. A partial answer is no answer: a missed declaration
+     * becomes a second one, which does not compile.
      *
-     * The whole project is read rather than a capped sample: a declaration
-     * missed here becomes a second, possibly conflicting part written into the
-     * definitions file, which is a compile error rather than a worse
-     * suggestion. The scan is therefore all-or-nothing: a file it cannot open
-     * stops it, and the caller must fail closed on that rather than proceed on
-     * a partial answer. Text comes from openTextDocument, so an offset
-     * addresses the buffer the edit will be applied to rather than what is
-     * currently on disk.
-     *
-     * @param contentRoot the root the scan sweeps and every path is taken
-     * against, resolved once by the caller: deriving it a second time here
-     * would let the folder written to and the folder read from disagree.
-     * @param definitionsUri the configured definitions file, matched against
-     * the scan under the platform's case rule so a user-created spelling that
-     * differs only in case is adopted (as `definitionsOnDisk`) rather than
-     * doubled. Its text is kept even when it declares none of these modules,
-     * because the caller appends to it. A file holding no module declaration
-     * at all is skipped before that, and reaches the caller through
-     * readDefinitions instead.
+     * @param definitionsUri the configured definitions file. Its spelling on disk
+     * comes back as `definitionsOnDisk`, and its text is kept also when it declares
+     * none of these modules, because the caller appends to it.
      */
     private async findDeclarations(
         contentRoot: vscode.Uri,
@@ -448,9 +352,8 @@ export class ModuleVisibilityWriter {
         const declarations: FoundDeclaration[] = [];
         const scanned = new Map<string, ScannedFile>();
 
-        // Adopted from the listing rather than from the read results, so a
-        // definitions file the declaration reader skips - empty, or holding
-        // no `module` at all - still resolves to its on-disk spelling.
+        // From the listing and not from the read results, which leave out a
+        // definitions file without a module.
         let definitionsOnDisk: vscode.Uri | null = null;
         for (const file of verseFiles) {
             if (sameFsPath(file.fsPath, definitionsUri.fsPath)) {
@@ -466,8 +369,6 @@ export class ModuleVisibilityWriter {
                     continue;
                 }
                 if ("unreadable" in result) {
-                    // The caller refuses on this, and reports it, so the rest
-                    // of the scan has nothing left to answer.
                     logger.debug("ModuleVisibilityWriter", `Stopped the scan at unreadable file ${result.unreadable.toString()}`);
                     return result;
                 }
@@ -483,13 +384,9 @@ export class ModuleVisibilityWriter {
     }
 
     /**
-     * The wanted declarations in one file, null when it holds none or sits
-     * outside Content, or the file itself when it could not be opened.
-     *
-     * The last is not one of the nulls: those two files declare nothing, where
-     * an unopened one is unknown. The outside-Content test runs first and
-     * deliberately - a file there is skipped without ever being opened, so an
-     * unreadable one cannot refuse the request.
+     * The wanted declarations in one file, null when it holds none or sits outside
+     * Content, or the file itself when it could not be opened. The outside-Content
+     * test runs first, so that an unreadable file there cannot refuse the request.
      */
     private async readDeclarations(uri: vscode.Uri, contentRoot: vscode.Uri, wanted: ReadonlySet<string>): Promise<{ file: ScannedFile; declarations: FoundDeclaration[] } | UnreadableFile | null> {
         const directory = toContentRelativeDir(uri.fsPath, contentRoot.fsPath);
@@ -497,8 +394,6 @@ export class ModuleVisibilityWriter {
             return null;
         }
 
-        // Text and version come off the same document object, so the version
-        // recorded is the one this exact text was read at.
         const read = await vscode.workspace.openTextDocument(uri).then(
             (document) => ({ text: document.getText(), version: document.version }),
             () => null,
@@ -523,11 +418,7 @@ export class ModuleVisibilityWriter {
         return { file: { uri, text, version: read.version }, declarations };
     }
 
-    /**
-     * What the edit would do, naming the declarations it rewrites. This is the
-     * offer, not the result: the user can apply part of it in the preview, so
-     * it is logged rather than shown as a report of what was written.
-     */
+    /** What the edit would do, for the log. */
     private summarize(moduleName: string, edits: readonly SpecifierEdit[], wroteDefinitions: boolean): string {
         const rewritten = [...new Set(edits.map((edit) => edit.path))];
 
@@ -541,25 +432,15 @@ export class ModuleVisibilityWriter {
     }
 }
 
-/**
- * Why a request was refused, naming what each conflicting module would have
- * needed. The kinds are phrased apart because they ask different things of the
- * user, and one sentence carries them all so a notification does not clip a
- * remedy before it is read.
- */
+/** Why a request was refused, in one sentence that names what each conflicting module would need. */
 function refusalForConflicts(moduleName: string, conflicts: readonly VisibilityConflict[]): string {
-    // Bracketed rather than trailing a comma, and the list punctuated: one
-    // conflict per declared ancestor is ordinary, and a reader given
-    // `A and B, declared internal and C` cannot tell where a path ends.
     const joined = (items: readonly string[]) => (items.length <= 2 ? items.join(" and ") : `${items.slice(0, -1).join(", ")}, and ${items[items.length - 1]}`);
 
     const listed = (reason: VisibilityConflict["reason"]) =>
         joined(
             conflicts
                 .filter((conflict) => conflict.reason === reason)
-                // A repeat of a declaration carrying no specifier has no
-                // keyword to name, and `declared undefined` would read as one
-                // it does carry.
+                // A repeated declaration can have no specifier to name.
                 .map((conflict) => (conflict.keyword ? `${conflict.path} (declared ${conflict.keyword})` : conflict.path)),
         );
 
@@ -568,13 +449,10 @@ function refusalForConflicts(moduleName: string, conflicts: readonly VisibilityC
     const repeat = listed("repeat");
     const clauses = [widen && `widening ${widen}`, nest && `declaring a module inside ${nest}`, repeat && `re-declaring ${repeat}`].filter(Boolean);
 
-    // Semicolons between clauses, because the lists inside them already spend
-    // ", and": one separator doing both jobs leaves the gerund as the only mark
-    // of where a clause starts.
     return `making '${moduleName}' reachable would mean ${clauses.join("; ")}. Make the change by hand if that is intended.`;
 }
 
-/** The text with every specifier rewrite applied, taken last-first so earlier offsets stay valid. */
+/** The text with every specifier rewrite applied, last first so that earlier offsets stay valid. */
 function applySpecifierEdits(text: string, edits: readonly SpecifierEdit[]): string {
     return [...edits].sort((a, b) => b.span.start - a.span.start).reduce((current, edit) => current.slice(0, edit.span.start) + edit.text + current.slice(edit.span.end), text);
 }

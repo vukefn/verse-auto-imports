@@ -20,9 +20,6 @@ function minutesLeft(time: number): number {
 /**
  * The extension's status bar item with its hover, the menu behind it, and the
  * snooze that suppresses auto-import for a few minutes at a time.
- *
- * Disposable, and registered as one during activation: an armed snooze holds a
- * repeating interval that would otherwise keep running after teardown.
  */
 export class StatusBarHandler {
     private statusBarItem: vscode.StatusBarItem;
@@ -35,9 +32,7 @@ export class StatusBarHandler {
 
     constructor() {
         this.statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, STATUS_BAR_PRIORITY);
-        // Clicking the item invokes this id, which CommandsHandler registers.
-        // The registration is pinned by the integration suite, this literal by
-        // nothing: change it alone and the item stops responding to clicks.
+        // Must be the id that CommandsHandler registers.
         this.statusBarItem.command = "verseAutoImports.showStatusMenu";
         this.statusBarItem.name = ITEM_NAME;
 
@@ -68,12 +63,8 @@ export class StatusBarHandler {
     }
 
     /**
-     * Whether auto imports are currently suppressed by a snooze. Callers weigh
-     * this against the autoImport setting; a snooze suppresses imports without
-     * touching it, so neither answers the question alone.
-     *
-     * Snooze state is in memory only, because a reload costs the user at most
-     * the rest of the snooze.
+     * Whether a snooze suppresses auto imports now. It does not change the
+     * autoImport setting, so a caller has to ask for both.
      */
     isSnoozeActive(): boolean {
         return this.snoozeEndTime !== null && Date.now() < this.snoozeEndTime;
@@ -89,8 +80,7 @@ export class StatusBarHandler {
 
     updateDisplay(): void {
         const state = this.getState();
-        // The icon id resolves through contributes.icons in package.json
-        // (media/icon.woff); rename it there and the item renders blank.
+        // The icon id comes from contributes.icons in package.json.
         const text = state.kind === "snoozed" ? `$(verse-imports-icon) ${minutesLeft(state.until)} min` : "$(verse-imports-icon)";
         // VS Code closes an open hover at each write to the item, also when the
         // tooltip stays the same, because it compares isTrusted by reference.
@@ -129,13 +119,11 @@ export class StatusBarHandler {
     startSnooze(minutes: number): void {
         logger.debug("StatusBarHandler", `Starting snooze for ${minutes} minutes`);
 
-        // Clear first so re-invoking (the command palette while already
-        // snoozed, say) cannot orphan a running interval.
+        // A second start must not leave the first interval running.
         this.clearSnoozeState();
 
-        // The end time is the whole of the snooze state. No user setting is
-        // touched, so nothing can survive the extension host and leave auto
-        // imports disabled.
+        // The end time is the whole state, in memory only, so no snooze can outlive
+        // the extension host.
         this.snoozeEndTime = Date.now() + minutes * MS_PER_MINUTE;
 
         this.snoozeInterval = setInterval(() => {
@@ -169,7 +157,7 @@ export class StatusBarHandler {
         }
     }
 
-    /** Ends the snooze at the user's request, and says so. */
+    /** Ends the snooze at the request of the user, and says so. */
     cancelSnooze(): void {
         logger.debug("StatusBarHandler", "Cancelling snooze");
         this.clearSnoozeState();
@@ -178,11 +166,7 @@ export class StatusBarHandler {
         vscode.window.setStatusBarMessage("Auto imports resumed", STATUS_MESSAGE_DURATION_MS);
     }
 
-    /**
-     * Ends the snooze without a message, for the case where the user has just
-     * turned auto import on themselves: they already know imports are back, and
-     * saying so again is noise on an action they took.
-     */
+    /** Ends the snooze without a message, for a user who has just turned auto import on. */
     private cancelSnoozeSilently(): void {
         if (this.snoozeEndTime === null) {
             return;
@@ -202,12 +186,7 @@ export class StatusBarHandler {
         }
     }
 
-    /**
-     * Stops the countdown interval and releases the status bar item and the
-     * listeners. The interval repeats every second until it is
-     * cleared, so a snooze armed at deactivation would otherwise keep firing
-     * against a torn-down status bar item.
-     */
+    /** Stops the countdown interval and releases the status bar item and the listeners. */
     dispose(): void {
         if (this.snoozeInterval) {
             clearInterval(this.snoozeInterval);

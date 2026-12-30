@@ -181,10 +181,6 @@ describe("ImportPathConverter.applyConversion", () => {
     });
 
     it("ends the replace range at the true end of a CRLF line", async () => {
-        // The end column comes from the split line's length, so splitting on
-        // "\n" makes it one past the end of the line on every CRLF document.
-        // Real VS Code clamps the overshoot, which is exactly why nothing here
-        // can be left resting on it.
         const document = fakeDocument(["using { Gadgets.Tools }", "", "code()"], "\r\n");
 
         expect(await converter.applyConversion(document, conversion(0))).toBe(true);

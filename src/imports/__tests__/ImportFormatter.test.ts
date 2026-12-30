@@ -15,12 +15,7 @@ describe("ImportFormatter.isModuleImport", () => {
     });
 
     it("a parent-relative path keeps its pre-existing dot-rule classification (out of scope to change)", () => {
-        // `../UI/MainMenu` contains a dot (from `..`), so the pre-existing
-        // content rule classifies it as a module import. The atFileScope flag
-        // only adds bare-identifier recognition and never removes anything, so
-        // the classification is identical in both modes. Special handling of
-        // `../` forms is explicitly out of scope, and the default mode must stay
-        // byte-for-byte unchanged, so this behavior is left as-is.
+        // The `.` in `../UI/MainMenu` makes it a module import in both modes.
         expect(ImportFormatter.isModuleImport("using { ../UI/MainMenu }")).toBe(true);
         expect(ImportFormatter.isModuleImport("using { ../UI/MainMenu }", undefined, { atFileScope: true })).toBe(true);
     });
@@ -41,11 +36,8 @@ describe("ImportFormatter.isModuleImport", () => {
         expect(ImportFormatter.isModuleImport("using:", "    Features", { atFileScope: true })).toBe(true);
     });
 
-    // ImportScanner's loop gate reads this answer to route a `using:` whose
-    // path sits further down onto its pinned branch. Answering `true` for a
-    // line carrying no path makes such a pair rewritable, and a writer
-    // rebuilding that span from one path deletes what the author wrote between
-    // the opener and the path.
+    // ImportScanner then keeps the statement where it is, because a rewrite would
+    // delete the lines between `using:` and its path.
     it("a using: over a line carrying no path is not a module import", () => {
         expect(ImportFormatter.isModuleImport("using:", "", { atFileScope: true })).toBe(false);
         expect(ImportFormatter.isModuleImport("using:", "    ", { atFileScope: true })).toBe(false);
@@ -53,28 +45,22 @@ describe("ImportFormatter.isModuleImport", () => {
         expect(ImportFormatter.isModuleImport("using:", "# a note of its own", { atFileScope: true })).toBe(false);
     });
 
-    // A bare identifier is the only dotted content the swallowed definition
-    // changes the answer for: read to end of line the content was
-    // `Features; MyVal := 5`, which is neither a path nor an identifier, so the
-    // line classified as no import at all and the scanner skipped it whole. The
-    // absolute and dot-notation forms keep the `/` or the `.` that decides them.
+    // A bare identifier has no `/` or `.` to decide by, so a definition after it
+    // must not be read as a part of it.
     it("atFileScope: a bare dotted import sharing its line with a definition is a module import", () => {
         expect(ImportFormatter.isModuleImport("using. Features; MyVal := 5", undefined, { atFileScope: true })).toBe(true);
         expect(ImportFormatter.isModuleImport("using. /Verse.org/Simulation; MyVal := 5", undefined, { atFileScope: true })).toBe(true);
         expect(ImportFormatter.isModuleImport("using. Economy.Shop; MyVal := 5", undefined, { atFileScope: true })).toBe(true);
     });
 
-    // Outside file scope a bare identifier is an instance, whatever follows it.
-    // Read to end of line, a dot anywhere in that leftover answered the content
-    // test instead and promoted the local-scope using to a module import.
+    // Outside file scope a bare identifier is an instance, and a dot in the code
+    // after it changes nothing.
     it("default mode: a local-scope dotted using sharing its line stays a local-scope using", () => {
         expect(ImportFormatter.isModuleImport("using. Instance; MyVal := 5")).toBe(false);
         expect(ImportFormatter.isModuleImport("using. Instance; MyVal := Foo.Bar")).toBe(false);
     });
 
-    // The shared pattern needs no space after the `.`, where the classifier's
-    // own copy required one - so this line read as an import to everything
-    // going through matchImport and as no import at all to the scanner.
+    // No space is needed after the `.`.
     it("atFileScope: a dotted import written without a space after the dot is a module import", () => {
         expect(ImportFormatter.isModuleImport("using.Features", undefined, { atFileScope: true })).toBe(true);
     });
@@ -106,9 +92,6 @@ describe("ImportFormatter.stripTrailingComment", () => {
     });
 
     it("splits at the first opener, at an offset into the original text", () => {
-        // Split at the `<#`, as it always has been. Pinned because the split
-        // needs an offset into the original text, which no length taken from
-        // the comment-free code can stand in for.
         expect(ImportFormatter.stripTrailingComment("us<##>ing { /A } # note")).toBe("us");
     });
 });
@@ -147,10 +130,8 @@ describe("ImportFormatter trailing comments on import statements", () => {
         formatter = new ImportFormatter();
     });
 
-    // A trailing comment used to be captured as part of the path by the greedy
-    // dot-syntax pattern, so re-emitting the import produced
-    // `using { /X # note }` — the `#` opens a line comment that swallows the
-    // closing brace, leaving a statement that no longer parses.
+    // A comment left on the path would swallow the closing brace of the new
+    // statement.
     it("dot syntax: does not carry a trailing comment into the extracted path", () => {
         expect(formatter.extractPathFromImport("using. /Verse.org/Simulation # keep me")).toBe("/Verse.org/Simulation");
     });
@@ -176,9 +157,7 @@ describe("ImportFormatter trailing comments on import statements", () => {
         expect(formatter.groupAndFormatImports([path as string], false, true, "none")).toEqual(["using { /Verse.org/Simulation }"]);
     });
 
-    // The braced pattern used to be tried first and unanchored, so on a dotted
-    // statement it matched inside the trailing comment and won the path - the
-    // comment being stripped only afterwards, from that wrong capture.
+    // The braced statement is in the comment of a dotted one.
     it("dot syntax: a trailing comment holding `using { X }` does not hijack the path", () => {
         expect(formatter.extractPathFromImport("using. Economy.Shop # was using { Inventory }")).toBe("Economy.Shop");
     });
@@ -187,10 +166,8 @@ describe("ImportFormatter trailing comments on import statements", () => {
         expect(formatter.extractPathFromImport("using. /mygame@fortnite.com/mygame/Economy/Shop # see using { Vendor }")).toBe("/mygame@fortnite.com/mygame/Economy/Shop");
     });
 
-    // isDigestImport routes anything containing "using" through here, which a
-    // bare path can satisfy as a substring - "Housing" ends in one. Anchoring
-    // means no match, so its `|| importPath` fallback keeps the real path
-    // instead of the tail the unanchored dotted pattern used to capture.
+    // isDigestImport passes a bare path to this when it contains "using", as
+    // "Housing" does. The path itself must then stay.
     it("a bare path whose segment ends in `using` is not read as a dotted statement", () => {
         expect(formatter.extractPathFromImport("/mygame@fortnite.com/mygame/Housing.Shop")).toBeNull();
     });
@@ -203,9 +180,7 @@ describe("ImportFormatter trailing comments on import statements", () => {
         expect(formatter.textAfterImport("using { /Verse.org/Simulation }")).toBe("");
     });
 
-    // The dotted capture used to run to end of line, so a statement sharing a
-    // line was swallowed into the path and nothing was left over to report -
-    // and the line read as rewritable.
+    // The dotted content ends before a statement that shares its line.
     it("reports the code written after a dotted statement, which has no closing delimiter", () => {
         expect(formatter.textAfterImport("using. /Verse.org/Simulation; MyVal := 5")).toBe("; MyVal := 5");
     });
@@ -222,10 +197,8 @@ describe("ImportFormatter trailing comments on import statements", () => {
         expect(formatter.textAfterImport("using. /mygame@fortnite.com/my-game_2/Economy.Shop")).toBe("");
     });
 
-    // A quoted segment suffix admits nearly every printable character, `;` and
-    // a space included, so ending the capture at the `'` would report
-    // `Economy.Shop` - a different module that exists, which a writer asked for
-    // that module would then read as already imported.
+    // Without the quoted suffix the path would name `Economy.Shop`, a different
+    // module.
     it("carries a quoted segment suffix through the dotted capture", () => {
         expect(formatter.extractPathFromImport("using. Economy.Shop'Loc'")).toBe("Economy.Shop'Loc'");
         expect(formatter.textAfterImport("using. Economy.Shop'Loc'")).toBe("");
@@ -237,9 +210,8 @@ describe("ImportFormatter trailing comments on import statements", () => {
         expect(formatter.textAfterImport("using. (/A/M:)M")).toBe("");
     });
 
-    // Neither branch matches an unbalanced `'`, so the capture ends before it.
-    // The path is then a prefix of the real one, which is why the remainder has
-    // to be left over: leftover text is what pins the line against a rebuild.
+    // The capture ends before an unbalanced `'`, and the leftover text keeps the
+    // line from a rebuild.
     it("ends the capture before content it cannot lex, leaving the remainder over", () => {
         expect(formatter.extractPathFromImport("using. /a/b'c")).toBe("/a/b");
         expect(formatter.textAfterImport("using. /a/b'c")).toBe("'c");
@@ -348,10 +320,8 @@ describe("ImportFormatter.groupAndFormatImports", () => {
         expect(result).toEqual(["using { /mygame@fortnite.com/mygame/Utils }", "using { Economy.Shop }"]);
     });
 
-    // An out-of-enum value reaches here from a hand-edited settings.json, a case
-    // mismatch, a workspace settings file carried from an older version, or a
-    // future rename of an enum member. Dropping every import would silently
-    // delete the user's source, so an unrecognised value degrades to "none".
+    // An unknown value, as from a hand-edited settings.json, must not drop the
+    // imports.
     it.each(["typo", "digestfirst", "", "None"])("an unrecognised grouping value %p falls back to ungrouped output instead of dropping imports", (grouping) => {
         const paths = ["/Verse.org/Simulation", "Features", "Features.Economy"];
         const result = formatter.groupAndFormatImports(paths, false, false, grouping);

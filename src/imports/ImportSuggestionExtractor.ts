@@ -5,9 +5,8 @@ import { ImportFormatter } from "./ImportFormatter";
 import { MessageDocument, ResolvedImport, resolveSuggestedModule } from "./ModuleOwnerResolver";
 import { SymbolLookup } from "./SymbolLookup";
 
-// Each entry is documented by the compiler text it matches, since the message
-// wording is the contract these depend on. Precedence between them lives in
-// classifyMessage, not here.
+// Each entry is documented by the compiler text it matches. classifyMessage decides
+// the precedence between them.
 const PATTERNS = {
     /** "Did you mean any of:\n<options>" */
     DID_YOU_MEAN_ANY: /Did you mean any of:\s*\n(.+)/s,
@@ -26,10 +25,8 @@ const PATTERNS = {
     /** "Did you mean X" (single suggestion) */
     DID_YOU_MEAN_SINGLE: /Did you mean ([^`\n]+)/,
     /**
-     * The " or did you forget to specify " that joins same-package suggestions
-     * to external ones inside a single message. Either case of "did" matches:
-     * the compiler composes this phrase inline rather than at a sentence start,
-     * and which case it uses there is not established.
+     * Joins same-package suggestions to external ones inside a single message. The
+     * case of "did" is not certain, so both match.
      */
     MIXED_JOINER: / or [Dd]id you forget to specify /,
     /** Extracts path from "using { /Path }" */
@@ -39,17 +36,14 @@ const PATTERNS = {
 } as const;
 
 /**
- * A dotted chain of Verse identifiers, e.g. "Module.Submodule.Name". Not part
- * of the PATTERNS precedence cascade: it validates an already-extracted
- * candidate rather than parsing a compiler message.
+ * A dotted chain of Verse identifiers, e.g. "Module.Submodule.Name". It checks a
+ * candidate and not a compiler message.
  */
 const QUALIFIED_NAME = /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/;
 
 /**
- * Fallback for behavior.ambiguousImports. package.json is the source of truth
- * and registers {} as the default; keep the two in step. Only a caller with
- * no registered setting behind it, such as a test, ever sees this value -
- * config.get returns the registered default otherwise.
+ * The value of behavior.ambiguousImports without a registered setting, as in a
+ * test. Keep it the same as the default in package.json.
  */
 export const DEFAULT_AMBIGUOUS_IMPORTS: Record<string, string> = {};
 
@@ -68,10 +62,8 @@ interface QualifiedType {
 }
 
 /**
- * Classification of a single compiler message. Both extraction entry points
- * (suggestion extraction for auto-import/quick fixes and path extraction for
- * Optimize Imports) consume this, so message filters and pattern precedence
- * exist exactly once.
+ * What one compiler message asks for. Auto-import, the quick fixes and Optimize
+ * Imports all read this, so that the filters and the precedence exist one time.
  */
 type DiagnosticClassification =
     | { kind: "ignored" }
@@ -126,19 +118,14 @@ export class ImportSuggestionExtractor {
     }
 
     /**
-     * The split falls before the last segment, which is always the identifier
-     * being referenced and never a module.
-     *
-     * Null when the name is not a dotted identifier chain, or carries no module
-     * part at all.
+     * The module path and the last segment of a dotted name, which is always the
+     * identifier. Null when the name is no dotted chain.
      *
      * @param fullName e.g. "MyGame.UI.ClassName"
      */
     private splitModulePathAndClass(fullName: string): { modulePath: string; className: string } | null {
-        // "Did you mean" captures raw sentence text, so trailing punctuation
-        // ("Economy.Shop.") or prose ("to use Bar.Baz instead?") reaches this
-        // point, and splitting those produces a plausible-looking but wrong
-        // import.
+        // "Did you mean" captures raw sentence text, so prose and punctuation reach
+        // this point ("to use Bar.Baz instead?").
         if (!QUALIFIED_NAME.test(fullName)) {
             logger.debug("ImportSuggestionExtractor", `Rejecting suggestion text that is not a dotted identifier chain: ${fullName}`);
             return null;
@@ -155,9 +142,8 @@ export class ImportSuggestionExtractor {
     }
 
     /**
-     * The importable candidates among a "Did you mean" option list, one option
-     * per line. Non-importable entries are dropped rather than rejected, so a
-     * list mixing importable and bare entries still yields the importable ones.
+     * The importable candidates among a "Did you mean" option list, one option per
+     * line. The other entries are dropped.
      */
     private candidatesFromOptionList(optionBlock: string): ImportCandidate[] {
         const options = optionBlock
@@ -172,13 +158,12 @@ export class ImportSuggestionExtractor {
                 candidates.push({ path: option, description: `Import from ${option}` });
                 continue;
             }
-            // A qualified name, "Module.ClassName".
             const result = this.splitModulePathAndClass(option);
             if (result && result.modulePath) {
                 candidates.push({ path: result.modulePath, description: `${result.className} from ${result.modulePath}`, name: result.className });
             } else {
-                // A bare identifier, such as a local definition echoed in
-                // the option list, carries no module path to import.
+                // A bare identifier, such as a local definition, has no module path
+                // to import.
                 logger.debug("ImportSuggestionExtractor", `Dropping non-importable multi-option entry: ${option}`);
             }
         }
@@ -186,12 +171,9 @@ export class ImportSuggestionExtractor {
     }
 
     /**
-     * The candidates of a message carrying both same-package suggestions and
-     * external `using` suggestions, or null when it carries only one kind.
-     *
-     * The compiler joins the two lists inline, so the last same-package path
-     * and the joiner share a line. Neither half parses while they are together:
-     * the joined line fails QUALIFIED_NAME and the using lines are not options.
+     * The candidates of a message with both same-package and external `using`
+     * suggestions, or null when it has only one kind. The two lists share a line,
+     * so neither parses until they are split.
      */
     private parseMixedCandidates(errorMessage: string): ImportCandidate[] | null {
         const joiner = errorMessage.match(PATTERNS.MIXED_JOINER);
@@ -202,13 +184,10 @@ export class ImportSuggestionExtractor {
         const samePackageHalf = errorMessage.slice(0, joiner.index);
         const usingHalf = errorMessage.slice(joiner.index + joiner[0].length);
 
-        // The single-suggestion form goes through the same option list as the
-        // "any of" form, so one menu describes both halves the same way.
         const listed = samePackageHalf.match(PATTERNS.DID_YOU_MEAN_ANY) ?? samePackageHalf.match(PATTERNS.DID_YOU_MEAN_SINGLE);
         const candidates = listed ? this.candidatesFromOptionList(listed[1]) : [];
 
-        // Covers both tails the joiner can introduce: "one of:" with a list, and
-        // a bare "using { /Path }".
+        // The joiner introduces "one of:" with a list, or a bare "using { /Path }".
         for (const path of this.extractUsingPaths(usingHalf)) {
             candidates.push({ path, description: `Import from ${path}` });
         }
@@ -218,16 +197,12 @@ export class ImportSuggestionExtractor {
     }
 
     /**
-     * The importable candidates offered by a message that lists several.
+     * The importable candidates of a message that lists several, null when no
+     * multi-option pattern matched, and [] when one matched but no option was
+     * importable.
      *
-     * Null and [] mean different things: null when no multi-option pattern
-     * matched at all, [] when one matched but no option was importable, such as
-     * a list of bare identifiers.
-     *
-     * The mixed pattern is tried first and stands in front of both below,
-     * because a non-null result never falls back into the cascade. A mixed
-     * message also matches the same-package pattern, which would read the
-     * joined tail as options and drop every candidate but the first.
+     * The mixed pattern must come first, because such a message also matches the
+     * same-package pattern, which drops all but the first candidate.
      */
     private parseMultiOptionCandidates(errorMessage: string): ImportCandidate[] | null {
         const mixed = this.parseMixedCandidates(errorMessage);
@@ -251,9 +226,8 @@ export class ImportSuggestionExtractor {
     }
 
     /**
-     * The import candidate behind a "Did you mean Namespace.Component"
-     * suggestion, or null when the suggestion carries no module path - a
-     * single-segment name never produces an import.
+     * The import candidate behind a "Did you mean Namespace.Component" suggestion,
+     * or null when it carries no module path.
      */
     private inferFromDidYouMean(errorMessage: string): ImportCandidate | null {
         const didYouMeanMatch = errorMessage.match(PATTERNS.DID_YOU_MEAN_SINGLE);
@@ -269,12 +243,12 @@ export class ImportSuggestionExtractor {
     }
 
     /**
-     * Classifies a compiler message into exactly one import-relevant category.
-     * Pattern precedence is load-bearing: multi-option patterns are checked
-     * before single-option ones so a new pattern must not shadow an existing one.
+     * Classifies a compiler message into one category. The order is load-bearing: a
+     * multi-option pattern comes before a single-option one, which would match its
+     * messages too.
      */
     private classifyMessage(errorMessage: string): DiagnosticClassification {
-        // Assignment hints ("Did you mean to write 'set ...'") are never import problems
+        // Assignment hints are never import problems.
         if (errorMessage.includes("Did you mean to write 'set")) {
             logger.debug("ImportSuggestionExtractor", `Ignoring 'set' suggestion error`);
             return { kind: "ignored" };
@@ -286,7 +260,6 @@ export class ImportSuggestionExtractor {
             return { kind: "ignored" };
         }
 
-        // Fast path: nothing import-shaped in the message
         if (
             !errorMessage.includes("using") &&
             !errorMessage.includes("Unknown identifier") &&
@@ -304,9 +277,8 @@ export class ImportSuggestionExtractor {
             return { kind: "ambiguousType", ...ambiguousType };
         }
 
-        // Multi-option patterns before single-option ones. A single surviving candidate is
-        // unambiguous; an empty result falls through so the unknown-identifier
-        // handling below still gets a chance to resolve the message.
+        // One surviving candidate is unambiguous. An empty result falls through,
+        // because the unknown identifier below can still resolve the message.
         const candidates = this.parseMultiOptionCandidates(errorMessage);
         if (candidates !== null) {
             if (candidates.length > 1) {
@@ -329,15 +301,14 @@ export class ImportSuggestionExtractor {
             return { kind: "singleImport", candidate: { path: forgetMatch[1], description: `Standard import for ${forgetMatch[1]}` } };
         }
 
-        // An unknown identifier with no inline path. The consumer decides how to
-        // resolve it: configured mapping, or the inferred "Did you mean" path.
+        // The consumer decides how to resolve it: by the configured mapping or by
+        // the inferred path.
         const unknownMatch = errorMessage.match(PATTERNS.UNKNOWN_IDENTIFIER);
         if (unknownMatch) {
             const inferred = this.inferFromDidYouMean(errorMessage);
             return { kind: "identifier", identifier: unknownMatch[1], inferred: inferred ?? undefined };
         }
 
-        // A "Did you mean" with no unknown-identifier prefix in front of it.
         const inferred = this.inferFromDidYouMean(errorMessage);
         if (inferred) {
             return { kind: "singleImport", candidate: inferred };
@@ -359,10 +330,8 @@ export class ImportSuggestionExtractor {
 
     /**
      * The path `behavior.ambiguousImports` sets for an identifier, or undefined
-     * when it sets none.
-     *
-     * The identifier comes from the user's code, so a plain property read would
-     * answer `toString` with the method every object inherits.
+     * when it sets none. Only an own property counts, because an identifier such as
+     * `toString` also names an inherited method.
      */
     private configuredPathFor(identifier: string, config: vscode.WorkspaceConfiguration): string | undefined {
         const mappings = config.get<Record<string, unknown>>("behavior.ambiguousImports", DEFAULT_AMBIGUOUS_IMPORTS) ?? {};
@@ -408,18 +377,18 @@ export class ImportSuggestionExtractor {
     }
 
     /**
-     * Whether a configured path can resolve an identifier the compiler stated
-     * these candidates for. The candidates are every module that declares the
-     * name, so a mapping that matches none of them is stale.
+     * Whether a configured path can resolve an identifier with these candidates,
+     * which are every module that declares the name. Without a match the mapping is
+     * stale.
      */
     private canResolveTo(configuredPath: string, candidates: ImportCandidate[]): boolean {
         return candidates.length === 0 || candidates.some(({ path }) => this.canName(path, configuredPath));
     }
 
     /**
-     * Whether a path the compiler stated can name the configured module. A
-     * relative one such as `Systems.Combat` does not say where it starts, so it
-     * names every module whose path ends with its segments.
+     * Whether a path the compiler stated can name the configured module. A relative
+     * one such as `Systems.Combat` names every module whose path ends with its
+     * segments.
      */
     private canName(statedPath: string, configuredPath: string): boolean {
         if (statedPath === configuredPath) {
@@ -466,25 +435,17 @@ export class ImportSuggestionExtractor {
     }
 
     /**
-     * Every import suggestion a single compiler message supports, ambiguous
-     * ones included - the quick-fix menu is where the user picks between them.
+     * Every import suggestion a single compiler message supports, for the user to
+     * pick from.
      *
-     * An unknown identifier is resolved in a fixed order: a configured
-     * ambiguous mapping first, then the paths the message states, then the
-     * path inferred from a "Did you mean". A mapping that the message rules out
-     * is skipped, and one that applies comes first, marked `isConfigured`, with
-     * the other stated paths behind it.
+     * A configured mapping comes first, marked `isConfigured`, then the paths the
+     * message states, then the path inferred from a "Did you mean". A mapping that
+     * the message rules out is skipped. Empty for an identifier that several
+     * imported modules declare, which extractQualifiedNameSuggestions answers.
      *
-     * Empty for an identifier that several imported modules declare, which
-     * extractQualifiedNameSuggestions answers instead.
-     *
-     * @param document The document the message was reported on. Pass it
-     *   wherever one exists: without it a relative path stays as the compiler
-     *   wrote it, see resolveSuggestedModule. `behavior.importSyntax` is also
-     *   resource-scoped, and a statement formatted without it carries the
-     *   window's syntax while ImportDocumentEditor writes the folder's, so in a
-     *   multi-root workspace the quick-fix title stops describing the text the
-     *   fix inserts.
+     * @param document The document the message was reported on. Without it a
+     * relative path stays as the compiler wrote it, and the statement can have
+     * another syntax than the one the fix writes.
      * @param symbols Pass one instance for all the messages of a pass.
      */
     async extractImportSuggestions(errorMessage: string, document?: MessageDocument, symbols = new SymbolLookup()): Promise<ImportSuggestion[]> {
@@ -556,32 +517,19 @@ export class ImportSuggestionExtractor {
     }
 
     /**
-     * The unambiguous import paths across a set of diagnostics, deduplicated,
-     * with the line each diagnostic was reported on, for the Optimize Imports
-     * command.
+     * The unambiguous import paths across a set of diagnostics, deduplicated, with
+     * where each diagnostic was reported. Ambiguous messages are left out, because
+     * they need a choice of the user.
      *
-     * The lines are kept because this loop is the last place they exist: a path
-     * carries no trace of the diagnostic that asked for it, and placement needs
-     * that trace to read a pinned import as the consumer a new import was added
-     * for. Both halves come out of one pass so they cannot disagree about which
-     * diagnostic named which path.
-     *
-     * Ambiguous messages are left out rather than resolved: they need a user
-     * choice, which belongs to the quick-fix menu. A command that adds imports
-     * in bulk has nobody to ask.
-     *
-     * @param document The document the diagnostics were reported on. Without it
-     *   a relative path stays as the compiler wrote it.
+     * @param document The document the diagnostics were reported on. Without it a
+     * relative path stays as the compiler wrote it.
      */
     async extractImportsFromDiagnostics(diagnostics: readonly vscode.Diagnostic[], document?: MessageDocument): Promise<MissingImports> {
         logger.debug("ImportSuggestionExtractor", `Extracting imports from ${diagnostics.length} diagnostics`);
 
-        // One collection, so the paths and their evidence cannot disagree about
-        // which diagnostic named which path: the keys are the deduplicated
-        // paths, in the order the diagnostics named them. Positions are
-        // concatenated where two diagnostics name one path, because a second
-        // diagnostic asking for the same import is further evidence, not a
-        // replacement for the first.
+        // The keys are the deduplicated paths in the order of the diagnostics. Two
+        // diagnostics for one path are both evidence for its place, so their
+        // positions are joined.
         const diagnosticPositionsByPath = new Map<string, DiagnosticPosition[]>();
         const moduleImports: ModuleImport[] = [];
         const preferDotSyntax = settingsFor(document?.uri).get<string>("behavior.importSyntax", "curly") === "dot";

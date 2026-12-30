@@ -3,20 +3,12 @@ import { findExplicitModuleDeclarations } from "../../visibility/moduleDeclarati
 import { countBraces, maskCommentsAndStrings } from "../verseText";
 
 /**
- * One probe corpus read by every entry point built on the lexer, so a rule
- * learned in one of them cannot quietly go unlearned in the other.
+ * One probe corpus for every entry point built on the lexer. Each assertion is made
+ * twice: that the readers agree with each other, and that their answer is right.
  *
- * Each probe is a construct the two readers used to disagree about, and each
- * assertion is made twice: once that the readers agree with each other, and once
- * that what they agree on is right. The first half is what a future divergence
- * trips over - a rule added to one reader and not the other fails here even
- * where nobody thought to write the case down.
- *
- * Sentinels carry the expectation. `L<n>` marks text that is a statement the
- * file makes; `D<n>` marks text that is comment or literal content and must
- * reach no reader that decides what the file imports or declares. Both readers
- * answer that same question - `maskCommentsAndStrings` for the declaration
- * scans, `codeOutsideLiterals` for the import scan - so both are held to it.
+ * `L<n>` marks text that is a statement the file makes. `D<n>` marks comment or
+ * literal text, which must reach neither `maskCommentsAndStrings` nor
+ * `codeOutsideLiterals`.
  */
 
 /** The sentinels a reader left standing, in source order. */
@@ -58,16 +50,14 @@ const probes: Probe[] = [
         live: ["L1"],
     },
     {
-        // `'\{'` is a char literal holding a brace, not a brace. The escape put
-        // it past the paired-quote special case countBraces used to carry.
+        // `'\{'` is a char literal holding a brace, not a brace.
         name: "an escaped brace in a char literal delimits nothing",
         source: "Brace := '\\{'; L1 := 1\n",
         live: ["L1"],
     },
     {
-        // An interpolation body is ordinary code, so the inner `"` opens a fresh
-        // string rather than closing the outer one. Reading it flat left the `#`
-        // at code scope, commenting out the rest of the line.
+        // An interpolation body is ordinary code, so the inner `"` opens a new
+        // string, and the `#` in it is content.
         name: "a `#` inside a string nested in an interpolation is content",
         source: 'Label := "a{F("#")}b"; L1 := 1\n',
         live: ["L1"],
@@ -97,11 +87,8 @@ const probes: Probe[] = [
         live: ["L1"],
     },
     {
-        // The `<#>` arm is reached at three places and a literal is not one of
-        // them, so this is text rather than a marker. The line below must be
-        // indented past it for the probe to bite: a marker wrongly opened at
-        // column 0 is closed again by the very next line at column 0, which
-        // hides the defect.
+        // A `<#>` in a literal is text. The line below must be indented past it: at
+        // column 0 it would end a body that was opened by mistake.
         name: "a `<#>` inside a string opens no body over the indented lines below it",
         source: 'Label := "a<#>b"\n    L1 := 1\n        L2 := 2\n',
         live: ["L1", "L2"],
@@ -121,9 +108,8 @@ const probes: Probe[] = [
         live: ["L1"],
     },
     {
-        // Both readers leaked here, in the same direction: inside a block
-        // comment a `<#>` is three characters of text, so the `#>` that follows
-        // is the one that closes the block.
+        // Inside a block comment a `<#>` is text, so the `#>` that follows closes
+        // the block.
         name: "a `<#>` inside a block comment opens no nested block",
         source: "<# D1 <#> D2 #>\nL1 := 1\n",
         live: ["L1"],
@@ -136,10 +122,7 @@ const probes: Probe[] = [
         live: ["L1"],
     },
     {
-        // Both readers held the opposite, that a line comment made its tail
-        // text: `Text`'s `<` arm dispatches BlockCmt at every place, so the
-        // block outlives the line that opened it exactly as one opened in code
-        // does. The lines it swallows were being read as live imports.
+        // A `<#` in a line comment opens a block that outlives the line.
         name: "a `<#` inside a line comment outlives the line",
         source: "# D1 <# D2\nD3 := 1 #>\nL1 := 1\n",
         live: ["L1"],
@@ -152,37 +135,29 @@ const probes: Probe[] = [
         live: ["L1"],
     },
     {
-        // The comment outlives the block rather than ending at it: `Text`
-        // resumes where `BlockCmt()` returned, so it runs to the `Ending` of the
-        // line the `#>` sits on. The tail of that line was being read as code.
+        // The line comment goes on to the end of the line that the `#>` sits on.
         name: "a line comment resumes after the block opened in it closes",
         source: "# D1 <# D2\nD3 := 1\n#> D4\nL1 := 1\n",
         live: ["L1"],
     },
     {
-        // The marker's own tail is lexed at line-comment place, so the same rule
-        // reaches it: the `<#` opens a real block, and the body waits for it.
-        // The body's indentation comes from the line that closed the block, so
-        // `D4` indented past it is body text and `L1` back at its column is not.
+        // The `<#` in the marker's tail opens a block, and the body takes its
+        // indentation from the line that closes it. So `D4` is body text and `L1`
+        // is not.
         name: "a `<#` inside a `<#>` marker's own tail outlives the marker's line",
         source: "<#> D1 <# D2\nD3 := 1\n#>\n    D4\nL1 := 1\n",
         live: ["L1"],
     },
     {
-        // The other direction of the same resume, at marker-body place. The
-        // dedented `D3` inside the block ends nothing - a body measures its
-        // lines through `Scan`, which a block comment never reaches - so `D5` is
+        // The dedented `D3` inside the block does not end the body, so `D5` is
         // still body text and only `L1` is a statement.
         name: "a marker body resumes after the block opened in it closes",
         source: "<#>\n    D1 <# D2\nD3 := 1\n    #> D4\n    D5\nL1 := 1\n",
         live: ["L1"],
     },
     {
-        // The `<#>` arm falls to three characters of text at line-comment place,
-        // so this opens neither a block nor a body. The lexer has to test it
-        // before it tests `<#`, or the tail reads as an opener that never
-        // closes; the indented line below is what tells the two mistakes apart,
-        // since only the marker reading leaves the line after it live.
+        // A `<#>` in a line comment opens neither a block nor a body. The indented
+        // line below shows a body opened by mistake, and the last one a block.
         name: "a `<#>` inside a line comment opens nothing over the lines below it",
         source: "# D1 <#> D2\n    L1 := 1\nL2 := 2\n",
         live: ["L1", "L2"],
@@ -213,10 +188,8 @@ const probes: Probe[] = [
         live: ["L1"],
     },
     {
-        // The interpolation opened and closed on the line, so the string alone
-        // is what is left open at its end - and a string cannot span a newline.
-        // Carrying on `endedOpen` rather than on which frame is innermost reads
-        // every line below this one as literal text.
+        // The interpolation closed on its line, so only the string is open at the
+        // end, and a string does not carry.
         name: "an unterminated string that held a closed interpolation does not carry either",
         source: 'Broken := "a{B}c\nL1 := 1\n',
         live: ["L1"],
@@ -241,14 +214,8 @@ describe("verse lexer probe corpus", () => {
 });
 
 describe("verse lexer probe corpus, brace depth", () => {
-    // countBraces reads masked text, so every brace reaching it is a body's.
-    // Each source below balances, and a literal brace counted as real leaves the
-    // depth stranded for the rest of the file.
-    //
-    // The three spanning cases are the masker's alone, not sentinel probes: the
-    // scanner reads a line that ends open with literal tracking off and so does
-    // not carry the interpolation, which is the second shape - after the
-    // unterminated string above - where the two readers are allowed to differ.
+    // Each source below balances. The scanner does not carry an interpolation
+    // across lines, so the three spanning cases are the masker's alone.
     it.each([
         ["a brace in a char literal", "Body := module:\n    Brace := '{'\n"],
         ["an escaped brace in a char literal", "Body := module:\n    Brace := '\\{'\n"],
@@ -257,13 +224,11 @@ describe("verse lexer probe corpus, brace depth", () => {
         ["a balanced braced body", "Body := module {\n    Field := 1\n}\n"],
         ["an interpolation holding a map", 'Body := module:\n    Text := "a{map{1=>2}}b"\n'],
         ["an interpolation spanning lines", 'Body := module:\n    Msg := "Score: {\n        Points}"\n'],
-        // The carried frame has to bring its brace count with it, or the first
-        // `}` below reads as the end of the interpolation and the `b"` after it
-        // is lexed as code.
+        // Without its brace count the carried frame would end at the first `}`
+        // below.
         ["a block brace inside an interpolation spanning lines", 'Body := module:\n    Msg := "a{map{1=>2\n    }}b"\n'],
-        // `"ab{<#blkcmt#>\n    }cd"` is a versetest the compiler validates, and
-        // it puts the two carried states on one construct: the block comment
-        // ends on the line below the interpolation it was opened inside.
+        // A versetest of the compiler: the block comment ends on the line below the
+        // interpolation it was opened inside.
         ["a block comment inside an interpolation spanning lines", 'Body := module:\n    Msg := "ab{<# note\n    #>}cd"\n'],
     ])("returns to zero across %s", (_name, source) => {
         const masked = maskCommentsAndStrings(source);
@@ -274,10 +239,8 @@ describe("verse lexer probe corpus, brace depth", () => {
 
 describe("verse lexer probe corpus, comments splicing a token", () => {
     it("rejoins a token a comment was written into, which only codeWithoutComments may do", () => {
-        // Nothing is put in a removed comment's place, so `us<##>ing` rejoins
-        // into a `using` a search of the line can find. codeOutsideLiterals
-        // carries the same join; the masker deliberately does not, because it
-        // keeps offsets and cannot close a gap.
+        // codeOutsideLiterals joins the token that a comment splits. The masker
+        // keeps the offsets and cannot.
         const [line] = classifyLines(["us<# note #>ing { /A }"]);
 
         expect(line.codeWithoutComments).toBe("using { /A }");
@@ -287,13 +250,9 @@ describe("verse lexer probe corpus, comments splicing a token", () => {
 });
 
 /**
- * The same constructs through the readers built on the two entry points, since
- * those are where a lexing mistake is finally paid for: a dropped path is read
- * by its caller as permission to remove an import, and a declaration invented
- * out of comment text is one its caller edits as if it were real.
- *
- * The entry points above are where a divergence can originate; these pin that it
- * does not survive into an answer.
+ * The same constructs through the readers built on the two entry points: a dropped
+ * path lets an import be removed, and a declaration read from a comment is edited
+ * as if it were real.
  */
 describe("verse lexer probe corpus, the readers built on it", () => {
     const paths = (source: string): string[] => allUsingPaths(source.split(LINE_SPLIT));
@@ -308,10 +267,8 @@ describe("verse lexer probe corpus, the readers built on it", () => {
     });
 
     it("keeps the enclosing module across an interpolation that spans lines", () => {
-        // The `{` sits inside the literal and is blanked, so leaving its `}` on
-        // the line below at code scope returned the depth to zero a line early
-        // and closed `Outer`. Every declaration after it was then reported at a
-        // path that does not exist.
+        // The `{` is inside the literal, so its `}` on the line below must not
+        // close `Outer`.
         const source = 'Outer := module {\n    Msg := "Score: {\n        Points}"\n    Inner := module {\n        X := 1\n    }\n}\n';
 
         expect(findExplicitModuleDeclarations(source).map((declaration) => declaration.chain.join("."))).toEqual(["Outer", "Outer.Inner"]);
@@ -332,20 +289,13 @@ describe("verse lexer probe corpus, the readers built on it", () => {
     });
 
     it("counts no path out of string text where a path counts as imported, and over-counts where it does not", () => {
-        // The two readers face opposite ways on purpose, and this is the shape
-        // that shows it. scanModuleImports decides what the file already
-        // imports, so a path read out of string text withholds an import the
-        // file needs; it reads codeOutsideLiterals. allUsingPaths decides
-        // whether removing an import is safe, so its empty answer is what a
-        // caller acts on; it reads codeWithoutComments and over-reports rather
-        // than risk that.
+        // scanModuleImports must not take a path from string text, because that
+        // withholds an import the file needs. allUsingPaths must report too much
+        // rather than too little, because its empty answer lets an import be
+        // removed.
         //
-        // What disqualifies the first source is the blanked `using` keyword, not
-        // the path after it: `{ }` in a string interpolates, so the
-        // interpolation's body is code and `/Verse.org/Simulation }` survives
-        // masking. The second source carries no braces and is masked whole. Both
-        // are here because the contract is what each reader reports, not which
-        // characters it blanked to get there.
+        // In the first source the braces are an interpolation, so its body is code
+        // and only the `using` is masked. The second has none and is masked whole.
         const interpolating = 'Snippet := "using { /Verse.org/Simulation }"\n';
         // The dotted style, so the second source carries no brace at all.
         const plain = 'Snippet := "using. /Verse.org/Simulation"\nOther := "Inner := module {}"\n';

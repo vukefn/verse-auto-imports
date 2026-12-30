@@ -1,10 +1,8 @@
 import { countBraces, maskCommentsAndStrings, scanBraces } from "../verseText";
 
 /**
- * The masker's contract, rather than its lexing: which Verse constructs it
- * removes is the lexer's question and is pinned by the shared probe corpus. What
- * is pinned here is what its callers depend on and the corpus cannot see - that
- * an offset into the result still addresses the original text.
+ * What the masker's callers depend on: an offset into the result still addresses
+ * the original text. The shared probe corpus has the lexing.
  */
 describe("maskCommentsAndStrings", () => {
     it("returns text exactly as long as it was given, so offsets still hold", () => {
@@ -42,11 +40,7 @@ describe("maskCommentsAndStrings", () => {
     });
 });
 
-/**
- * The brace primitive both module scans delimit a braced body with. It reads
- * masked text and nothing else: which braces reach it is the masker's question,
- * so what is pinned here is the counting, the range, and where a body closes.
- */
+/** The counting, the range, and where a body closes. Which braces are real is the masker's question. */
 describe("scanBraces", () => {
     it("counts only within the half-open range", () => {
         expect(scanBraces("{{}}", 0, 2, 0).depth).toBe(2);
@@ -66,9 +60,7 @@ describe("scanBraces", () => {
     });
 
     it("counts a brace the lexer left standing, whatever quotes surround it", () => {
-        // Pins that no quote heuristic lives here: deciding which braces are
-        // real is the lexer's, so text that reached this unlexed is counted
-        // exactly as written.
+        // No quote handling here: unlexed text is counted exactly as written.
         expect(countBraces("A'{'B", 0, 5, 0)).toBe(1);
     });
 });

@@ -1,9 +1,7 @@
 import { findExplicitModuleDeclarations } from "../moduleDeclarations";
 
-// Both directions matter to the caller. A declaration reported where none
-// exists makes it edit dead text and believe the module is declared, so the
-// compiler error stands; one missed makes it write a second part that can
-// disagree with the real one.
+// A declaration reported where none exists makes the caller edit dead text, and one
+// missed makes it write a second part.
 describe("findExplicitModuleDeclarations comment and string masking", () => {
     it("ignores a declaration commented out with a block comment", () => {
         expect(findExplicitModuleDeclarations("<# Tools := module {} #>\nReal := module {}\n").map((declaration) => declaration.name)).toEqual(["Real"]);
@@ -18,9 +16,7 @@ describe("findExplicitModuleDeclarations comment and string masking", () => {
     });
 
     it("ignores a declaration commented out with the `<#>` marker", () => {
-        // `<#>` is the indented-comment marker, not a block that closes on the
-        // `#>` inside it. Read as a block, it opens and shuts on itself and
-        // leaves the declaration looking live.
+        // `<#>` opens an indented comment, not a block that its own `#>` closes.
         expect(findExplicitModuleDeclarations("<#> Tools := module {}\nReal := module {}\n").map((declaration) => declaration.name)).toEqual(["Real"]);
     });
 

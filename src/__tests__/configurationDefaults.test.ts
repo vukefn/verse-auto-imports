@@ -3,18 +3,13 @@ import * as path from "path";
 import { DEFAULT_AMBIGUOUS_IMPORTS } from "../imports/ImportSuggestionExtractor";
 
 /**
- * Guard for issue #135's defect class: a code-side fallback that disagrees with
- * the default package.json registers.
+ * Finds a code-side fallback that disagrees with the default package.json
+ * registers. VS Code returns the registered default, and src/__mocks__/vscode.ts
+ * returns the fallback, so the other tests would run against a value that no user
+ * has.
  *
- * config.get returns the registered default for a registered setting, so a
- * disagreeing fallback is dead in production - but src/__mocks__/vscode.ts
- * returns the passed fallback, so the suite runs against the fallback instead.
- * A divergence therefore changes nothing a user sees and everything the tests
- * see, which is why two of them survived a release each.
- *
- * This walks the real call sites rather than a hand-kept list: a new
- * config.get with a wrong fallback fails here without anyone remembering to
- * update a table.
+ * This reads the real call sites, so a new config.get is checked without a table to
+ * update.
  */
 describe("code-side configuration fallbacks", () => {
     const srcRoot = path.join(__dirname, "..");

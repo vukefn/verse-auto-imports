@@ -1,18 +1,12 @@
 /**
- * Recognizes the one compiler message that a `<public>` module declaration
- * fixes, and pulls the two Verse paths out of it. No VS Code dependencies.
+ * Reads the two Verse paths out of the one compiler message that a `<public>`
+ * module declaration fixes. No VS Code dependencies.
  */
 
 /**
- * The help sentence the compiler appends only when the inaccessible definition
- * is a module whose derived access level is internal. Every other shape of
- * error 3593 - an inaccessible class, a private field, the "All references to
- * `X` are inaccessible" sibling - lacks it, so matching this is what keeps the
- * quick fix off diagnostics a `<public>` module part would not fix.
- *
- * Keyed on the tail rather than on the `<public>` token: the token is rendered
- * backticked in some captures and bare in others, and which one a given UEFN
- * build emits is not established.
+ * The compiler adds this sentence to error 3593 only for an internal module, the
+ * one case that a `<public>` declaration fixes. The `<public>` before it is not in
+ * the pattern, because only some builds put it in backticks.
  */
 const INTERNAL_MODULE_HELP = /to make it accessible from other modules within your project/;
 
@@ -23,9 +17,8 @@ const INTERNAL_MODULE_HELP = /to make it accessible from other modules within yo
 const TARGET_QUALIFIED = /`\((\/[^:)]+):\)([A-Za-z_][A-Za-z0-9_]*(?:'[^']*')?)`/;
 
 /**
- * The referencing scope: the second backticked path, introduced by "from".
- * Its kind word varies (module, class, function), so the pattern does not
- * pin it.
+ * The referencing scope: the second backticked path, introduced by "from" and a
+ * word for its kind, such as module or class.
  */
 const IMPORTER_PATH = /\bfrom\s+\w+\s+`(\/[^`]+)`/;
 
@@ -44,9 +37,6 @@ export interface ModuleVisibilityRequest {
 /**
  * The request a compiler message describes, or null when the message is not an
  * internal-module access error.
- *
- * Returning null is the common case by a wide margin: this runs against every
- * diagnostic the editor reports.
  */
 export function parseModuleVisibilityMessage(message: string): ModuleVisibilityRequest | null {
     if (!INTERNAL_MODULE_HELP.test(message)) {

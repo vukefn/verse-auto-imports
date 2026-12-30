@@ -18,10 +18,8 @@ import { SymbolLookup } from "./SymbolLookup";
 
 /**
  * The way in to import handling: suggestion extraction, document editing and
- * formatting behind one object.
- *
- * Go through this rather than around it: the parts read and write one syntax
- * because they share the formatter that this builds.
+ * formatting behind one object. The parts share its formatter, so go through this
+ * and not to them.
  */
 export class ImportHandler {
     private formatter: ImportFormatter;
@@ -35,9 +33,8 @@ export class ImportHandler {
     }
 
     /**
-     * @param document The document the message was reported on. Pass it
-     *   wherever one exists: the suggestion carries a formatted statement, whose
-     *   path depends on the document and whose syntax is resource-scoped.
+     * @param document The document the message was reported on. The path and the
+     * syntax of the suggested statement depend on it.
      * @param symbols Pass one instance for all the messages of a pass.
      */
     async extractImportSuggestions(errorMessage: string, document?: MessageDocument, symbols?: SymbolLookup): Promise<ImportSuggestion[]> {
@@ -64,15 +61,13 @@ export class ImportHandler {
     }
 
     /**
-     * Rebuilds the document's import block in one atomic edit: existing
-     * imports plus the given additional paths, deduplicated, grouped,
-     * sorted, and formatted per settings.
+     * Rebuilds the document's import block in one atomic edit: existing imports
+     * plus the given additional paths, deduplicated, grouped, sorted, and formatted
+     * per settings.
      *
-     * @param diagnosticPositionsByPath Pass whatever produced `additionalPaths`
-     *   reported, where it came from diagnostics. Without it a pinned import
-     *   the compiler is reporting on cannot be told from one that already
-     *   resolves, and an added path can land below the statement it was added
-     *   for.
+     * @param diagnosticPositionsByPath Where the diagnostics behind
+     * `additionalPaths` were reported. Without it an added path can land below the
+     * import that needs it.
      */
     async organizeImports(document: vscode.TextDocument, additionalPaths: string[], diagnosticPositionsByPath?: DiagnosticPositionsByPath): Promise<EditOutcome> {
         return this.documentEditor.organizeImports(document, additionalPaths, diagnosticPositionsByPath);
@@ -104,13 +99,8 @@ export class ImportHandler {
     }
 
     /**
-     * The edits that would give the file the configured number of empty lines
-     * after its import block, without applying them. For the save participant,
-     * which hands them to VS Code so they land as part of the save.
-     *
-     * There is no applying counterpart on the facade: the only callers that
-     * apply the spacing themselves are inside ImportDocumentEditor, at the end
-     * of adding and organizing imports.
+     * The edits that would give the file the configured number of empty lines after
+     * its import block, for the save participant to hand to VS Code.
      */
     computeEmptyLinesAfterImportsEdits(document: vscode.TextDocument): vscode.TextEdit[] {
         return this.documentEditor.computeEmptyLinesAfterImportsEdits(document);

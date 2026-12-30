@@ -4,12 +4,8 @@ import * as fs from "fs";
 import { logger } from "../utils";
 
 /**
- * The part of the on-disk `.uefnproject` JSON this file models. UEFN writes
- * the file, so the optional markers are a guard against an editor version that
- * omits a field, not a statement that the field is rare.
- *
- * Wider than what is actually consumed: only `bindings.projectVersePath` and
- * `plugins` have readers.
+ * The part of the `.uefnproject` JSON that this file models. The optional markers
+ * guard against an editor version that omits a field.
  */
 interface UEFNProjectFile {
     bindings?: {
@@ -26,61 +22,39 @@ interface UEFNProjectFile {
 }
 
 /**
- * A parsed project file together with the directory it was read from.
- *
- * The directory is what anchors the project's on-disk layout - the Content
- * root sits at `<directory>/Plugins/<root plugin>/Content` - so it has to
- * survive the parse: the parsed JSON alone says where modules are addressed,
- * not where they live.
+ * A parsed project file with the directory it was read from, which anchors the
+ * Content root at `<directory>/Plugins/<root plugin>/Content`.
  */
 interface LocatedProjectFile {
     file: UEFNProjectFile;
     directory: string;
 }
 
-/**
- * The cache key for a lookup that named no workspace folder. A folder's URI
- * never stringifies to empty, so this cannot collide with one.
- */
+/** The cache key for a lookup that named no workspace folder. No folder's URI is empty. */
 const WORKSPACE_SCOPE = "";
 
 /** How far above a folder the search looks for the project file. */
 const MAX_PARENT_LEVELS = 5;
 
 /**
- * Resolves the project's Verse path and root plugin from its
- * `.uefnproject` file.
- *
- * A multi-root workspace can hold two UEFN projects, so an answer is only
- * meaningful about a particular file: every accessor takes the resource being
- * worked on and answers for the project that owns it, caching per workspace
- * folder rather than per handler. A caller that names no resource gets the
- * whole-workspace search instead, which is what the activation-time readers
- * need - they identify the workspace, not a file in it.
+ * Resolves the project's Verse path and root plugin from its `.uefnproject` file. A
+ * multi-root workspace can hold two projects, so each accessor answers for the one
+ * that owns the given resource, or searches the whole workspace without one.
  */
 export class ProjectPathHandler {
     /**
-     * The parsed project file per workspace folder, keyed by folder URI.
-     *
-     * Keyed by the folder searched from rather than the project file found,
-     * because the key has to be known before the search that would reveal the
-     * file. Two folders under one project therefore hold equal entries, which
-     * costs a second parse and never a wrong answer.
+     * The parsed project file per workspace folder, keyed by the URI of the folder
+     * searched from, because the one of the file is known only after the search.
      */
     private readonly projectFilesByScope = new Map<string, LocatedProjectFile>();
 
-    /**
-     * The running search per scope key, shared with every caller that overlaps
-     * it. Keyed like {@link projectFilesByScope}: only a search for the same
-     * scope repeats the same folder scan, so only that one is worth joining.
-     */
+    /** The running search per scope key, shared with every caller that overlaps it. */
     private readonly searchesInFlight = new Map<string, Promise<LocatedProjectFile | null>>();
 
     /**
-     * One anchored watcher per discovered project directory outside the
-     * workspace folders, keyed by that directory. Entries are never pruned on
-     * identity change: a directory whose project file was deleted keeps its
-     * watcher, which is exactly what observes the file coming back.
+     * One anchored watcher per discovered project directory outside the workspace
+     * folders, keyed by that directory. One is never removed, because it also sees
+     * a deleted project file come back.
      */
     private readonly anchoredWatchers = new Map<string, vscode.FileSystemWatcher>();
 
@@ -88,30 +62,20 @@ export class ProjectPathHandler {
     private watching = false;
 
     /**
-     * The parsed `.uefnproject` that owns `resource`, or the first one in the
-     * workspace when nothing names a folder.
+     * The parsed `.uefnproject` that owns `resource`. Only a success is cached.
      *
-     * Only a success is cached, so in a workspace with no `.uefnproject` every
-     * call redoes the folder scan and the parent walk from scratch; calls that
-     * overlap one running search share its result instead of each searching.
-     *
-     * @param resource a file in the project being asked about. A resource
-     * outside every workspace folder falls back to the whole-workspace search
-     * rather than answering nothing.
+     * @param resource a file in the project being asked about. Without one, or for
+     * one outside every workspace folder, the whole workspace is searched.
      */
     async findAndParseProjectFile(resource?: vscode.Uri): Promise<UEFNProjectFile | null> {
         return (await this.findAndLocateProjectFile(resource))?.file ?? null;
     }
 
     /**
-     * The directory holding the `.uefnproject` that owns `resource`, or null
-     * when no project file was found. This is the project root the on-disk
-     * layout hangs off, which is not necessarily inside any workspace folder -
-     * the parent walk can find the file above them all.
+     * The directory holding the `.uefnproject` that owns `resource`, or null when
+     * none was found. It can be above every workspace folder.
      *
-     * @param resource a file in the project being asked about. A resource
-     * outside every workspace folder falls back to the whole-workspace search
-     * rather than answering nothing.
+     * @param resource see findAndParseProjectFile
      */
     async getProjectFileDirectory(resource?: vscode.Uri): Promise<string | null> {
         return (await this.findAndLocateProjectFile(resource))?.directory ?? null;
@@ -133,15 +97,13 @@ export class ProjectPathHandler {
 
         const flight: Promise<LocatedProjectFile | null> = this.searchForProjectFile(scope)
             .then((projectFile) => {
-                // The cache was cleared while searching - a .uefnproject
-                // change dropped this flight - so the parse predates the file
-                // on disk and must not be cached over the fresh search's.
+                // A cache clear during the search dropped this flight, and its
+                // result is then older than the file on disk.
                 if (projectFile && this.searchesInFlight.get(key) === flight) {
                     this.projectFilesByScope.set(key, projectFile);
                 }
-                // Anchored even when the commit above was skipped: a
-                // superseded parse can still name the right directory to
-                // watch, and anchoring an already-watched one is a no-op.
+                // Also for a dropped search, which can still name the right
+                // directory to watch.
                 if (projectFile) {
                     this.anchorProjectDirectory(projectFile.directory);
                 }
@@ -157,13 +119,7 @@ export class ProjectPathHandler {
         return flight;
     }
 
-    /**
-     * The project file for `scope`, falling back to the whole workspace.
-     *
-     * The scoped half is what makes a second project in the workspace
-     * reachable; the fallback is what keeps a workspace whose first folder
-     * holds no project working, since the project can sit in any folder.
-     */
+    /** The project file for `scope`, or else the first one in any workspace folder. */
     private async searchForProjectFile(scope: vscode.WorkspaceFolder | undefined): Promise<LocatedProjectFile | null> {
         const workspaceFolders = vscode.workspace.workspaceFolders;
         if (!workspaceFolders || workspaceFolders.length === 0) {
@@ -184,9 +140,7 @@ export class ProjectPathHandler {
         }
 
         for (const folder of workspaceFolders) {
-            // Already searched above, and the answer for a directory does not
-            // change within one call, so asking again would only repeat a
-            // workspace search that has already come back empty.
+            // Already searched above.
             if (scope && folder.uri.toString() === scope.uri.toString()) {
                 continue;
             }
@@ -206,12 +160,9 @@ export class ProjectPathHandler {
     }
 
     /**
-     * The project file directly in `folder`.
-     *
-     * Undefined when the folder holds none, which means the search goes on.
-     * Null when it holds one that will not parse, which ends the search:
-     * walking on would answer from some parent project's paths, which is worse
-     * than answering nothing.
+     * The project file directly in `folder`. Undefined when the folder holds none,
+     * and the search goes on. Null when it does not parse, and the search ends: a
+     * parent project's paths would be a wrong answer.
      */
     private async readProjectFileIn(folder: vscode.WorkspaceFolder): Promise<LocatedProjectFile | null | undefined> {
         const files = await vscode.workspace.findFiles(new vscode.RelativePattern(folder, "*.uefnproject"), null, 1);
@@ -232,17 +183,12 @@ export class ProjectPathHandler {
     }
 
     /**
-     * The project file in the nearest of up to five directories above `start`,
-     * or null when none of them holds one.
+     * The project file in the nearest of the directories above `start`, or null
+     * when none of them holds one. The folder the user opens is often below the
+     * project file.
      *
-     * UEFN's older project layout nests the Verse code under
-     * `<project>/Plugins/<ProjectName>/Content`, so the folder the user opens
-     * is often below the project file rather than at it.
-     *
-     * A file that will not parse only ends its own level here, where it ends
-     * the whole search in readProjectFileIn: a directory closer to the file
-     * has the better claim to answer, so an unreadable one there is decisive,
-     * while one found part-way up should not hide a project above it.
+     * A file that does not parse ends only its own level here, because it should
+     * not hide a project above it.
      */
     private async walkUpFrom(start: vscode.Uri): Promise<LocatedProjectFile | null> {
         let currentDir = start.fsPath;
@@ -255,9 +201,7 @@ export class ProjectPathHandler {
             }
 
             try {
-                // Probed with readDirectory rather than findFiles: these
-                // directories sit outside the workspace, where findFiles'
-                // documented contract is to return nothing.
+                // findFiles returns nothing outside the workspace.
                 const entries = await vscode.workspace.fs.readDirectory(vscode.Uri.file(parentDir));
                 const names = entries
                     .filter(([name, type]) => (type & vscode.FileType.File) !== 0 && name.endsWith(".uefnproject"))
@@ -265,9 +209,8 @@ export class ProjectPathHandler {
                     .sort();
 
                 if (names.length > 0) {
-                    // Joined as a Uri rather than with path.join, which would
-                    // reseat the separators and hand parseProjectFile a
-                    // directory spelled differently from the one probed.
+                    // path.join would spell the directory differently from the one
+                    // probed.
                     const projectFilePath = vscode.Uri.joinPath(vscode.Uri.file(parentDir), names[0]).fsPath;
                     logger.debug("ProjectPathHandler", `Found .uefnproject file in parent directory (${level + 1} level(s) up): ${projectFilePath}`);
 
@@ -283,7 +226,6 @@ export class ProjectPathHandler {
         return null;
     }
 
-    /** Raises on an unreadable file and on one that is not JSON alike. */
     private static parseProjectFile(projectFilePath: string): LocatedProjectFile {
         return {
             file: JSON.parse(fs.readFileSync(projectFilePath, "utf8")) as UEFNProjectFile,
@@ -292,12 +234,11 @@ export class ProjectPathHandler {
     }
 
     /**
-     * The project's Verse path, the prefix every module in it is addressed
-     * under: `/vukefn@fortnite.com/MyGame`. Passed through exactly as UEFN
-     * wrote it - callers that join onto it add their own separator.
+     * The project's Verse path, the prefix of every module in it:
+     * `/vukefn@fortnite.com/MyGame`. Exactly as UEFN wrote it, without a trailing
+     * slash added or removed.
      *
-     * @param resource the file the path is wanted for, which is what picks the
-     * project in a multi-root workspace.
+     * @param resource see findAndParseProjectFile
      */
     async getProjectVersePath(resource?: vscode.Uri): Promise<string | null> {
         const projectFile = await this.findAndParseProjectFile(resource);
@@ -305,32 +246,22 @@ export class ProjectPathHandler {
     }
 
     /**
-     * The name of the plugin `bindings.projectVersePath` addresses, or null
-     * when the project file declares no root plugin.
+     * The name of the root plugin, or null when the project file declares none.
+     * Only the Content folder of this plugin answers to the project's Verse path;
+     * another plugin has a path of its own.
      *
-     * UEFN nests a project's Verse under `<project>/Plugins/<name>/Content`,
-     * and only the root plugin's Content answers to that path - a second
-     * plugin carries a Verse path of its own. So this is what separates a
-     * Content root the project's path can address from one it cannot.
-     *
-     * @param resource the file the plugin is wanted for, which is what picks
-     * the project in a multi-root workspace.
+     * @param resource see findAndParseProjectFile
      */
     async getRootPluginName(resource?: vscode.Uri): Promise<string | null> {
         const projectFile = await this.findAndParseProjectFile(resource);
         return projectFile?.plugins?.find((plugin) => plugin.bIsRoot)?.name || null;
     }
 
-    /**
-     * Drops every folder's parsed project file, so the next read re-runs the
-     * search. Clearing one folder would leave the others answering from a file
-     * that is no longer on disk.
-     */
+    /** Drops the parsed project file of every folder, so the next read searches again. */
     clearCache(): void {
         this.projectFilesByScope.clear();
-        // Dropping the in-flight searches is what abandons their commits: a
-        // search still running parsed the file from before this clear, and its
-        // result must not be cached over the next, fresher search's.
+        // A search that still runs parsed the file from before this clear, so it
+        // must not write to the cache.
         this.searchesInFlight.clear();
         logger.debug("ProjectPathHandler", "Cleared project path cache");
     }
@@ -341,16 +272,14 @@ export class ProjectPathHandler {
     };
 
     /**
-     * Watches `directory` for `.uefnproject` events when nothing else can: a
-     * string-glob watcher reports nothing outside the workspace folders, so a
-     * project directory out there needs its own anchored watcher.
+     * Watches `directory` for `.uefnproject` events when it is outside the
+     * workspace folders, where the string-glob watcher reports nothing.
      */
     private anchorProjectDirectory(directory: string): void {
         if (!this.watching || this.anchoredWatchers.has(directory)) {
             return;
         }
         if (vscode.workspace.getWorkspaceFolder(vscode.Uri.file(directory))) {
-            // The string-glob watcher already fires here.
             return;
         }
 
@@ -364,15 +293,11 @@ export class ProjectPathHandler {
     }
 
     /**
-     * Starts clearing the cache whenever a `.uefnproject` file is created,
-     * changed or deleted. The caller owns the returned handle and must dispose
-     * it. Meant for one call per handler.
+     * Starts clearing the cache whenever a `.uefnproject` file is created, changed
+     * or deleted. Call it once per handler, and dispose the returned handle.
      *
-     * Files inside the workspace folders are covered by a string-glob watcher;
-     * a project discovered outside them gets a watcher anchored to its own
-     * directory, added here for discoveries already cached and from the search
-     * path for later ones. Anchoring from the search path is what keeps a
-     * project observed whose discovery finishes after this call.
+     * A project outside the workspace folders gets a watcher of its own, here or
+     * when a later search finds it.
      */
     setupFileWatcher(): vscode.Disposable {
         const watcher = vscode.workspace.createFileSystemWatcher("**/*.uefnproject");

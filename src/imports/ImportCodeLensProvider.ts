@@ -4,11 +4,9 @@ import { ImportPathConverter } from "./ImportPathConverter";
 import { LINE_SPLIT, scanConvertibleImports } from "./ImportScanner";
 
 /**
- * The path-conversion lenses on a document's import lines, and the hover state
- * that decides whether they are shown at all.
- *
- * Hover state is per document uri, because the same provider serves every open
- * Verse file and a lens shown in one must not follow the user into another.
+ * The path-conversion lenses on a document's import lines, and the hover state that
+ * decides whether they are shown. The state is per document, because one provider
+ * serves every open file.
  */
 export class ImportCodeLensProvider implements vscode.CodeLensProvider {
     private readonly _onDidChangeCodeLenses = new vscode.EventEmitter<void>();
@@ -20,9 +18,8 @@ export class ImportCodeLensProvider implements vscode.CodeLensProvider {
     private readonly disposables: vscode.Disposable[] = [];
 
     constructor(private readonly importPathConverter: ImportPathConverter) {
-        // Both listeners are kept rather than discarded: onDidChangeTextDocument
-        // fires on every keystroke in every document in the window, so one left
-        // registered past deactivation keeps calling into a dead provider.
+        // Kept, because a listener that stays registered after deactivation would
+        // call into a dead provider at every keystroke.
         this.disposables.push(
             vscode.workspace.onDidChangeConfiguration((e) => {
                 if (e.affectsConfiguration("verseAutoImports.pathConversion")) {
@@ -38,7 +35,6 @@ export class ImportCodeLensProvider implements vscode.CodeLensProvider {
         );
     }
 
-    /** The configured delay before the lenses are hidden, in milliseconds. */
     private getHideDelay(): number {
         const config = settingsFor();
         return config.get<number>("pathConversion.codeLensHideDelay", 1000);
@@ -50,13 +46,11 @@ export class ImportCodeLensProvider implements vscode.CodeLensProvider {
     }
 
     /**
-     * Shows the lenses for a document at once, or schedules them to be hidden
-     * once the hide delay elapses. A no-op in "always" mode, where visibility
-     * does not follow the pointer.
+     * Shows the lenses for a document at once, or hides them after the hide delay.
+     * Does nothing in "always" mode.
      *
-     * @param lineNumber The hovered line. Only its presence is read: it is what
-     *   marks the hover as landing on an import, and a `hovering` call without
-     *   one leaves the state as it was.
+     * @param lineNumber The hovered line. Only its presence is read, which says
+     * that the hover is on an import.
      */
     setHoverState(documentUri: string, hovering: boolean, lineNumber?: number): void {
         if (this.getVisibilityMode() === "always") {
@@ -78,15 +72,12 @@ export class ImportCodeLensProvider implements vscode.CodeLensProvider {
                 this._onDidChangeCodeLenses.fire();
             }, hideDelay);
 
-            // An armed timer left out of the map is one nothing can clear
-            // afterwards - not clearPendingHide, and not dispose. The commonest
-            // caller is the hover provider reporting a non-import line, which
-            // reaches here with nothing stored at all.
+            // In the map in every case, or neither clearPendingHide nor dispose can
+            // clear it.
             this.hideTimers.set(documentUri, timeout);
         }
     }
 
-    /** Cancels a document's pending hide, and drops the entry that held it. */
     private clearPendingHide(documentUri: string): void {
         const pendingHide = this.hideTimers.get(documentUri);
 
@@ -96,10 +87,7 @@ export class ImportCodeLensProvider implements vscode.CodeLensProvider {
         }
     }
 
-    /**
-     * Holds the lenses open across a conversion, which the user drives from a
-     * lens and which takes long enough for a pending hide to fire mid-way.
-     */
+    /** Holds the lenses open across a conversion, which can take longer than the hide delay. */
     keepHoverStateActive(documentUri: string): void {
         this.clearPendingHide(documentUri);
 
@@ -109,14 +97,9 @@ export class ImportCodeLensProvider implements vscode.CodeLensProvider {
     }
 
     /**
-     * The conversion lenses for a document, and a "for all" lens beside each
-     * where the file holds more than one import of that direction.
-     *
-     * An import gets a lens only where the conversion has somewhere to go: a
-     * built-in module has no relative form, and a statement no module name can
-     * be read out of has nothing to convert. So a file of nothing but Epic
-     * imports carries no lens at all, and neither does one where the feature is
-     * off or, in "hover" mode, nothing is hovered.
+     * The conversion lenses for a document, with a "for all" lens beside each when
+     * more than one import can go that way. A built-in module has no relative form
+     * and gets no lens.
      */
     async provideCodeLenses(document: vscode.TextDocument, token: vscode.CancellationToken): Promise<vscode.CodeLens[]> {
         const codeLenses: vscode.CodeLens[] = [];
@@ -141,13 +124,10 @@ export class ImportCodeLensProvider implements vscode.CodeLensProvider {
         const text = document.getText();
         const lines = text.split(LINE_SPLIT);
 
-        // Membership is the shared scanner's call, not this provider's: a lens
-        // must appear on exactly the lines a conversion would act on, which
-        // excludes a `using` inside a block comment or a module body.
+        // From the shared scanner, so that a lens stands on exactly the lines a
+        // conversion would act on.
         const convertibleImports = scanConvertibleImports(lines);
 
-        // Whether a "for all" lens is worth offering is a property of the file,
-        // not of the import the lens hangs off, so both counts are taken once.
         const hasMultipleFullPathImports =
             convertibleImports.filter(({ statement }) => this.importPathConverter.isFullPathImport(statement) && !this.importPathConverter.isBuiltinModule(statement)).length > 1;
         const hasMultipleRelativeImports = convertibleImports.filter(({ statement }) => !this.importPathConverter.isFullPathImport(statement)).length > 1;
@@ -208,20 +188,17 @@ export class ImportCodeLensProvider implements vscode.CodeLensProvider {
         return codeLenses;
     }
 
-    /** The lens unchanged: provideCodeLenses gives every lens its command, so none is resolved lazily. */
     resolveCodeLens(codeLens: vscode.CodeLens, token: vscode.CancellationToken): vscode.ProviderResult<vscode.CodeLens> {
         return codeLens;
     }
 
-    /** Asks VS Code to re-query the lenses. */
     refresh(): void {
         this._onDidChangeCodeLenses.fire();
     }
 
     /**
-     * Re-queries the lenses of a document a conversion has just edited, and
-     * asserts the hover state first so the lenses survive the edit that the
-     * pointer, still over the import, would otherwise have to re-establish.
+     * Re-queries the lenses of a document that a conversion has just edited. The
+     * hover state is set first, because the pointer can still be over the import.
      */
     forceRefreshAfterConversion(documentUri: string): void {
         this.isHoveringImport.set(documentUri, true);
@@ -230,10 +207,8 @@ export class ImportCodeLensProvider implements vscode.CodeLensProvider {
     }
 
     /**
-     * Releases the listeners, the event emitter and every pending timer. The
-     * hide timers matter most: the delay is user-configurable up to 10000 ms,
-     * so one armed just before teardown would otherwise fire seconds later and
-     * push an event into a disposed emitter.
+     * Releases the listeners, the event emitter and every pending timer, which
+     * would otherwise fire into a disposed emitter.
      */
     dispose(): void {
         for (const disposable of this.disposables) {

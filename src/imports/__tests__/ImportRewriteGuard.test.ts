@@ -29,9 +29,7 @@ describe("verifyOrganizedRewrite", () => {
         expect(verifyOrganizedRewrite(before, after, ["/C"])).toBeNull();
     });
 
-    // The whole point of the guard: a rebuild that loses a line of the user's
-    // own code must never reach applyEdit. The line in the message is the input
-    // document's, not a position in the filtered sequence, since it is all a
+    // The line in the message is the input document's, because it is all a
     // maintainer gets when the guard fires.
     it("reports a body line the rebuild lost, by its line in the input", () => {
         const before = "using { /A }\ncode()\nmore()";
@@ -54,9 +52,7 @@ describe("verifyOrganizedRewrite", () => {
         expect(verifyOrganizedRewrite(before, after, [])).toBe('line 2 became "codeX()", was "code()"');
     });
 
-    // Withholding an already-made import deletes the comments written for it on
-    // purpose, so a check demanding every comment survive would refuse correct
-    // output. See ImportDocumentEditor.buildOrganizedContent.
+    // A withheld import takes the comments written for it along, on purpose.
     it("accepts a rewrite that dropped a comment", () => {
         const before = "using { /A }\n# why /B is here\nusing { /B }\ncode()";
         const after = "using { /A }\nusing { /B }\n\ncode()";

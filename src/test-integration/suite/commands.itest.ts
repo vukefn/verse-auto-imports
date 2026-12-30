@@ -37,9 +37,8 @@ describe("commands and snooze (playbook T8)", () => {
         }
     });
 
-    // Regression (#132): the snooze used to write general.autoImport: false
-    // into global user settings, so a reload during the snooze left auto-import
-    // off permanently. Snooze state is now in-memory and settings stay clean.
+    // A snooze must leave general.autoImport alone, or a reload would keep
+    // auto-import off.
     it("T8: snooze leaves user settings untouched; re-snoozing stays coherent; cancel is clean", async () => {
         // Read about the open file: general.autoImport is resource-scoped, and
         // the write path picks its level from whichever already holds an

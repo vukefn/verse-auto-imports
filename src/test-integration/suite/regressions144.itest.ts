@@ -3,14 +3,8 @@ import * as vscode from "vscode";
 import { docText, openFixture, sleep } from "./helpers";
 
 /**
- * Regression for #144. The import-spacing pass used to run on
- * onDidSaveTextDocument and apply a WorkspaceEdit, so a file whose import block
- * did not already carry the configured blank lines was edited after its own
- * save had completed - the tab went straight back to dirty and only a second
- * save converged.
- *
- * The unit tests pin the participant's contract; this pins the symptom the user
- * reported, which is only observable with a real editor doing a real save.
+ * The import spacing must be part of the save, so that the tab is clean after it.
+ * Only a real save in a real editor shows this.
  */
 describe("issue #144: saving must not re-dirty the document", () => {
     // The fixture is saved here. runTests.ts runs the suite against a scratch
