@@ -39,9 +39,10 @@ jobs:
               return 1
             fi
 
-            # The metadata describes only the first commit.
+            # The metadata describes only the first commit. An amended commit keeps
+            # its author, so the committer must be GitHub too.
             local others
-            if ! others=$(gh api --paginate "$PR_API/commits" --jq '.[] | select(.author.login != "dependabot[bot]" or (.commit.verification.verified | not)) | .sha'); then
+            if ! others=$(gh api --paginate "$PR_API/commits" --jq '.[] | select(.author.login != "dependabot[bot]" or .committer.login != "web-flow" or (.commit.verification.verified | not)) | .sha'); then
               echo "The list of commits is not available."
               return 1
             fi
@@ -67,9 +68,10 @@ jobs:
           fi
 
           echo "A person merges this update."
-          # An earlier push of this pull request can have turned auto-merge on.
-          enabled=$(gh pr view "$PR_URL" --json autoMergeRequest --jq '.autoMergeRequest != null')
-          if [ "$enabled" = true ]; then
+          # An earlier push of this pull request can have turned auto-merge on. When
+          # that is not known, turn it off.
+          enabled=$(gh pr view "$PR_URL" --json autoMergeRequest --jq '.autoMergeRequest != null') || enabled=unknown
+          if [ "$enabled" != false ]; then
             gh pr merge --disable-auto "$PR_URL"
           fi
         env:
