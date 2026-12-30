@@ -26,6 +26,9 @@ export class StatusBarHandler {
     private snoozeEndTime: number | null = null;
     private snoozeInterval: NodeJS.Timeout | null = null;
     private readonly listeners: vscode.Disposable[];
+    private readonly snoozeEnded = new vscode.EventEmitter<void>();
+    /** Fires when a snooze runs out or is cancelled, also when turning auto import on cancels it. */
+    readonly onDidEndSnooze = this.snoozeEnded.event;
     private menu: QuickMenu | null = null;
     /** The state that the hover shows. */
     private shownState: string | null = null;
@@ -47,8 +50,7 @@ export class StatusBarHandler {
                 // A snooze does not touch the setting, so auto import comes on
                 // only when the user asks for imports now. Off must keep the
                 // snooze, which also holds for the other folders.
-                const resource = activeResource();
-                if (event.affectsConfiguration("verseAutoImports.general.autoImport", resource) && settingsFor(resource).get<boolean>("general.autoImport", true)) {
+                if (this.turnsAutoImportOn(event)) {
                     this.cancelSnoozeSilently();
                 }
                 this.updateDisplay();
@@ -68,6 +70,19 @@ export class StatusBarHandler {
      */
     isSnoozeActive(): boolean {
         return this.snoozeEndTime !== null && Date.now() < this.snoozeEndTime;
+    }
+
+    /**
+     * Whether a settings change turns auto import on for the file in front of the
+     * user, or for a folder when there is none, as in the Settings editor.
+     */
+    private turnsAutoImportOn(event: vscode.ConfigurationChangeEvent): boolean {
+        const active = activeResource();
+        const folders = vscode.workspace.workspaceFolders ?? [];
+        // Without a resource the event also answers for a change in any folder,
+        // and the setting for the workspace, so the two would not match.
+        const resources = active || folders.length === 0 ? [active] : folders.map(({ uri }) => uri);
+        return resources.some((resource) => event.affectsConfiguration("verseAutoImports.general.autoImport", resource) && settingsFor(resource).get<boolean>("general.autoImport", true));
     }
 
     /** The state for the file in front of the user. An off setting wins over a snooze, which it makes pointless. */
@@ -149,6 +164,15 @@ export class StatusBarHandler {
         vscode.window.setStatusBarMessage(`Snooze extended by ${minutes} minutes`, STATUS_MESSAGE_DURATION_MS);
     }
 
+    /** Clears a snooze that is over, and tells the listeners if there was one. */
+    private finishSnooze(): void {
+        const wasSnoozed = this.snoozeEndTime !== null;
+        this.clearSnoozeState();
+        if (wasSnoozed) {
+            this.snoozeEnded.fire();
+        }
+    }
+
     private clearSnoozeState(): void {
         this.snoozeEndTime = null;
         if (this.snoozeInterval) {
@@ -160,7 +184,7 @@ export class StatusBarHandler {
     /** Ends the snooze at the request of the user, and says so. */
     cancelSnooze(): void {
         logger.debug("StatusBarHandler", "Cancelling snooze");
-        this.clearSnoozeState();
+        this.finishSnooze();
 
         this.updateDisplay();
         vscode.window.setStatusBarMessage("Auto imports resumed", STATUS_MESSAGE_DURATION_MS);
@@ -172,13 +196,13 @@ export class StatusBarHandler {
             return;
         }
 
-        this.clearSnoozeState();
+        this.finishSnooze();
         logger.debug("StatusBarHandler", "Snooze cancelled because the user turned auto import on");
     }
 
     private endSnooze(): void {
         logger.debug("StatusBarHandler", "Snooze timer expired");
-        this.clearSnoozeState();
+        this.finishSnooze();
 
         this.updateDisplay();
         if (this.getState().kind === "on") {
@@ -192,6 +216,7 @@ export class StatusBarHandler {
             clearInterval(this.snoozeInterval);
         }
         this.listeners.forEach((listener) => listener.dispose());
+        this.snoozeEnded.dispose();
         this.menu?.dispose();
         this.statusBarItem.dispose();
     }
