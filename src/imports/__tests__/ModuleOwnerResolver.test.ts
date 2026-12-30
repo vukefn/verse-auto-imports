@@ -180,6 +180,76 @@ describe("imports of a name that the compiler gives relative to the error", () =
     });
 });
 
+describe("imports of an unknown member, for which the compiler names one module (#607)", () => {
+    const ECON = `${PROJECT}/Econ`;
+    const SHOP = `${PROJECT}/Shop`;
+    const TEXT = `Unknown member \`GetGold\` in \`agent\`.\nUsed inside function ${PROJECT}/F.\n Did you forget to specify using { ${ECON} }`;
+    const document = documentAt("main.verse");
+    const extractor = new ImportSuggestionExtractor(new ImportFormatter());
+
+    const defineSymbols = (...names: string[]): void => {
+        executeCommand.mockImplementation(async (_command: string, query: string) => names.filter((name) => name.includes(query)).map((name) => ({ name })));
+    };
+    const methodOf = (owner: string): string => `(${owner}:)operator'.GetGold'`;
+    const suggest = async (mapped?: string, text = TEXT) => {
+        jest.mocked(vscode.workspace.getConfiguration).mockReturnValueOnce({
+            get: (key: string, fallback?: unknown) => (key === "behavior.ambiguousImports" && mapped !== undefined ? { GetGold: mapped } : fallback),
+        } as unknown as vscode.WorkspaceConfiguration);
+        return (await extractor.extractImportSuggestions(text, document)).map(({ modulePath, isConfigured, isOneOfSeveralOwners }) => ({ modulePath, isConfigured, isOneOfSeveralOwners }));
+    };
+    const inBulk = async (): Promise<string[]> => {
+        const range = new vscode.Range(new vscode.Position(0, 0), new vscode.Position(0, 1));
+        return (await extractor.extractImportsFromDiagnostics([{ message: TEXT, range } as vscode.Diagnostic], document)).paths;
+    };
+
+    it("offers each module that defines it, the stated one first, and imports none in bulk", async () => {
+        defineSymbols(methodOf(SHOP), methodOf(ECON));
+
+        expect(await suggest()).toEqual([
+            { modulePath: ECON, isOneOfSeveralOwners: true },
+            { modulePath: SHOP, isOneOfSeveralOwners: true },
+        ]);
+        expect(await inBulk()).toEqual([]);
+    });
+
+    it("imports the stated module when only a class has a method of that name too", async () => {
+        defineSymbols(methodOf(ECON), `(${SHOP}/till:)GetGold`, `(${SHOP}:)operator'.GetGoldRate'`);
+
+        expect(await suggest()).toEqual([{ modulePath: ECON }]);
+        expect(await inBulk()).toEqual([ECON]);
+    });
+
+    it("imports the stated module when the server gives no answer", async () => {
+        executeCommand.mockRejectedValue(new Error("no provider"));
+
+        expect(await suggest()).toEqual([{ modulePath: ECON }]);
+        expect(await inBulk()).toEqual([ECON]);
+    });
+
+    it.each([
+        ["another module", SHOP, ECON],
+        ["the stated module", ECON, SHOP],
+    ])("puts a mapping to %s first", async (_case, mapped, other) => {
+        defineSymbols(methodOf(ECON), methodOf(SHOP));
+
+        expect(await suggest(mapped)).toEqual([{ modulePath: mapped, isConfigured: true }, expect.objectContaining({ modulePath: other })]);
+    });
+
+    it("ignores a mapping to a module that does not define it", async () => {
+        defineSymbols(methodOf(ECON));
+
+        expect(await suggest(`${PROJECT}/Stale`)).toEqual([{ modulePath: ECON }]);
+    });
+
+    it("keeps the mapping when the server gives no answer", async () => {
+        expect(await suggest(SHOP)).toEqual([{ modulePath: SHOP, isConfigured: true }, { modulePath: ECON }]);
+    });
+
+    it("suggests nothing when no module defines it, whatever the mapping says", async () => {
+        expect(await suggest(SHOP, `Unknown member \`GetGold\` in \`agent\`.\nUsed inside function ${PROJECT}/F.\n`)).toEqual([]);
+    });
+});
+
 describe("SymbolLookup", () => {
     it("asks for each name one time in a pass", async () => {
         defineOwners({ X: ["/A"] });

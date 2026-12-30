@@ -49,6 +49,11 @@ export class SymbolLookup {
         });
     }
 
+    /** The modules that define an extension method `name`, with the results of `ownersOf`. A method of a class is not one. */
+    extensionOwnersOf(name: string): Promise<string[] | undefined> {
+        return this.ownersOf(`operator'.${name}'`);
+    }
+
     /**
      * Whether the server lists definitions at all. While it starts, its empty
      * answer for a name looks the same as the one for a name without definitions.

@@ -47,6 +47,8 @@ const ASSETS_DIGEST = lines(
     `        trophy<scoped {${PROJECT_VERSE_PATH}}>:texture = external {}`,
 );
 
+const GET_GOLD = lines("using { /Verse.org/Simulation }", "(A:agent).GetGold<public>():int = 1");
+
 const CASES: ImportEditCase[] = [
     {
         name: "project folder that shares its name with a class of a later import",
@@ -159,6 +161,11 @@ const CASES: ImportEditCase[] = [
         name: "module whose name starts with the name of the function that needs it",
         main: lines("Shop():void =", "    Panel := shop_panel{}"),
         otherFiles: { "ShopUI/shop_panel.verse": lines("shop_panel<public> := class:", "    Title<public>:int = 1") },
+    },
+    {
+        name: "member that one module defines, and a class of another module too",
+        main: lines("using { /Verse.org/Simulation }", "", "Read(A:agent):int = A.GetGold()"),
+        otherFiles: { "Econ/gold.verse": GET_GOLD, "Shop/till.verse": lines("till<public> := class:", "    GetGold<public>():int = 2") },
     },
 ];
 

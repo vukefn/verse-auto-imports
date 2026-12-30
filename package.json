@@ -277,7 +277,7 @@
           "scope": "window",
           "type": "object",
           "default": {},
-          "description": "Mappings for class names that appear in multiple modules. Format: {\"className\": \"preferredModulePath\"}",
+          "description": "Mappings for names that appear in multiple modules, such as classes and extension methods. Format: {\"name\": \"preferredModulePath\"}",
           "order": 15
         },
         "verseAutoImports.behavior.multiOptionStrategy": {

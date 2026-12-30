@@ -23,7 +23,8 @@ export interface CompileResult {
     errors: CompileError[];
     /**
      * The server's answers to a workspace symbol search, by the name searched
-     * for: each unknown identifier, and each segment of a path that defines one.
+     * for: each unknown identifier, each segment of a path that defines one, and
+     * the extension method of each unknown member.
      */
     symbols: ReadonlyMap<string, readonly VerseSymbol[]>;
 }
@@ -88,6 +89,15 @@ async function searchSymbols(server: VerseServer, errors: readonly CompileError[
 
     const identifiers = errors.flatMap(({ message }) => /Unknown identifier `(\w+)`/.exec(message)?.[1] ?? []);
     await search(identifiers);
+    await search(
+        errors.flatMap(
+            ({ message }) =>
+                /Unknown member `(\w+)`/
+                    .exec(message)
+                    ?.slice(1)
+                    .map((member) => `operator'.${member}'`) ?? [],
+        ),
+    );
     await search(identifiers.flatMap((identifier) => symbols.get(identifier)!.flatMap(({ name }) => (name.endsWith(`:)${identifier}`) ? (name.match(/[\w@.]+(?=[/:])/g) ?? []) : []))));
     return symbols;
 }

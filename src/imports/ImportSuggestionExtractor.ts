@@ -22,6 +22,8 @@ const PATTERNS = {
     UNKNOWN_WITH_SUGGESTION: /Unknown identifier `[^`]+`.*Did you forget to specify using \{ (\/[^}]+) \}/s,
     /** "Unknown identifier `x`" */
     UNKNOWN_IDENTIFIER: /Unknown identifier `([^`]+)`/,
+    /** "Unknown member `x` in `y`" */
+    UNKNOWN_MEMBER: /Unknown member `([^`]+)`/,
     /** "Did you mean X" (single suggestion) */
     DID_YOU_MEAN_SINGLE: /Did you mean ([^`\n]+)/,
     /**
@@ -53,6 +55,8 @@ interface ImportCandidate {
     description: string;
     /** The identifier behind `path` in the message. Set only for a path that is relative to the position of the error. */
     name?: string;
+    /** The unknown member behind `path`. The compiler names only one module for it, also when several define it. */
+    member?: string;
 }
 
 /** One type that an ambiguous identifier can refer to. */
@@ -298,7 +302,8 @@ export class ImportSuggestionExtractor {
 
         const forgetMatch = errorMessage.match(PATTERNS.FORGET_SINGLE);
         if (forgetMatch) {
-            return { kind: "singleImport", candidate: { path: forgetMatch[1], description: `Standard import for ${forgetMatch[1]}` } };
+            const member = errorMessage.match(PATTERNS.UNKNOWN_MEMBER)?.[1];
+            return { kind: "singleImport", candidate: { path: forgetMatch[1], description: `Standard import for ${forgetMatch[1]}`, member } };
         }
 
         // The consumer decides how to resolve it: by the configured mapping or by
@@ -377,12 +382,21 @@ export class ImportSuggestionExtractor {
     }
 
     /**
-     * Whether a configured path can resolve an identifier with these candidates,
-     * which are every module that declares the name. Without a match the mapping is
-     * stale.
+     * Whether a configured path can resolve a name with these candidates, which
+     * are every module that declares it. Without a match the mapping is stale. The
+     * message does not list every module of a member, so without an answer from the
+     * server nothing rules the mapping out.
      */
-    private canResolveTo(configuredPath: string, candidates: ImportCandidate[]): boolean {
-        return candidates.length === 0 || candidates.some(({ path }) => this.canName(path, configuredPath));
+    private async canResolveTo(configuredPath: string, candidates: ImportCandidate[], symbols: SymbolLookup): Promise<boolean> {
+        if (candidates.length === 0 || candidates.some(({ path }) => this.canName(path, configuredPath))) {
+            return true;
+        }
+        const [{ member }] = candidates;
+        if (member === undefined) {
+            return false;
+        }
+        const owners = await symbols.extensionOwnersOf(member);
+        return !owners?.length || owners.includes(configuredPath);
     }
 
     /**
@@ -398,8 +412,12 @@ export class ImportSuggestionExtractor {
         return !statedPath.startsWith("/") && segments(configuredPath).endsWith(`/${segments(statedPath)}`);
     }
 
-    /** The imports behind a candidate, more than one when several modules fit its relative path. */
-    private async resolveCandidate({ path, name }: ImportCandidate, errorMessage: string, document: MessageDocument | undefined, symbols: SymbolLookup): Promise<ResolvedImport[]> {
+    /** The imports behind a candidate, more than one when several modules fit its relative path or define its member. */
+    private async resolveCandidate({ path, name, member }: ImportCandidate, errorMessage: string, document: MessageDocument | undefined, symbols: SymbolLookup): Promise<ResolvedImport[]> {
+        if (member !== undefined) {
+            const owners = (await symbols.extensionOwnersOf(member)) ?? [];
+            return [...new Set([path, ...owners])].map((owner) => ({ path: owner }));
+        }
         const resolved = name !== undefined && document ? await resolveSuggestedModule(name, path, errorMessage, document, symbols) : undefined;
         return resolved ?? [{ path }];
     }
@@ -416,7 +434,7 @@ export class ImportSuggestionExtractor {
             candidates.map(async (candidate) => {
                 const resolved = await this.resolveCandidate(candidate, errorMessage, document, symbols);
                 return resolved.map(({ path, moduleChain }): ImportSuggestion => {
-                    const description = path === candidate.path ? candidate.description : `${candidate.name} from ${path}`;
+                    const description = path === candidate.path ? candidate.description : `${candidate.name ?? candidate.member} from ${path}`;
                     return {
                         ...this.createImportSuggestion(this.formatter.formatImportStatement(path, preferDotSyntax), description),
                         ...(moduleChain && { moduleChain }),
@@ -456,14 +474,16 @@ export class ImportSuggestionExtractor {
 
         const classification = this.classifyMessage(errorMessage);
 
-        const unknownIdentifier = classification.kind === "ignored" ? undefined : errorMessage.match(PATTERNS.UNKNOWN_IDENTIFIER)?.[1];
-        const configuredPath = unknownIdentifier === undefined ? undefined : this.configuredPathFor(unknownIdentifier, config);
         const statedCandidates = this.statedCandidates(classification);
-        if (configuredPath !== undefined && this.canResolveTo(configuredPath, statedCandidates)) {
+        const unknownIdentifier = classification.kind === "ignored" ? undefined : errorMessage.match(PATTERNS.UNKNOWN_IDENTIFIER)?.[1];
+        // Without a stated path no module adds the member, so no import can.
+        const unknownName = unknownIdentifier ?? (statedCandidates.length > 0 ? errorMessage.match(PATTERNS.UNKNOWN_MEMBER)?.[1] : undefined);
+        const configuredPath = unknownName === undefined ? undefined : this.configuredPathFor(unknownName, config);
+        if (configuredPath !== undefined && (await this.canResolveTo(configuredPath, statedCandidates, symbols))) {
             const importStatement = this.formatter.formatImportStatement(configuredPath, preferDotSyntax);
-            logger.debug("ImportSuggestionExtractor", `Using configured path for ${unknownIdentifier}: ${importStatement}`);
-            const configured = this.createImportSuggestion(importStatement, `Configured import for ${unknownIdentifier}`);
-            const others = statedCandidates.filter(({ path }) => path !== configuredPath);
+            logger.debug("ImportSuggestionExtractor", `Using configured path for ${unknownName}: ${importStatement}`);
+            const configured = this.createImportSuggestion(importStatement, `Configured import for ${unknownName}`);
+            const others = statedCandidates.filter(({ path, member }) => path !== configuredPath || member !== undefined);
             const alternatives = await this.suggestCandidates(others, errorMessage, document, symbols, preferDotSyntax);
             return [{ ...configured, isConfigured: true }, ...alternatives.filter(({ modulePath }) => modulePath !== configuredPath)];
         }

@@ -40,6 +40,37 @@ export const optimizeImports: ExtensionEdit = (text, project) =>
         }
     });
 
+/** The imports that the quick fixes offer for the errors, in the order of the menu. */
+export async function offeredImports(text: string, project: EditedProject): Promise<string[]> {
+    const offered: string[] = [];
+    await withOpenDocument(text, project, async (document) => {
+        offered.push(...(await importQuickFixes(document, newImportHandler())).map(([, importStatement]) => importStatement));
+    });
+    return offered;
+}
+
+/** The quick fix that adds `importStatement`. */
+export const addOfferedImport =
+    (importStatement: string): ExtensionEdit =>
+    (text, project) =>
+        withOpenDocument(text, project, async (document) => {
+            const importHandler = newImportHandler();
+            const fix = (await importQuickFixes(document, importHandler)).find(([, offered]) => offered === importStatement);
+            if (!fix) {
+                throw new Error(`No quick fix offers ${importStatement}`);
+            }
+            // The command reads no other collaborator.
+            await new CommandsHandler({ importHandler } as CommandsDependencies).addSingleImport(...fix);
+        });
+
+/** The arguments of the command behind each quick fix that adds an import. */
+async function importQuickFixes(document: vscode.TextDocument, importHandler: ImportHandler): Promise<Parameters<CommandsHandler["addSingleImport"]>[]> {
+    const diagnostics = vscode.languages.getDiagnostics(document.uri);
+    const token = { isCancellationRequested: false } as vscode.CancellationToken;
+    const actions = await new ImportCodeActionProvider(importHandler).provideCodeActions(document, diagnostics[0].range, { diagnostics } as unknown as vscode.CodeActionContext, token);
+    return (actions ?? []).flatMap(({ command }) => (command?.command === "verseAutoImports.addSingleImport" ? [command.arguments as Parameters<CommandsHandler["addSingleImport"]>] : []));
+}
+
 /** The first replacement that the quick fixes offer for each error. */
 export const replaceWithQualifiedName: ExtensionEdit = (text, project) =>
     withOpenDocument(text, project, async (document) => {
