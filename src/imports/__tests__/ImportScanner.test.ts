@@ -911,6 +911,18 @@ describe("scanModuleImports", () => {
         expect(scanModuleImports(["X := 1; using { Economy.Shop'Loc' }", "code()"]).map((imp) => imp.path)).toEqual(["Economy.Shop'Loc'"]);
     });
 
+    it("keeps a quoted suffix with a semicolon whole in a multi-line braced using", () => {
+        const lines = ["using {", "    /A/B'x;y'", "}", "code()"];
+        expect(scanModuleImports(lines).map((imp) => imp.path)).toEqual(["/A/B'x;y'"]);
+        expect(allUsingPaths(lines)).toEqual(["/A/B'x;y'"]);
+    });
+
+    it("splits semicolon-separated paths in a multi-line braced using only outside quoted suffixes", () => {
+        const lines = ["using {", "    /A/B'x;y'; /C/D'p;q'", "}", "code()"];
+        expect(scanModuleImports(lines).map((imp) => imp.path)).toEqual(["/A/B'x;y'", "/C/D'p;q'"]);
+        expect(allUsingPaths(lines)).toEqual(["/A/B'x;y'", "/C/D'p;q'"]);
+    });
+
     // extractPathFromImport reads the statement at the head of what it is given
     // and reports nothing about the rest, so the line used to be recorded as
     // `/X` alone, spanning one line and rewritable. Organizing rebuilt it from
