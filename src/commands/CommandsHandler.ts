@@ -20,26 +20,17 @@ export interface CommandsDependencies {
 /** A command id paired with the method that runs it. */
 type CommandEntry = [string, (...args: any[]) => any];
 
-/**
- * The body of every command the extension contributes, and the one place they
- * are registered.
- */
+/** The body of every command the extension contributes, and the one place they are registered. */
 export class CommandsHandler {
     private static readonly STATUS_MESSAGE_DURATION_MS = 3000;
 
     constructor(private readonly deps: CommandsDependencies) {}
 
     /**
-     * Registers every command against the extension context, which disposes
-     * them on deactivation.
-     *
-     * Each id here must also be declared in package.json under
-     * `contributes.commands`, and every one that takes a caller-supplied
-     * argument must stay hidden from the Command Palette there - invoking one
-     * from the palette dereferences an undefined document. Both halves are pinned:
-     * commandManifest.test.ts checks the manifest, CommandsHandler.test.ts
-     * checks this method registers every id once, and the integration suite
-     * checks they are registered once the extension has activated.
+     * Registers every command against the extension context, which disposes them on
+     * deactivation. Each id must also be in package.json under
+     * `contributes.commands`, and one that takes an argument must be hidden from
+     * the Command Palette there, which passes none.
      */
     registerAll(context: vscode.ExtensionContext): void {
         const commands: CommandEntry[] = [
@@ -76,13 +67,8 @@ export class CommandsHandler {
      * Declares the module an import could not reach `<public>`, so the import
      * compiles.
      *
-     * The arguments come from the quick fix that parsed the request out of the
-     * compiler diagnostic, which is why the command is hidden from the Command
-     * Palette.
-     *
-     * @param sourceUri the document the diagnostic was reported on, which picks
-     * the workspace folder. Optional so an invocation that cannot name one
-     * still reaches the writer's fallback.
+     * @param sourceUri the document the diagnostic was reported on, which picks the
+     * workspace folder. The writer has a fallback without it.
      */
     async makeModulePublic(request: ModuleVisibilityRequest, sourceUri?: vscode.Uri): Promise<void> {
         logger.info("CommandsHandler", `Make module public command triggered for ${request.targetPath}`);
@@ -92,13 +78,10 @@ export class CommandsHandler {
     /**
      * Adds one import statement to a document.
      *
-     * @param diagnosticPosition The start position of the diagnostic behind
-     *   this import, which decides whether a pinned import may be read as the
-     *   one that needs it. Optional because a caller that cannot name a
-     *   diagnostic must not imply it knows of one - placement then follows the
-     *   written order alone.
-     * @param moduleChain The module of the file whose body the import goes
-     *   into, see ModuleImport. Absent for the top of the file.
+     * @param diagnosticPosition The start position of the diagnostic behind this
+     * import. Without it the written order alone decides the place.
+     * @param moduleChain The module of the file whose body the import goes into,
+     * see ModuleImport. Absent for the top of the file.
      */
     async addSingleImport(document: vscode.TextDocument, importStatement: string, diagnosticPosition?: DiagnosticPosition, moduleChain?: string[]): Promise<void> {
         const written = moduleChain
@@ -200,7 +183,6 @@ export class CommandsHandler {
             vscode.window.showWarningMessage(`Could not add imports to ${target}. ${editFailureReason(failure)}`);
         }
 
-        // Joined into one message, because a second one would hide the first.
         const outcomes: string[] = [];
         if (importsAdded > 0) {
             outcomes.push(`Added ${importCount(importsAdded)} to ${filesChanged === 1 ? "1 file" : `${filesChanged} files`}`);
@@ -217,8 +199,8 @@ export class CommandsHandler {
     }
 
     /**
-     * Rebuilds the active document's import block and saves it. Anything the
-     * compiler currently reports as a missing import is added along the way.
+     * Rebuilds the active document's import block, with the imports that the
+     * compiler reports as missing, and saves it.
      */
     async optimizeImports(): Promise<void> {
         logger.info("CommandsHandler", "Optimizing imports command triggered");
@@ -239,8 +221,7 @@ export class CommandsHandler {
         try {
             const document = editor.document;
 
-            // Saving a document whose edit was rejected writes the unorganized
-            // content back to disk and makes the failure look like a success.
+            // A save after a rejected edit would look like a success.
             // organizeImportsInDocument has already told the user why.
             if (!(await this.organizeImportsInDocument(document))) {
                 return;
@@ -257,33 +238,26 @@ export class CommandsHandler {
     }
 
     /**
-     * Rebuilds one document's import block, adding anything the compiler
-     * currently reports as a missing import. True when the document holds the
-     * organized content afterwards, which includes it having needed no change.
+     * Rebuilds one document's import block, with the imports that the compiler
+     * reports as missing. True when the document is organized afterwards, also when
+     * it needed no change.
      *
-     * Deliberately does not save: the Organize Imports source action runs this,
-     * and `editor.codeActionsOnSave` runs that action during a save.
-     *
-     * Reports its own failures rather than returning a bare false, and swallows
-     * what it reports. The source action's caller is VS Code, which discards
-     * the return value and logs a thrown error where nobody looks, so anything
-     * left for the caller to say is said to nobody.
+     * It must not save, because `editor.codeActionsOnSave` runs it during a save.
+     * It reports its own failures, because VS Code, which calls it for the source
+     * action, ignores both the result and an error.
      */
     async organizeImportsInDocument(document: vscode.TextDocument): Promise<boolean> {
         try {
-            // Read straight from the current diagnostics rather than waiting on
-            // the auto-import debounce, so the command does not race it.
+            // The current diagnostics and not the ones that wait for the debounce,
+            // so the command does not race it.
             const { paths, diagnosticPositionsByPath, moduleImports } = await readUnchanged(document, () =>
                 this.deps.importHandler.extractImportsFromDiagnostics(vscode.languages.getDiagnostics(document.uri), document),
             );
             logger.debug("CommandsHandler", `Found ${paths.length + moduleImports.length} missing import(s) in current diagnostics`);
 
-            // The missing paths are handed to the organizer rather than added
-            // first, so the block is rewritten once and the document is never
-            // left between the two states. The lines they were reported on go
-            // with them, or the organizer cannot tell a pinned import the
-            // compiler is reporting on from one that already resolves, and
-            // writes the fix below the statement that needed it.
+            // In one rewrite, so that the document is never between two states. The
+            // positions tell the organizer which pinned import needs an added one
+            // above it.
             const outcome = await this.deps.importHandler.organizeImports(document, paths, diagnosticPositionsByPath);
 
             if (outcome !== "applied") {
@@ -328,22 +302,16 @@ export class CommandsHandler {
     }
 
     /**
-     * Writes the opposite of a setting's current value to whichever level
-     * already overrides it, then refreshes the status bar.
+     * Writes the opposite of a setting's current value to the level that already
+     * overrides it, then refreshes the status bar. Reports its own failures, so no
+     * toggle command rejects.
      *
-     * Reports its own failures and swallows what it reports, so none of the
-     * four toggle commands built on it rejects. The refresh is inside that
-     * guard too, which means a failure it reports may be one where the setting
-     * was written and only the status bar did not follow.
-     *
-     * @param toggleFn How to invert a value that is not a boolean. Omit it and
-     *   the current value is negated.
+     * @param toggleFn How to invert a value that is not a boolean.
      */
     private async toggleConfig<T>(configKey: string, toggleFn?: (current: T) => T): Promise<void> {
         try {
-            // Scoped to the file in front of the user, so a resource-scoped
-            // setting is read and written for the folder they are working in
-            // rather than for whichever folder happens to be first.
+            // For the folder the user works in, because a setting can be
+            // resource-scoped.
             const resource = activeResource();
             const current = settingsFor(resource).get<T>(configKey);
             const newValue = toggleFn ? toggleFn(current as T) : !current;
@@ -413,8 +381,8 @@ export class CommandsHandler {
 
     /**
      * Writes the current Verse compiler diagnostics of every open document to a
-     * JSON file, which is how the message-format regression corpus in
-     * test-fixtures/corpus is maintained. Its README has the curation workflow.
+     * JSON file, for the corpus of message formats in test-fixtures/corpus. Its
+     * README has the workflow.
      */
     async captureDiagnosticsCorpus(): Promise<void> {
         try {
@@ -474,10 +442,8 @@ export class CommandsHandler {
     }
 
     /**
-     * Holds the CodeLens open across a conversion, by cancelling the pending
-     * hide timer and pinning the hover flag. Without it a conversion that takes
-     * longer than the hide delay - an ambiguous one waits on a quick pick -
-     * finishes against a lens that has already gone.
+     * Holds the CodeLens open across a conversion, which can wait on a quick pick
+     * for longer than the hide delay.
      */
     private prepareForConversion(documentUri: string): void {
         this.deps.importCodeLensProvider.keepHoverStateActive(documentUri);

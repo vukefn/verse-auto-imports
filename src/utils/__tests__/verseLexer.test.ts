@@ -25,8 +25,8 @@ describe("lexVerseLine commentStart", () => {
     });
 
     it("passes over a `#` inside a quoted segment suffix", () => {
-        // `IsIdentifierQuotable` (VerseGrammar.h:377) excludes `#` only before a
-        // `>`, so this one is identifier text and the comment is the later one.
+        // A bare `#` inside a quoted suffix is identifier text, so the comment is
+        // the later one.
         expect(lexVerseLine("using { /Mod'a#b' } # note", atCodeScope).commentStart).toBe(20);
     });
 

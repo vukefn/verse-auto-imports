@@ -14,10 +14,7 @@ export interface ImportSuggestion {
     confidence: ImportConfidence;
     description?: string;
 
-    /**
-     * The path alone, taken back out of `importStatement`. Undefined where it
-     * could not be extracted, so callers must not treat it as always present.
-     */
+    /** The path alone, or undefined where it could not be extracted from `importStatement`. */
     modulePath?: string;
 
     /** Set when `behavior.ambiguousImports` names this import for the identifier, which settles the choice between several. */
@@ -47,9 +44,8 @@ export interface QualifiedNameSuggestion {
 }
 
 /**
- * Where a diagnostic was reported: its range's 0-based start line and start
- * character. Structurally a vscode.Position, kept as a bare shape so the pure
- * placement logic stays free of the vscode runtime.
+ * Where a diagnostic was reported: its range's 0-based start. A plain shape and not
+ * a vscode.Position, so that the placement logic stays free of the vscode runtime.
  */
 export interface DiagnosticPosition {
     readonly line: number;
@@ -66,23 +62,15 @@ export interface QualifiedNameReplacement {
 }
 
 /**
- * The start positions of the diagnostics that asked for each import, keyed on
- * the import's trimmed path. A path with no entry is placed by the written
- * order alone, so a key carrying surrounding whitespace silently supplies no
- * evidence rather than failing.
- *
- * Placement reads these to tell an existing import that failed to resolve from
- * one that merely looks as though it could (ImportDocumentEditor.isDiagnosed). The position is a diagnostic's
- * range *start* - line and character both - so every producer must record that
- * same one or the span test compares unlike things.
+ * The start positions of the diagnostics that asked for each import, keyed on the
+ * import's trimmed path. Another key gives no error, and its path is placed by the
+ * written order alone.
  */
 export type DiagnosticPositionsByPath = ReadonlyMap<string, readonly DiagnosticPosition[]>;
 
 /**
- * The same positions keyed on the whole import statement rather than on the
- * path, for a caller holding statements. Distinct from DiagnosticPositionsByPath
- * only in its key, which the structural type cannot express: passing one where
- * the other belongs silently supplies no evidence at all.
+ * The same positions keyed on the whole import statement. The type cannot tell it
+ * from DiagnosticPositionsByPath, and the wrong one gives no error and no evidence.
  */
 export type DiagnosticPositionsByStatement = ReadonlyMap<string, readonly DiagnosticPosition[]>;
 

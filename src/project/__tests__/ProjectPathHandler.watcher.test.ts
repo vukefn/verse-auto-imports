@@ -3,10 +3,9 @@ import * as vscode from "vscode";
 import { ProjectPathHandler } from "../ProjectPathHandler";
 
 /**
- * Regression tests for issue #376: project identity was watched through a
- * string glob, which reports nothing outside the workspace folders - where the
- * UEFN-generated multi-root workspace keeps the `.uefnproject`. The handler
- * anchors a watcher to a project directory discovered there.
+ * A string-glob watcher reports nothing outside the workspace folders, where the
+ * `.uefnproject` of the workspace that UEFN generates is. The handler anchors a
+ * watcher to such a directory.
  */
 describe("ProjectPathHandler project watching", () => {
     /** The subset of the mock watcher these tests drive. */

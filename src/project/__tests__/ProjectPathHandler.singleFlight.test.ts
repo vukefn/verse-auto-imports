@@ -3,10 +3,8 @@ import * as vscode from "vscode";
 import { ProjectPathHandler } from "../ProjectPathHandler";
 
 /**
- * Regression tests for issue #377: findAndParseProjectFile cached only a
- * finished success, so overlapping calls for the same scope each redid the
- * folder scan and the parent walk, and a search running across a `.uefnproject`
- * change could cache the pre-change parse over the fresh one.
+ * Overlapping calls for one scope share one search, and a search that runs across a
+ * `.uefnproject` change must not cache its older result.
  */
 describe("ProjectPathHandler.findAndParseProjectFile under concurrent invocation", () => {
     const ROOT = "/workspace/game";

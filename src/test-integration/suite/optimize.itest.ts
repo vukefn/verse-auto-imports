@@ -21,8 +21,7 @@ describe("Optimize Imports (playbook T5)", () => {
             const text = await runOptimizeImports(document);
             subscription.dispose();
 
-            // Atomicity proxy: the document must never pass through a state
-            // with no imports at all (the pre-#42 remove-then-re-add shape).
+            // The document must never pass through a state with no imports at all.
             assert.ok(intermediateStates.length >= 1, "optimize should have edited the document");
             for (const state of intermediateStates) {
                 assert.ok(/^using /m.test(state), `imports vanished in an intermediate state:\n${state}`);

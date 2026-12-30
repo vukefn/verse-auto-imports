@@ -10,38 +10,21 @@ const CONTENT_FOLDER = "Content";
 const PLUGINS_FOLDER = "Plugins";
 
 /**
- * Where the project's Content root can sit inside a workspace folder,
- * shallowest first, as workspace-relative forward-slash paths with "" for the
- * folder itself.
+ * Where the project's Content root can sit inside a workspace folder, shallowest
+ * first, as workspace-relative forward-slash paths with "" for the folder itself.
+ * Below the top level only the root plugin's Content counts, as in `contentPlace`:
+ * another plugin has a Verse path of its own.
  *
- * UEFN's shipped layout puts Verse under `<project>/Plugins/<Name>/Content` and
- * the workspace it generates opens at that Content folder, so a workspace
- * opened at the project root instead reaches it three levels down. A boundary
- * that only admits depth zero finds nothing in such a project.
- *
- * Shallowest first, and only the root plugin's Content below the top level:
- * both rules match `contentPlace` in the import path functions, which
- * is what a caller holding a document uses. A Content below the root is an ordinary
- * folder module, and a second plugin's Content answers to a Verse path of its
- * own rather than to this project's.
- *
- * @param rootPluginName `plugins[bIsRoot].name` from the project file; without
- * one there is no evidence for a nested root, so only the top two are offered.
- * A name carrying a path separator or a relative segment is refused rather than
- * joined: `Uri.joinPath` would resolve it, and a `..` in the project file would
- * put the root outside the workspace folder, where the visibility writer would
- * then create its definitions file.
- * @param projectFileDirectory the directory holding the `.uefnproject`, which
- * anchors `Plugins/<root>/Content` where the workspace folder is opened above
- * or below the project root. A composition that escapes the workspace folder
- * is dropped rather than offered: no glob rooted in the folder would reach it,
- * and the visibility writer must not create files outside the workspace.
+ * @param rootPluginName `plugins[bIsRoot].name` from the project file. A name with
+ * a path separator or a relative segment is refused, because it could lead outside
+ * the workspace folder.
+ * @param projectFileDirectory the directory holding the `.uefnproject`, for a
+ * workspace folder opened above or below it. A candidate outside the workspace
+ * folder is dropped, because nothing may be written there.
  */
 export function contentRootCandidates(workspaceFolderPath: string, rootPluginName: string | null, projectFileDirectory: string | null = null): string[] {
-    // Under the platform's case rule, because the stat that accepts every
-    // other candidate is case-insensitive on Windows: a byte-exact test here
-    // would refuse a workspace opened at an on-disk `content` while the same
-    // folder passes everywhere else.
+    // By the platform's case rule, because the stat that accepts the other
+    // candidates ignores case on Windows.
     if (sameFsSegment(path.basename(workspaceFolderPath), CONTENT_FOLDER)) {
         return [""];
     }
@@ -60,27 +43,18 @@ export function contentRootCandidates(workspaceFolderPath: string, rootPluginNam
         candidates.push(`${PLUGINS_FOLDER}/${rootPluginName}/${CONTENT_FOLDER}`);
     }
 
-    // Shallowest first is the depth rule; the project-file composition can
-    // land at any depth, including on top of a fixed candidate.
+    // The candidate from the project file can have any depth, and can repeat
+    // another one.
     return [...new Set(candidates)].sort((a, b) => a.split("/").length - b.split("/").length);
 }
 
 /**
- * The project's Content root inside a workspace folder, or null when the folder
- * holds none.
- *
- * Returned absolute, so a caller maps a file back through
- * `path.relative(contentRoot, file)` rather than by stripping a prefix it
- * spelled itself. The nested candidate carries the plugin name as the project
- * file spells it, which is matched against a directory rather than resolved,
- * so it need not match the directory's case; relating two absolute paths folds
- * as far as the platform does, which on Windows - where UEFN runs - is as far
- * as the stat that found the root did.
+ * The project's absolute Content root inside a workspace folder, or null when the
+ * folder holds none. Its spelling can differ in case from the one on disk, so
+ * relate a file to it with `path.relative` and not by its prefix.
  */
 export async function findContentRoot(workspaceFolder: { uri: vscode.Uri }, rootPluginName: string | null, projectFileDirectory: string | null = null): Promise<vscode.Uri | null> {
     for (const candidate of contentRootCandidates(workspaceFolder.uri.fsPath, rootPluginName, projectFileDirectory)) {
-        // The workspace folder is the Content folder itself, which is what it
-        // is named rather than what is under it - nothing to stat.
         if (candidate === "") {
             return workspaceFolder.uri;
         }
@@ -89,11 +63,8 @@ export async function findContentRoot(workspaceFolder: { uri: vscode.Uri }, root
         try {
             const stat = await vscode.workspace.fs.stat(uri);
 
-            // A bitmask, not a value: the disk provider ORs SymbolicLink onto
-            // the target's type, so an equality test rejects a Content root
-            // reached through a symlink or a junction. The scans this feeds
-            // used to glob without stating at all, and findFiles follows links
-            // by default, so such a root has to keep working.
+            // A bitmask: a symlink or a junction to a directory has the
+            // SymbolicLink bit too.
             if ((stat.type & vscode.FileType.Directory) !== 0) {
                 return uri;
             }
@@ -108,19 +79,12 @@ export async function findContentRoot(workspaceFolder: { uri: vscode.Uri }, root
 
 /**
  * The directory of a source file relative to the Content root, "" at the root
- * itself, or null when the file sits outside it and so provides no importable
- * module location. Both paths are absolute.
- *
- * The root is found by a stat, so its spelling need not match the directory on
- * disk: `path.relative` folds case on Windows, where UEFN runs, and elsewhere a
- * root spelled differently places no file.
+ * itself, or null when the file sits outside it. Both paths are absolute.
  */
 export function toContentRelativeDir(sourceFileAbsolute: string, contentRootAbsolute: string): string | null {
     const belowRoot = path.relative(contentRootAbsolute, sourceFileAbsolute).replace(/\\/g, "/");
 
-    // `path.relative` says "outside the root" two ways: it climbs out with
-    // `..`, and on Windows it hands back the target whole when the two are on
-    // different drives, where no `..` could express the step.
+    // On Windows, `path.relative` returns a target on another drive as it is.
     if (belowRoot === ".." || belowRoot.startsWith("../") || path.isAbsolute(belowRoot)) {
         return null;
     }

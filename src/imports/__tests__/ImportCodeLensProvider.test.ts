@@ -45,9 +45,7 @@ describe("ImportCodeLensProvider.provideCodeLenses", () => {
     });
 
     it("offers an absolute-path lens on a bare-identifier folder import", () => {
-        // A file-level `using { Features }` is a same-directory folder module,
-        // and the shared scanner says so. The per-line detection this replaced
-        // read the bare identifier as a local-scope using and offered nothing.
+        // A file-level `using { Features }` is a same-directory folder module.
         return expect(lensTitlesFor("using { Features }\n\ncode()")).resolves.toEqual(["$(arrow-both)  Use absolute path"]);
     });
 
@@ -55,10 +53,8 @@ describe("ImportCodeLensProvider.provideCodeLenses", () => {
         return expect(lensTitlesFor("using { /Verse.org/Simulation }\n\ncode()")).resolves.toEqual([]);
     });
 
-    // Converting reads the statement as a module path and searches the
-    // workspace for a folder or a `:= module` declaration of that name. An
-    // alias is neither, so the lens offered to rewrite the line into an import
-    // of whichever namesake the project happened to hold.
+    // An alias is no folder and no `:= module` declaration, so a conversion would
+    // write the import of a namesake.
     it("offers nothing on a using naming a module alias the file declares", () => {
         return expect(lensTitlesFor("Gfx := import(/mygame@fortnite.com/mygame/Systems/Graphics)\nusing { Gfx }\n\ncode()")).resolves.toEqual([]);
     });
@@ -69,8 +65,7 @@ describe("ImportCodeLensProvider.provideCodeLenses", () => {
     });
 
     it("offers nothing on an import inside a block comment", () => {
-        // The lens used to appear here, and acting on it edited a line inside
-        // the comment.
+        // A conversion here would edit a line inside the comment.
         return expect(lensTitlesFor("<#\nusing { /mygame@fortnite.com/mygame/Gadgets }\n#>\n\ncode()")).resolves.toEqual([]);
     });
 
@@ -115,12 +110,8 @@ describe("ImportCodeLensProvider.provideCodeLenses", () => {
     });
 });
 
-// Regression for #142: the provider discarded both listener Disposables and had
-// no dispose() at all, and extension.ts registered only the CodeLens
-// registration, which disposes the registration and not the provider. After
-// deactivation onDidChangeTextDocument - which fires on every keystroke in
-// every document in the window - kept calling in, and a hide timer (delay
-// configurable up to 10000 ms) could still fire seconds later.
+// The provider's listeners and hide timers must end with it, because the CodeLens
+// registration disposes only itself.
 describe("ImportCodeLensProvider hide timers and teardown", () => {
     beforeEach(() => {
         jest.useFakeTimers();
@@ -174,9 +165,7 @@ describe("ImportCodeLensProvider hide timers and teardown", () => {
     });
 
     it("does not let an untracked hide timer blank the lens out from under the cursor", async () => {
-        // Hovering a non-import line and then moving onto an import within the
-        // hide delay. The orphaned hide timer used to survive the move and fire
-        // anyway, hiding a lens the user had just hovered.
+        // A pending hide must not outlive the move onto an import.
         const provider = new ImportCodeLensProvider(new ImportPathConverter({} as ProjectPathHandler));
         const document = documentWith("using { Gadgets.Tools }\n\ncode()");
         const documentUri = document.uri.toString();
@@ -190,10 +179,8 @@ describe("ImportCodeLensProvider hide timers and teardown", () => {
     });
 
     it("clears the pending hide when a conversion holds the lenses open", async () => {
-        // A conversion is driven from a lens and takes long enough for a hide
-        // armed just before it to fire mid-way. The timer has to be cleared
-        // rather than merely outrun, so the assertion is made before the delay
-        // elapses as well as after.
+        // The timer has to be cleared and not merely outrun, so the assertion is
+        // made before the delay elapses as well as after.
         const provider = new ImportCodeLensProvider(new ImportPathConverter({} as ProjectPathHandler));
         const document = documentWith("using { Gadgets.Tools }\n\ncode()");
         const documentUri = document.uri.toString();
@@ -211,10 +198,9 @@ describe("ImportCodeLensProvider hide timers and teardown", () => {
     });
 
     it("clears a hide timer armed without a preceding hover", () => {
-        // The hover provider reports every non-import line as hovering=false,
-        // so this is the path the extension takes most. The timer used to be
-        // created and never stored, which put it beyond the reach of dispose
-        // and of keepHoverStateActive alike.
+        // The hover provider reports every non-import line as hovering=false. A
+        // timer armed for it must still be one that dispose and
+        // keepHoverStateActive can clear.
         const provider = new ImportCodeLensProvider(new ImportPathConverter({} as ProjectPathHandler));
         const documentUri = vscode.Uri.file("C:\\project\\Content\\Main.verse").toString();
 

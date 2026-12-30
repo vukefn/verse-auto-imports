@@ -5,13 +5,11 @@
 
 /** One segment of the target path, and whether it has to carry `<public>`. */
 export interface VisibilitySegment {
-    /** The module's own name. */
     name: string;
 
     /**
-     * Whether this segment must be declared `<public>`. A false segment is
-     * written only as the nesting a deeper declaration needs, and carries no
-     * specifier of its own.
+     * Whether this segment must be declared `<public>`. The others are written only
+     * for the nesting, without a specifier.
      */
     needsPublic: boolean;
 }
@@ -49,19 +47,13 @@ export function toContentSegments(versePath: string, projectVersePath: string): 
 }
 
 /**
- * Which of the target's modules must become public for the importer to reach
- * it, given both paths relative to the Content root.
+ * Which of the target's modules must become public for the importer to reach it,
+ * given both paths relative to the Content root.
  *
- * `<internal>` grants access to the module a definition lives in and to every
- * child of that module. So a segment is reachable exactly when the importer
- * sits at or under the segment's PARENT. Walking the target path down from the
- * common prefix: the first divergent segment's parent is the common ancestor,
- * which the importer is under by construction, so that segment is already
- * reachable - only the ones below it are not. Marking it anyway compiles, but
- * publishes a module the importer never needed.
- *
- * `segments` is empty when the importer already sits inside the target's own
- * branch, which is a pair the compiler cannot have raised this error for.
+ * `<internal>` gives access to the parent module and everything in it. So the
+ * importer already reaches the first segment below the common prefix, and only the
+ * ones below that must be public. `segments` is empty when the importer is inside
+ * the target's own branch.
  */
 export function planVisibility(targetSegments: readonly string[], importerSegments: readonly string[]): VisibilityPlan {
     let common = 0;

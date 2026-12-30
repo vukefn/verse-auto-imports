@@ -1,11 +1,6 @@
 import * as vscode from "vscode";
 import { ImportOrganizeCodeActionProvider } from "../ImportOrganizeCodeActionProvider";
 
-// Regression for #387: the extension registered quick-fix providers only, so
-// VS Code's own Organize Imports - Shift+Alt+O, the Source Action menu, and
-// editor.codeActionsOnSave - reached nothing in a .verse file and gave the user
-// no sign that nothing had happened.
-
 function makeDocument(): vscode.TextDocument {
     return {
         uri: vscode.Uri.file("C:\\Project\\Content\\device.verse"),

@@ -3,13 +3,9 @@ import * as vscode from "vscode";
 import { ProjectPathHandler } from "../ProjectPathHandler";
 
 /**
- * Regression tests for issue #450: the handler searched every workspace folder
- * for a `.uefnproject` but returned on the first one it found and cached it on
- * the instance, so in a multi-root workspace holding two UEFN projects every
- * answer described whichever project sat in the lowest-indexed folder.
- *
- * These drive the real folder search through the vscode mock rather than a
- * stubbed resolver, because the defect was in which directory was searched.
+ * A workspace can hold two UEFN projects, and each answer must be about the one
+ * that owns the resource. These tests run the real folder search, because which
+ * directory it reads is the point.
  */
 describe("ProjectPathHandler", () => {
     const FIRST_ROOT = "/workspace/first";
@@ -100,8 +96,8 @@ describe("ProjectPathHandler", () => {
         givenWorkspaceFolders(FIRST_ROOT, SECOND_ROOT);
         givenProjectsIn({ [FIRST_ROOT]: FIRST, [SECOND_ROOT]: SECOND });
 
-        // The first folder is asked first on purpose: the defect was that the
-        // first answer became every later answer.
+        // The first folder is asked first, because its answer must not become the
+        // one for the other folder.
         const first = await handler.getProjectVersePath(fileIn(FIRST_ROOT));
         const second = await handler.getProjectVersePath(fileIn(SECOND_ROOT));
 

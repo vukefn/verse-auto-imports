@@ -11,11 +11,9 @@ import { ModuleVisibilityCodeActionProvider, ModuleVisibilityWriter } from "./vi
 const REMOVED_STORAGE_KEYS = ["projectPathTree", "projectPathTreeMeta"];
 
 /**
- * The debounce delay in milliseconds, honouring the deprecated
- * diagnosticDelay setting. Only explicit overrides are considered, so
- * diagnosticDelay's registered default (1000) cannot shadow
- * autoImportDebounceDelay; an explicit autoImportDebounceDelay wins over an
- * explicit legacy value.
+ * The debounce delay in milliseconds. An explicit value of the deprecated
+ * diagnosticDelay setting counts when autoImportDebounceDelay has none. Its
+ * registered default does not.
  */
 function getConfiguredDebounceDelay(config: vscode.WorkspaceConfiguration): number {
     const explicitDelay = explicitSetting(config, "general.autoImportDebounceDelay");
@@ -29,17 +27,13 @@ function getConfiguredDebounceDelay(config: vscode.WorkspaceConfiguration): numb
     return config.get<number>("general.autoImportDebounceDelay", 3000);
 }
 
-/**
- * Builds the handlers, registers every provider, watcher, command and listener
- * on the extension context.
- */
+/** Registers every handler, provider, watcher, command and listener on the extension context. */
 export function activate(context: vscode.ExtensionContext) {
     logger.initialize(context);
 
-    // Record which build and host this is before anything else logs, so an
-    // exported session can be tied back to a specific vsix. The settings go to
-    // DEBUG rather than INFO: they belong in the export, not in the channel the
-    // user reads. Both reach the export buffer, which stores every level.
+    // First in the log, so that an exported one names its build. The settings go to
+    // DEBUG, because they belong in the export and not in the channel the user
+    // reads.
     const environment = collectEnvironment(context);
     const sessionState = readSessionState();
     logger.setEnvironment(environment);
@@ -78,9 +72,8 @@ export function activate(context: vscode.ExtensionContext) {
     diagnosticsHandler.setDelay(delayMs);
     logger.info("Extension", `Initial debounce delay set to ${delayMs}ms`);
 
-    // The CodeLens provider is pushed alongside its registration, not instead
-    // of it: registerCodeLensProvider disposes the registration only, leaving
-    // the provider's own listeners and hide timers live after deactivation.
+    // registerCodeLensProvider disposes only the registration, so the provider
+    // itself is pushed too.
     context.subscriptions.push(
         vscode.languages.registerCodeActionsProvider({ language: "verse" }, new ImportCodeActionProvider(importHandler), {
             providedCodeActionKinds: ImportCodeActionProvider.providedCodeActionKinds,
@@ -88,9 +81,8 @@ export function activate(context: vscode.ExtensionContext) {
         vscode.languages.registerCodeActionsProvider({ language: "verse" }, new ModuleVisibilityCodeActionProvider(), {
             providedCodeActionKinds: ModuleVisibilityCodeActionProvider.providedCodeActionKinds,
         }),
-        // The metadata does more here than spare the quick fixes above a call:
-        // it is what tells VS Code this provider answers source.organizeImports,
-        // and so what puts Shift+Alt+O and editor.codeActionsOnSave through it.
+        // The metadata is also what makes VS Code call this provider for
+        // Shift+Alt+O and editor.codeActionsOnSave.
         vscode.languages.registerCodeActionsProvider({ language: "verse" }, new ImportOrganizeCodeActionProvider(), {
             providedCodeActionKinds: ImportOrganizeCodeActionProvider.providedCodeActionKinds,
         }),
@@ -106,8 +98,7 @@ export function activate(context: vscode.ExtensionContext) {
 
     commandsHandler.registerAll(context);
 
-    // The hover provider exists only to drive CodeLens visibility: it always
-    // returns null, and its work is the setHoverState call.
+    // Only here to show and hide the CodeLens. It always returns null.
     context.subscriptions.push(
         vscode.languages.registerHoverProvider(
             { language: "verse" },
@@ -138,9 +129,6 @@ export function activate(context: vscode.ExtensionContext) {
         ),
     );
 
-    // Disposal is what removes the handler's own configuration listener, which
-    // would otherwise outlive the extension; it also stops the snooze countdown
-    // and disposes the status bar item.
     context.subscriptions.push(statusBarHandler);
 
     context.subscriptions.push(
@@ -154,19 +142,15 @@ export function activate(context: vscode.ExtensionContext) {
         }),
     );
 
-    // Import spacing has to be applied *during* the save, not after it: an
-    // edit applied once the save has completed makes the tab dirty again the
-    // instant the user saves, and only a second save converges. waitUntil hands
-    // the edits to VS Code, which applies them before writing the file, so the
-    // saved content is already correct.
+    // *During* the save and not after it, when an edit would make the tab dirty
+    // again. VS Code applies the edits of waitUntil before it writes the file.
     context.subscriptions.push(
         vscode.workspace.onWillSaveTextDocument((event) => {
             if (event.document.languageId !== "verse") {
                 return;
             }
-            // waitUntil is only accepted while the listener is on the stack, so
-            // the edits are computed synchronously. Nothing here may throw
-            // either: a save participant that throws blocks the save.
+            // waitUntil works only while the listener is on the stack, so nothing
+            // is awaited. An error here would block the save.
             try {
                 const edits = importHandler.computeEmptyLinesAfterImportsEdits(event.document);
                 if (edits.length > 0) {
@@ -178,11 +162,8 @@ export function activate(context: vscode.ExtensionContext) {
         }),
     );
 
-    // The scope and the visibility come in as one snapshot, and the setting is
-    // read before the loop: the loop awaits, so a per-uri read would answer for
-    // a different moment than the event it is deciding about. The debounce
-    // callback reads the settings again when its timer fires, and that read is
-    // the authoritative one.
+    // The scope and the visibility come from one moment, because the loop awaits.
+    // The debounce callback reads the settings again.
     const scheduleImports = async (uris: readonly vscode.Uri[], scope: string, visibility: { openUris: readonly string[]; activeUri?: string }): Promise<void> => {
         const autoImportEnabled = settingsFor().get<boolean>("general.autoImport", true);
 
@@ -190,17 +171,16 @@ export function activate(context: vscode.ExtensionContext) {
             if (!DiagnosticsHandler.shouldProcessUri(uri)) {
                 continue;
             }
-            // Gate before openTextDocument, never after: the open is itself
-            // what pulls a file the user never opened into the workspace.
+            // Before openTextDocument, which already brings the file into the
+            // workspace.
             if (!DiagnosticsHandler.isUriInScope(uri, scope, visibility)) {
                 logger.trace("Extension", `Skipping ${uri.toString()}: outside the ${scope} auto-import scope`);
                 continue;
             }
             try {
                 const document = await vscode.workspace.openTextDocument(uri);
-                // The snooze is asked per uri, because one that starts mid-loop
-                // is meant to take effect at once. This is only the cheap early
-                // exit: the debounce callback checks it again.
+                // Asked per file, so that a snooze that starts in the loop counts
+                // at once. The debounce callback checks it again.
                 if (document.languageId === "verse" && autoImportEnabled && !statusBarHandler.isSnoozeActive()) {
                     await diagnosticsHandler.handle(document);
                 }
@@ -220,8 +200,8 @@ export function activate(context: vscode.ExtensionContext) {
 
     context.subscriptions.push(
         vscode.languages.onDidChangeDiagnostics(async (e) => {
-            // The visibility is collected only when the scope restricts
-            // something, since this listener runs on every compile pass.
+            // Collected only when the scope needs it, because this listener runs on
+            // every compile.
             const scope = readScope();
             const visibility = DiagnosticsHandler.scopeRestrictsDocuments(scope) ? DiagnosticsHandler.openFiles() : { openUris: [] };
             await scheduleImports(e.uris, scope, visibility);
@@ -248,10 +228,7 @@ export function activate(context: vscode.ExtensionContext) {
     logger.info("Extension", "Verse Auto Imports extension activated successfully");
 }
 
-/**
- * Logs the shutdown. Teardown itself belongs to the disposables registered on
- * the extension context during activation, not here.
- */
+/** Only logs. The disposables on the extension context do the teardown. */
 export function deactivate() {
     logger.info("Extension", "Verse Auto Imports extension deactivated");
 }

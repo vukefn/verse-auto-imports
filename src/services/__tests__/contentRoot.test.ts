@@ -2,10 +2,8 @@ import * as vscode from "vscode";
 import { contentRootCandidates, findContentRoot, toContentRelativeDir } from "../contentRoot";
 
 /**
- * The candidate list is the whole of the depth rule, so it is pinned here
- * rather than only through the scans that consume it: order decides which root
- * a project with more than one wins, and what is left out decides what the
- * scans refuse to look under at all.
+ * The order decides which root wins in a project with more than one, and what is
+ * left out is never scanned.
  */
 describe("contentRootCandidates", () => {
     const WORKSPACE_ROOT = "C:/Project";
@@ -26,10 +24,8 @@ describe("contentRootCandidates", () => {
         expect(contentRootCandidates(WORKSPACE_ROOT, null)).toEqual(["Content"]);
     });
 
-    // UEFN writes the name and creates the directory from one value, so these
-    // are malformed project files rather than layouts. Joining one anyway would
-    // resolve its segments and put the root outside the workspace folder, where
-    // the visibility writer would go on to create its definitions file.
+    // Malformed project files. Such a name could put the root outside the workspace
+    // folder.
     it.each(["../../Elsewhere", "..", ".", "Nested/Plugin", "Nested\\Plugin", "C:/Elsewhere"])("offers no nested root for the plugin name %p", (rootPluginName) => {
         expect(contentRootCandidates(WORKSPACE_ROOT, rootPluginName)).toEqual(["Content"]);
     });
@@ -44,19 +40,14 @@ describe("contentRootCandidates", () => {
         expect(contentRootCandidates(WORKSPACE_ROOT, "MyGame", WORKSPACE_ROOT)).toEqual(["Content", "Plugins/MyGame/Content"]);
     });
 
-    // The parent-walk case: the project file sits above the workspace folder
-    // and its Content root outside it, where no glob rooted in the folder
-    // would reach and the visibility writer must not create files.
+    // The project file and its Content root are above the workspace folder, where
+    // nothing may be written.
     it("drops a composed root that escapes the workspace folder", () => {
         expect(contentRootCandidates(`${WORKSPACE_ROOT}/Plugins/MyGame/Verse`, "MyGame", WORKSPACE_ROOT)).toEqual(["Content", "Plugins/MyGame/Content"]);
     });
 });
 
-/**
- * Issue's entry point: with the workspace opened at `<project>/Plugins`, the
- * document-relative placement accepted `<ws>/<Root>/Content` while this
- * returned null, so the scan phases and the visibility writer never globbed.
- */
+/** A workspace opened at `<project>/Plugins` has its Content root one level below. */
 describe("findContentRoot", () => {
     const statAcceptingDirectory = (fsPath: string) => async (uri: { fsPath: string }) => {
         if (uri.fsPath.replace(/\\/g, "/") === fsPath) {
@@ -84,10 +75,8 @@ describe("findContentRoot", () => {
     });
 });
 
-// The stat behind every other candidate is case-insensitive on Windows, so
-// this test used to be the one byte-exact comparison in the resolver: a
-// workspace opened at an on-disk `content` got the "Content" candidate,
-// statted `content/Content`, and found nothing.
+// The other candidates are found by a stat, which ignores case on Windows, so this
+// one must too.
 describe("contentRootCandidates under the platform's case rule", () => {
     const realPlatform = process.platform;
     const setPlatform = (platform: string): void => {

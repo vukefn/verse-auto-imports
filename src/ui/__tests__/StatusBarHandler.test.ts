@@ -103,9 +103,8 @@ describe("StatusBarHandler snooze state", () => {
         expect(handler.isSnoozeActive()).toBe(false);
     });
 
-    // Regression: a snooze used to write general.autoImport: false into global
-    // user settings and only the in-memory interval ever restored it, so a
-    // window reload during the snooze disabled auto imports permanently.
+    // A snooze must not write general.autoImport, or a reload would keep auto
+    // imports off.
     it("does not touch user settings when a snooze starts, expires or is cancelled", () => {
         const update = updateMock();
         const handler = makeHandler();
@@ -138,10 +137,6 @@ describe("StatusBarHandler snooze state", () => {
     });
 });
 
-// Regression for #142: the constructor discarded the configuration listener's
-// Disposable, so the listener outlived a handler that extension.ts does push
-// onto context.subscriptions - full teardown was clearly the intent, and the
-// one listener was the hole in it.
 describe("StatusBarHandler teardown", () => {
     // Cleared before, not only after: the registration count below would
     // otherwise depend on every earlier block in the file clearing its own.
@@ -323,8 +318,8 @@ describe("StatusBarHandler display", () => {
     });
 });
 
-// Regression for the feedback-surface policy: routine acknowledgments are
-// 3-second status bar messages, never notification toasts.
+// Routine acknowledgments are 3-second status bar messages, never notification
+// toasts.
 describe("StatusBarHandler acknowledgment surfaces", () => {
     beforeEach(() => {
         jest.useFakeTimers();

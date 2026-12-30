@@ -16,25 +16,9 @@ describe("import styles matrix (playbook T6)", () => {
     });
 
     /**
-     * Where the import statement naming `fragment` sits, which is what every
-     * assertion below is really asking about.
-     *
-     * Import lines only. Matching any line that merely contains the fragment
-     * found the fixture's own header comment, which names `Gadgets.Tools` in
-     * prose to say which import is the local one: that comment sits above the
-     * block, so `digestFirst` read as violated while the output was correctly
-     * grouped. The collision was invisible until the header stopped being
-     * pushed below the imports, and any future fixture whose prose names a
-     * path would hit it again.
-     *
-     * Covers the braced and dotted styles, both of which this suite flips
-     * between. Not the indented `using:` pair, whose path is on the next line -
-     * nothing here writes one, and a test that needs it should locate it
-     * deliberately rather than lean on a substring match.
-     *
-     * The character after `using` has to be one that can follow the keyword, so
-     * an identifier merely beginning with it - `usingCount := 0` - is not read
-     * as an import.
+     * Where the import statement naming `fragment` sits. Only import lines count,
+     * because the fixture's comments name paths too, and `usingCount := 0` is no
+     * import. Covers the braced and dotted styles, the two that this suite writes.
      */
     function importLineIndex(text: string, fragment: string): number {
         return text.split("\n").findIndex((line) => /^using[\s.{:]/.test(line) && line.includes(fragment));

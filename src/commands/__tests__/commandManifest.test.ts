@@ -1,13 +1,8 @@
 import * as fs from "fs";
 import * as path from "path";
 
-// Regression for #136: several commands need caller-supplied arguments - the
-// import quick fixes pass them to addSingleImport, moveImportUp and
-// replaceWithQualifiedName, the CodeLens passes them to the four conversion commands, the module-visibility quick fix passes the
-// parsed diagnostic to makeModulePublic, and the organize source action passes
-// the document to organizeImportsInDocument. Without a commandPalette entry
-// hiding them, every declared command is palette-visible, and invoking one of
-// these from the palette dereferences an undefined argument.
+// These commands need arguments that the Command Palette does not pass, so a
+// commandPalette entry must hide each of them there.
 
 interface CommandContribution {
     command: string;

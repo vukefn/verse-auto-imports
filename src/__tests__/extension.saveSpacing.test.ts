@@ -2,16 +2,9 @@ import * as vscode from "vscode";
 import { activate } from "../extension";
 
 /**
- * Regression for #144: the import-spacing pass ran on onDidSaveTextDocument and
- * applied a WorkspaceEdit, so a file whose import block did not already carry
- * behavior.emptyLinesAfterImports blank lines was edited *after* its own save
- * completed. The tab went dirty the instant the user saved it, and only a
- * second save converged.
- *
- * The pass is a save participant now: it hands VS Code the edits through
- * waitUntil, which applies them before the file is written. So the assertion
- * that matters is the pair - edits offered to the save, and no applyEdit
- * anywhere near it.
+ * An edit after the save makes the tab dirty again, so the spacing goes to the save
+ * through waitUntil. These tests assert both: edits offered to the save, and no
+ * applyEdit near it.
  */
 
 /** The subset of ExtensionContext activate() touches. */
@@ -39,10 +32,8 @@ function makeContext(): FakeContext {
 }
 
 /**
- * Answers every setting with its default - which is what these tests want for
- * emptyLinesAfterImports, whose default of 1 is the case the bug was reported
- * against. inspect() is part of the contract: the debounce delay is read
- * through it and activation throws without it.
+ * Answers every setting with its default. inspect() is needed, because activation
+ * reads the debounce delay through it.
  */
 function stubConfiguration(): void {
     (vscode.workspace.getConfiguration as jest.Mock).mockReturnValue({
@@ -120,8 +111,6 @@ describe("import spacing on save", () => {
         expect(vscode.workspace.applyEdit).not.toHaveBeenCalled();
     });
 
-    // The spacing pass was the only post-save listener, so its registration is
-    // the whole of what activate() must no longer do.
     it("registers nothing to run after a save", () => {
         expect(vscode.workspace.onDidSaveTextDocument).not.toHaveBeenCalled();
     });
@@ -133,9 +122,7 @@ describe("import spacing on save", () => {
         expect(vscode.workspace.applyEdit).not.toHaveBeenCalled();
     });
 
-    // #242: a fractional setting the UI used to accept gave a difference that
-    // no count of real blank lines could close, so every save was handed an
-    // edit whose text was empty.
+    // No count of real blank lines equals a fractional setting.
     it("stays out of the save when a fractional setting rounds to the spacing the file has", () => {
         stubEmptyLines(1.5);
 
@@ -151,8 +138,7 @@ describe("import spacing on save", () => {
         expect(event.waitUntil).not.toHaveBeenCalled();
     });
 
-    // The old handler was async with no try/catch, so a throw became an
-    // unhandled rejection. A save participant that throws blocks the save.
+    // A save participant that throws blocks the save.
     it("does not throw out of the save when the spacing pass fails", () => {
         const document = fakeDocument(NEEDS_A_BLANK_LINE);
         (document as { getText: () => string }).getText = () => {

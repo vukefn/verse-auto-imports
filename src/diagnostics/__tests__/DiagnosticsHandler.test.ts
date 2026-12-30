@@ -79,9 +79,8 @@ describe("DiagnosticsHandler.isUriInScope", () => {
     });
 
     it("under openFiles admits the active document even when no tab reports it", () => {
-        // The API gives no input for some kinds of tab, so openUris can miss
-        // the focused file. openFiles is the looser setting; it must never
-        // reject what activeFile would accept.
+        // openUris can miss the focused file, and openFiles must never reject what
+        // activeFile would accept.
         const inUnknownTab = { openUris: [], activeUri: active.toString() };
         expect(DiagnosticsHandler.isUriInScope(active, "openFiles", inUnknownTab)).toBe(true);
         expect(DiagnosticsHandler.isUriInScope(active, "activeFile", inUnknownTab)).toBe(true);
@@ -139,10 +138,9 @@ function makeImportHandler(): ImportHandler {
 }
 
 /**
- * Builds the uri with the shared vscode mock, whose Uri carries a per-path
- * toString(); DiagnosticsHandler keys its debounce state on it. A uri that
- * stringifies the same for every path would collapse them all onto one key and
- * hide the very collision the tests below exist to catch.
+ * Builds the uri with the shared vscode mock, because DiagnosticsHandler keys its
+ * debounce state on uri.toString(). With one string for every path the collision
+ * tests below would test nothing.
  */
 function makeDocument(fsPath = "/Project/Content/device.verse"): vscode.TextDocument {
     return { uri: vscode.Uri.file(fsPath), languageId: "verse" } as unknown as vscode.TextDocument;
@@ -233,10 +231,8 @@ describe("DiagnosticsHandler auto-import suppression", () => {
         expect((importHandler.addImportsToDocument as jest.Mock).mock.calls[0][1]).toEqual(["using { /UnrealEngine.com/Temporary/SpatialMath }"]);
     });
 
-    // Regression: the debounce timer re-reads the auto-import decision when it
-    // fires, so a snooze started while a timer is already pending suppresses
-    // that import too. Gating only where the timer is scheduled left a window
-    // of one debounce delay (3s by default) in which a snooze was ignored.
+    // The auto-import decision is read again when the timer fires, so a snooze that
+    // starts while it is pending suppresses that import too.
     it("does not auto-import when a snooze starts after the timer is scheduled", async () => {
         const importHandler = makeImportHandler();
         let snoozed = false;
@@ -251,10 +247,7 @@ describe("DiagnosticsHandler auto-import suppression", () => {
     });
 });
 
-// Regression for #134: the debounce state was keyed by path.basename, so two
-// files sharing a name in different module folders - ordinary in a UEFN
-// project - shared one timer and one processing flag. Whichever arrived second
-// either cancelled the first file's import or was dropped outright.
+// Files of the same name in different module folders must not share a timer.
 describe("DiagnosticsHandler debounce keying", () => {
     const WEAPONS_UTILS = "C:\\Project\\Content\\Weapons\\utils.verse";
     const UI_UTILS = "C:\\Project\\Content\\UI\\utils.verse";
@@ -481,9 +474,7 @@ describe("DiagnosticsHandler, a change while the language server is asked", () =
     });
 });
 
-// Regression for #133: addImportsToDocument reports when applyEdit is
-// rejected, and the status message was shown regardless. The user was told
-// imports had been added to a document that never changed.
+// A rejected edit must show no success message.
 describe("DiagnosticsHandler auto-import reporting", () => {
     beforeEach(() => {
         jest.useFakeTimers();
@@ -537,8 +528,8 @@ describe("DiagnosticsHandler auto-import reporting", () => {
         expect(vscode.window.setStatusBarMessage).not.toHaveBeenCalled();
     });
 
-    // Regression for #537: the message came again on each compile of a file
-    // that already had the import, and counted the statements asked for.
+    // The message counts the imports written and not the ones asked for, so a file
+    // that already has them gives none.
     it("shows nothing when no import was written", async () => {
         await runAutoImport(0);
 
@@ -558,10 +549,7 @@ describe("DiagnosticsHandler auto-import reporting", () => {
     });
 });
 
-// Regression for #142: the handler had no dispose() and was never added to
-// context.subscriptions, so a debounce timer armed by the last keystroke before
-// a reload still fired and edited a document belonging to a torn-down
-// extension. The debounce delay is user-configurable, 3000 ms by default.
+// An armed timer must not edit a document after the extension is torn down.
 describe("DiagnosticsHandler teardown", () => {
     beforeEach(() => {
         jest.useFakeTimers();
@@ -590,9 +578,8 @@ describe("DiagnosticsHandler teardown", () => {
     });
 
     it("does not apply an edit when teardown lands mid-callback", async () => {
-        // clearTimeout cannot reach a callback that has already started, and
-        // the callback awaits suggestion extraction before it edits. Park it
-        // there, tear down, then let it continue.
+        // clearTimeout cannot reach a callback that has already started. Park it in
+        // the extraction, tear down, then let it continue.
         const importHandler = makeImportHandler();
         let releaseSuggestions: () => void = () => {};
         (importHandler.extractImportSuggestions as jest.Mock).mockImplementationOnce(
@@ -616,9 +603,8 @@ describe("DiagnosticsHandler teardown", () => {
     });
 
     it("arms no new timer for diagnostics that arrive after dispose", async () => {
-        // The diagnostics listener awaits openTextDocument before calling
-        // handle, so a continuation can resume after teardown and put back
-        // the very timer dispose just cancelled.
+        // The listener awaits openTextDocument before it calls handle, so a call
+        // can arrive after dispose.
         const importHandler = makeImportHandler();
         const handler = new DiagnosticsHandler(importHandler, () => false);
         handler.setDelay(DELAY_MS);
