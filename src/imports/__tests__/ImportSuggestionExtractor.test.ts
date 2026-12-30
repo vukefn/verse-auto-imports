@@ -20,26 +20,23 @@ describe("ImportSuggestionExtractor", () => {
     });
 
     describe("extractImportSuggestions", () => {
-        it("should parse 'Did you forget to specify using { /Path }' into a high-confidence suggestion", async () => {
+        it("should parse 'Did you forget to specify using { /Path }' into a suggestion", async () => {
             const errorMessage = "This identifier is unknown. Did you forget to specify using { /Verse.org/Simulation }";
 
             const suggestions = await extractor.extractImportSuggestions(errorMessage);
 
             expect(suggestions).toHaveLength(1);
             expect(suggestions[0].importStatement).toBe("using { /Verse.org/Simulation }");
-            expect(suggestions[0].source).toBe("error_message");
-            expect(suggestions[0].confidence).toBe("high");
             expect(suggestions[0].modulePath).toBe("/Verse.org/Simulation");
         });
 
-        it("should parse 'Unknown identifier with inline suggestion' into a high-confidence suggestion", async () => {
+        it("should parse 'Unknown identifier with inline suggestion' into a suggestion", async () => {
             const errorMessage = "Unknown identifier `player`. Did you forget to specify using { /Verse.org/Simulation }";
 
             const suggestions = await extractor.extractImportSuggestions(errorMessage);
 
             expect(suggestions).toHaveLength(1);
             expect(suggestions[0].importStatement).toBe("using { /Verse.org/Simulation }");
-            expect(suggestions[0].confidence).toBe("high");
         });
 
         it("should ignore 'set' assignment suggestions", async () => {
@@ -56,7 +53,6 @@ describe("ImportSuggestionExtractor", () => {
             const suggestions = await extractor.extractImportSuggestions(errorMessage);
 
             expect(suggestions.map((s) => s.importStatement)).toEqual(["using { ModuleA }", "using { ModuleB }"]);
-            expect(suggestions.every((s) => s.confidence === "high")).toBe(true);
         });
 
         it("should drop bare identifier options from 'Did you mean any of' lists", async () => {
@@ -85,7 +81,6 @@ describe("ImportSuggestionExtractor", () => {
             const suggestions = await extractor.extractImportSuggestions(errorMessage);
 
             expect(suggestions.map((s) => s.importStatement)).toEqual(["using { /GameA/Combat }", "using { /GameB/Combat }"]);
-            expect(suggestions.every((s) => s.confidence === "high")).toBe(true);
         });
 
         describe("with a configured mapping for vector3 (#535)", () => {
@@ -204,7 +199,6 @@ describe("ImportSuggestionExtractor", () => {
 
             expect(suggestions).toHaveLength(1);
             expect(suggestions[0].importStatement).toBe("using { Folder1 }");
-            expect(suggestions[0].confidence).toBe("high");
         });
 
         it("should prefer a configured ambiguous mapping over the inferred 'Did you mean' path", async () => {

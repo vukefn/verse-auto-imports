@@ -8,7 +8,6 @@ export enum LogLevel {
     INFO = 2,
     WARN = 3,
     ERROR = 4,
-    FATAL = 5,
 }
 
 interface LogData {
@@ -23,7 +22,6 @@ export class Logger {
     private static instance: Logger;
     private userChannel: vscode.OutputChannel;
     private debugChannel: vscode.OutputChannel;
-    private performanceTimers: Map<string, number> = new Map();
     private logBuffer: string[] = [];
     private environment?: EnvironmentSnapshot;
     private readonly MAX_LOG_ENTRIES = 10000;
@@ -90,51 +88,8 @@ export class Logger {
         this.log(LogLevel.ERROR, module, message, logData);
     }
 
-    /**
-     * @param error unwrapped as in `error()`
-     */
-    public fatal(module: string, message: string, error?: Error | unknown, data?: LogData): void {
-        const logData = error ? { ...data, ...this.extractErrorData(error) } : { ...data };
-        this.log(LogLevel.FATAL, module, message, logData);
-    }
-
-    public startTimer(operationId: string): void {
-        this.performanceTimers.set(operationId, Date.now());
-    }
-
-    /**
-     * Stops the timer, logs the elapsed time and returns it in milliseconds. Over a
-     * second it logs at WARN, which the user sees. Returns 0 for an operation that
-     * was never started.
-     */
-    public endTimer(operationId: string, module: string, message: string): number {
-        const startTime = this.performanceTimers.get(operationId);
-        if (!startTime) {
-            this.warn(module, `Timer '${operationId}' was not started`);
-            return 0;
-        }
-
-        const duration = Date.now() - startTime;
-        this.performanceTimers.delete(operationId);
-
-        const logLevel = duration > 1000 ? LogLevel.WARN : LogLevel.DEBUG;
-        this.log(logLevel, module, `${message} (${duration}ms)`, { duration, operationId });
-
-        return duration;
-    }
-
     public showUserChannel(): void {
         this.userChannel.show();
-    }
-
-    public showDebugChannel(): void {
-        this.debugChannel.show();
-    }
-
-    /** Clears what both channels display. The export buffer stays. */
-    public clearChannels(): void {
-        this.userChannel.clear();
-        this.debugChannel.clear();
     }
 
     /** The whole export: a header identifying the build, then every buffered entry. */

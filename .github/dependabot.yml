@@ -13,6 +13,10 @@ updates:
       # deliberate change to that promise, made together with engines.vscode -
       # and an automerged bump here would undo the guard unnoticed.
       - dependency-name: "@types/vscode"
+      # Held at the Node 18 of the engines.vscode floor, so that the compiler
+      # rejects functions that this host does not have.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
       # The integration tests run mocha inside VS Code, and mocha 12 does not
       # load in the Node 18 of the engines.vscode floor. Remove this when the
       # floor has Node 20.19 or later.

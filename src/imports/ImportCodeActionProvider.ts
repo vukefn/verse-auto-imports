@@ -32,7 +32,7 @@ export class ImportCodeActionProvider implements vscode.CodeActionProvider {
      * preferred, except when several modules fit the compiler's text and no mapping
      * names one.
      */
-    async provideCodeActions(document: vscode.TextDocument, range: vscode.Range, context: vscode.CodeActionContext, token: vscode.CancellationToken): Promise<vscode.CodeAction[] | undefined> {
+    async provideCodeActions(document: vscode.TextDocument, _range: vscode.Range, context: vscode.CodeActionContext, token: vscode.CancellationToken): Promise<vscode.CodeAction[] | undefined> {
         const codeActions: vscode.CodeAction[] = [];
 
         // Every cursor move near a diagnostic asks again, and the editor drops the

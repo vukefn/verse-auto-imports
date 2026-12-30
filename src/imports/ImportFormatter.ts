@@ -1,4 +1,3 @@
-import * as vscode from "vscode";
 import { isEpicPath } from "./importPaths";
 import { lexVerseLine } from "../utils/verseLexer";
 
