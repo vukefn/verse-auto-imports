@@ -108,9 +108,9 @@ function importsFrom(text: ScannedText, line: number): { imports: ScannedImport[
  * where it opens none or a comment opened inside the pair hides the path.
  *
  * @param mustBeModulePath Whether to refuse content that isModuleImport does
- *   not know, such as `Foo'Loc'`. Pass false after a complete `using` on the
- *   same line: that import's own entry ends on the opener line, so without this
- *   one no entry covers the path line.
+ *   not know, such as `Foo'Loc'`. False only for a line that starts with a
+ *   complete `using`: that import's own entry ends on the opener line, so
+ *   without this one no entry covers the path line.
  */
 function pairPathBelow({ lines, classifications }: ScannedText, opener: number, mustBeModulePath: boolean): PairPath | null {
     const pathLine = indentedPairPathLine(classifications, opener);
