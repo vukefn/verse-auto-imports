@@ -121,16 +121,17 @@ async function askOnce(document: vscode.TextDocument, positions: readonly (vscod
     }));
 }
 
-let openHoverRequests = 0;
+const openHoverRequests = new Set<{ uri: string; position: vscode.Position }>();
 
-/** Whether a hover request can come from `askCompiler`, and not from the pointer of the user. */
-export function isAskingCompiler(): boolean {
-    return openHoverRequests > 0;
+/** Whether a hover request for this place can come from `askCompiler`, and not from the pointer of the user. */
+export function isAskingCompiler({ uri }: vscode.TextDocument, { line, character }: vscode.Position): boolean {
+    return [...openHoverRequests].some((request) => request.uri === uri.toString() && request.position.line === line && request.position.character === character);
 }
 
 async function definitionAt(document: vscode.TextDocument, position: vscode.Position, timeoutMs: number): Promise<string | null> {
     let timer: ReturnType<typeof setTimeout> | undefined;
-    openHoverRequests++;
+    const request = { uri: document.uri.toString(), position };
+    openHoverRequests.add(request);
     try {
         const hovers = await Promise.race([
             vscode.commands.executeCommand<vscode.Hover[] | undefined>("vscode.executeHoverProvider", document.uri, position),
@@ -145,7 +146,7 @@ async function definitionAt(document: vscode.TextDocument, position: vscode.Posi
     } catch (error) {
         logger.debug("compilerAnswers", `Hover failed at line ${position.line + 1}: ${error}`);
     } finally {
-        openHoverRequests--;
+        openHoverRequests.delete(request);
         clearTimeout(timer);
     }
     return null;

@@ -96,15 +96,18 @@ describe("askCompiler", () => {
 
     it("tells a hover provider that the request is its own", async () => {
         let during = false;
+        let elsewhere = true;
         hover().mockImplementation(async () => {
-            during = isAskingCompiler();
+            during = isAskingCompiler(document, new vscode.Position(0, 8));
+            elsewhere = isAskingCompiler(document, new vscode.Position(1, 8));
             return shopHover;
         });
 
         await ask(1_000);
 
         expect(during).toBe(true);
-        expect(isAskingCompiler()).toBe(false);
+        expect(elsewhere).toBe(false);
+        expect(isAskingCompiler(document, new vscode.Position(0, 8))).toBe(false);
     });
 
     it("has an empty answer for a name that is gone", async () => {

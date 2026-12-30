@@ -1,4 +1,6 @@
 import * as vscode from "vscode";
+import { scanModuleImports } from "../ImportScanner";
+import { moduleImportsAround } from "../moduleBody";
 import { resolveRelativeImports } from "../relativeImports";
 
 const hover = () => vscode.commands.executeCommand as jest.Mock;
@@ -13,8 +15,8 @@ function defineModules(text: string, modules: Record<string, string>): void {
     });
 }
 
-async function resolve(text: string): Promise<string[]> {
-    const result = resolveRelativeImports({ uri: vscode.Uri.file("C:/Project/Content/a.verse"), getText: () => text } as unknown as vscode.TextDocument);
+async function resolve(text: string, imports = scanModuleImports(text.split("\n"))): Promise<string[]> {
+    const result = resolveRelativeImports({ uri: vscode.Uri.file("C:/Project/Content/a.verse"), getText: () => text } as unknown as vscode.TextDocument, imports);
     await jest.advanceTimersByTimeAsync(60_000);
     return result;
 }
@@ -41,6 +43,13 @@ describe("resolveRelativeImports", () => {
         defineModules(text, { Math: "/P/Systems", Sub: "/P/Systems/Math" });
 
         expect(await resolve(text)).toContain("/P/Systems/Math");
+    });
+
+    it("finds an import in a module body", async () => {
+        const text = "Shop := module:\n    using { Systems.Math }\n    A:int = 1\n";
+        defineModules(text, { Math: "/P/Systems" });
+
+        expect(await resolve(text, moduleImportsAround(text, 2, 2))).toEqual(["/P/Systems/Math"]);
     });
 
     it("leaves out an ambiguous import, and one without an answer", async () => {

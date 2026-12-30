@@ -3,8 +3,8 @@ import * as vscode from "vscode";
 import { logger } from "../utils";
 import { ImportSuggestion } from "../types";
 import { namesSameImportedModule } from "./importPaths";
-import { scanModuleImports } from "./ImportScanner";
-import { LINE_SPLIT } from "./lineClassification";
+import { ScannedImport } from "./ImportScanner";
+import { moduleImportsAround } from "./moduleBody";
 import { LOOKUP_LIMIT_MS } from "./SymbolLookup";
 
 /** Marks the copied text on the clipboard. Its value is the id of the copy. */
@@ -26,11 +26,9 @@ interface PasteLanguages {
 
 interface Copy {
     id: string;
-    document: vscode.TextDocument;
-    version: number;
-    /** The absolute paths that the document imported at the time of the copy. */
+    /** The absolute paths that the source file imported for the copied code. */
     absoluteImports: string[];
-    /** The modules that its relative imports mean. Never rejects. */
+    /** The modules that the relative imports mean. Never rejects. */
     relativeImports: Promise<string[]>;
 }
 
@@ -44,26 +42,16 @@ interface PastedRegion {
 type ContentChange = Pick<vscode.TextDocumentContentChangeEvent, "rangeOffset" | "rangeLength" | "text">;
 
 /**
- * Where a span of text is after an edit, or undefined when the edit replaced
- * all of it. Text that is written at an end of the span stays outside.
+ * The parts of a span of text that an edit left as they were, at their new
+ * offsets. Text that the edit wrote is in none of them, also inside the span.
  */
-export function spanAfter<T extends { start: number; end: number }>(span: T, { rangeOffset, rangeLength, text }: ContentChange): T | undefined {
+export function spansAfter<T extends { start: number; end: number }>(span: T, { rangeOffset, rangeLength, text }: ContentChange): T[] {
     const changeEnd = rangeOffset + rangeLength;
     const shift = text.length - rangeLength;
-    if (changeEnd <= span.start) {
-        return { ...span, start: span.start + shift, end: span.end + shift };
-    }
-    if (rangeOffset >= span.end) {
-        return span;
-    }
-    if (rangeOffset <= span.start && changeEnd >= span.end) {
-        return undefined;
-    }
-    return {
-        ...span,
-        start: rangeOffset < span.start ? rangeOffset + text.length : span.start,
-        end: changeEnd > span.end ? rangeOffset : span.end + shift,
-    };
+    return [
+        { ...span, end: Math.min(span.end, rangeOffset) },
+        { ...span, start: Math.max(span.start, changeEnd) + shift, end: span.end + shift },
+    ].filter(({ start, end }) => start < end);
 }
 
 /**
@@ -73,6 +61,8 @@ export function spanAfter<T extends { start: number; end: number }>(span: T, { r
  */
 export class PastedCode implements vscode.Disposable, PasteProvider {
     private lastCopy: Copy | undefined;
+    /** The lookup that still runs, so that a repeated copy does not start a second one. */
+    private runningLookup: { key: string; result: Promise<string[]> } | undefined;
     /** The paste that VS Code is about to write, by document. */
     private readonly expectedPastes = new Map<string, { text: string; copy: Copy }>();
     private readonly regions = new Map<string, PastedRegion[]>();
@@ -81,8 +71,8 @@ export class PastedCode implements vscode.Disposable, PasteProvider {
     /** Fires for a document whose suggestions can be different now, because the lookup of the source file's imports ended after they were given. */
     readonly onDidResolveLate = this.resolvedLate.event;
 
-    /** @param resolveRelativeImports The absolute paths of the relative imports of a document, without those that are not certain. */
-    constructor(private readonly resolveRelativeImports: (document: vscode.TextDocument) => Promise<string[]>) {
+    /** @param resolveRelativeImports The absolute paths of the relative ones of a document's imports, without those that are not certain. */
+    constructor(private readonly resolveRelativeImports: (document: vscode.TextDocument, imports: readonly ScannedImport[]) => Promise<string[]>) {
         this.subscriptions = [
             this.resolvedLate,
             vscode.workspace.onDidChangeTextDocument(({ document, contentChanges }) => this.followChanges(document.uri.toString(), contentChanges)),
@@ -109,16 +99,15 @@ export class PastedCode implements vscode.Disposable, PasteProvider {
         }
     }
 
-    prepareDocumentPaste(document: vscode.TextDocument, _ranges: readonly vscode.Range[], dataTransfer: vscode.DataTransfer): void {
-        const paths = scanModuleImports(document.getText().split(LINE_SPLIT)).map(({ path }) => path);
-        if (paths.length === 0) {
+    prepareDocumentPaste(document: vscode.TextDocument, ranges: readonly vscode.Range[], dataTransfer: vscode.DataTransfer): void {
+        const text = document.getText();
+        const imports = ranges.flatMap(({ start, end }) => moduleImportsAround(text, start.line, end.line));
+        if (imports.length === 0) {
             return;
         }
-        const { version } = document;
-        const previous = this.lastCopy;
         // Asked now, because the source file can be cut or closed before the paste.
-        const relativeImports = previous?.document === document && previous.version === version ? previous.relativeImports : this.lookUpRelativeImports(document);
-        this.lastCopy = { id: randomUUID(), document, version, absoluteImports: paths.filter((path) => path.startsWith("/")), relativeImports };
+        const relativeImports = this.lookUpRelativeImports(document, imports);
+        this.lastCopy = { id: randomUUID(), absoluteImports: imports.map(({ path }) => path).filter((path) => path.startsWith("/")), relativeImports };
         dataTransfer.set(COPY_MIME_TYPE, new vscode.DataTransferItem(this.lastCopy.id));
     }
 
@@ -138,9 +127,24 @@ export class PastedCode implements vscode.Disposable, PasteProvider {
         return undefined;
     }
 
-    private async lookUpRelativeImports(document: vscode.TextDocument): Promise<string[]> {
+    private lookUpRelativeImports(document: vscode.TextDocument, imports: readonly ScannedImport[]): Promise<string[]> {
+        const key = JSON.stringify([document.uri.toString(), document.version, imports.map(({ startLine, path }) => [startLine, path])]);
+        if (this.runningLookup?.key === key) {
+            return this.runningLookup.result;
+        }
+        const lookup = { key, result: this.resolveOrEmpty(document, imports) };
+        this.runningLookup = lookup;
+        void lookup.result.then(() => {
+            if (this.runningLookup === lookup) {
+                this.runningLookup = undefined;
+            }
+        });
+        return lookup.result;
+    }
+
+    private async resolveOrEmpty(document: vscode.TextDocument, imports: readonly ScannedImport[]): Promise<string[]> {
         try {
-            return await this.resolveRelativeImports(document);
+            return await this.resolveRelativeImports(document, imports);
         } catch (error) {
             logger.debug("PastedCode", `Could not resolve the relative imports of the copied code: ${error}`);
             return [];
@@ -162,7 +166,7 @@ export class PastedCode implements vscode.Disposable, PasteProvider {
         // be read as if it came after those before it.
         let regions = this.regions.get(key) ?? [];
         for (const change of changes) {
-            regions = regions.flatMap((region) => spanAfter(region, change) ?? []);
+            regions = regions.flatMap((region) => spansAfter(region, change));
             if (isPaste) {
                 regions.push({ start: change.rangeOffset, end: change.rangeOffset + change.text.length, copy: expected.copy });
             }

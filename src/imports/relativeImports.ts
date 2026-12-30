@@ -1,7 +1,7 @@
 import * as vscode from "vscode";
 import { CompilerAnswer, ERROR_AMBIGUOUS, ERROR_NOT_A_MODULE, askCompiler, isCompilerAvailable, isDecided } from "./compilerAnswers";
 import { referenceSegments } from "./importPaths";
-import { ScannedImport, scanModuleImports } from "./ImportScanner";
+import { ScannedImport } from "./ImportScanner";
 import { LINE_SPLIT } from "./lineClassification";
 
 /** How long the lookup goes on after the server gave its first answers. */
@@ -14,13 +14,13 @@ interface NamePlace {
 }
 
 /**
- * The absolute paths of the modules that the relative imports of a document
- * mean, by the compiler's answers. Without those that are ambiguous, get no
+ * The absolute paths of the modules that the relative ones of a document's
+ * imports mean, by the compiler's answers. Without those that are ambiguous, get no
  * answer or are edited meanwhile, and empty without Epic's extension.
  */
-export async function resolveRelativeImports(document: vscode.TextDocument): Promise<string[]> {
+export async function resolveRelativeImports(document: vscode.TextDocument, imports: readonly ScannedImport[]): Promise<string[]> {
     const lines = document.getText().split(LINE_SPLIT);
-    const places = scanModuleImports(lines).flatMap((scanned) => (scanned.path.startsWith("/") ? [] : (placeOfName(scanned, lines) ?? [])));
+    const places = imports.flatMap((scanned) => (scanned.path.startsWith("/") ? [] : (placeOfName(scanned, lines) ?? [])));
     if (places.length === 0 || !isCompilerAvailable()) {
         return [];
     }

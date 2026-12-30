@@ -104,7 +104,7 @@ export function activate(context: vscode.ExtensionContext) {
             {
                 provideHover(document, position) {
                     // A conversion asks for hovers itself, and must not hide the lenses it runs from.
-                    if (isAskingCompiler()) {
+                    if (isAskingCompiler(document, position)) {
                         return null;
                     }
 

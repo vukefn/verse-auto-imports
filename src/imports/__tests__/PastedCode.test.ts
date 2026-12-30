@@ -2,7 +2,7 @@ import * as vscode from "vscode";
 import { ImportSuggestion } from "../../types";
 import { ImportCodeActionProvider } from "../ImportCodeActionProvider";
 import { ImportHandler } from "../ImportHandler";
-import { COPY_MIME_TYPE, PastedCode, spanAfter } from "../PastedCode";
+import { COPY_MIME_TYPE, PastedCode, spansAfter } from "../PastedCode";
 
 const EPIC = "/UnrealEngine.com/Temporary/SpatialMath";
 const VERSE = "/Verse.org/SpatialMath";
@@ -55,10 +55,10 @@ class FakeDataTransfer {
     }
 }
 
-function copy(pastedCode: PastedCode, source: FakeDocument, text = COPIED): FakeDataTransfer {
+function copy(pastedCode: PastedCode, source: FakeDocument, text = COPIED, line = 0): FakeDataTransfer {
     const clipboard = new FakeDataTransfer();
     clipboard.set("text/plain", new vscode.DataTransferItem(text));
-    pastedCode.prepareDocumentPaste(source.asDocument, [], clipboard.asDataTransfer);
+    pastedCode.prepareDocumentPaste(source.asDocument, [new vscode.Range(new vscode.Position(line, 0), new vscode.Position(line, 0))], clipboard.asDataTransfer);
     return clipboard;
 }
 
@@ -187,15 +187,32 @@ describe("PastedCode", () => {
         }
     });
 
-    it("looks the relative imports up at the copy, one time for each version of the source file", () => {
+    it("shares a lookup that still runs, and asks again at a copy after it ended", async () => {
         const source = new FakeDocument("source.verse", "using { Math }\n");
         copy(pastedCode, source);
         copy(pastedCode, source);
         expect(relativeImports).toHaveBeenCalledTimes(1);
 
-        source.replace(0, 0, "\n");
-        copy(pastedCode, source);
-        expect(relativeImports).toHaveBeenCalledTimes(2);
+        await new Promise(process.nextTick);
+        relativeImports.mockResolvedValue([EPIC]);
+        await paste(pastedCode, target, copy(pastedCode, source));
+        expect(await marked()).toEqual([EPIC]);
+    });
+
+    it("leaves a name that is typed or pasted later inside the pasted code to the user", async () => {
+        await paste(pastedCode, target, copy(pastedCode, new FakeDocument("source.verse", `using { ${EPIC} }\n`)));
+        const inside = target.getText().lastIndexOf("Place");
+        target.replace(inside, 0, "Other:vector3\n    ");
+
+        expect(await marked(target.getText().indexOf("vector3", inside))).toEqual([]);
+        expect(await marked()).toEqual([EPIC]);
+    });
+
+    it("uses the imports of the module body that the code was copied from", async () => {
+        const source = `Shop := module:\n    using { ${EPIC} }\n    Copied:int = 1\nBank := module:\n    using { ${VERSE} }\n`;
+        await paste(pastedCode, target, copy(pastedCode, new FakeDocument("source.verse", source), COPIED, 2));
+
+        expect(await marked()).toEqual([EPIC]);
     });
 
     it("knows a paste of one line for each cursor, also with a blank line", async () => {
@@ -243,18 +260,20 @@ describe("PastedCode", () => {
     });
 });
 
-describe("spanAfter", () => {
+describe("spansAfter", () => {
     const span = { start: 10, end: 20 };
+    const at = (start: number, end: number) => ({ start, end });
 
     it.each([
-        ["above it", { rangeOffset: 2, rangeLength: 3, text: "a" }, { start: 8, end: 18 }],
-        ["at its start", { rangeOffset: 10, rangeLength: 0, text: "ab" }, { start: 12, end: 22 }],
-        ["inside it", { rangeOffset: 12, rangeLength: 2, text: "abcd" }, { start: 10, end: 22 }],
-        ["at its end", { rangeOffset: 20, rangeLength: 0, text: "ab" }, { start: 10, end: 20 }],
-        ["over its start", { rangeOffset: 8, rangeLength: 4, text: "a" }, { start: 9, end: 17 }],
-        ["over its end", { rangeOffset: 18, rangeLength: 5, text: "abc" }, { start: 10, end: 18 }],
-        ["over all of it", { rangeOffset: 10, rangeLength: 10, text: "abc" }, undefined],
+        ["above it", { rangeOffset: 2, rangeLength: 3, text: "a" }, [at(8, 18)]],
+        ["at its start", { rangeOffset: 10, rangeLength: 0, text: "ab" }, [at(12, 22)]],
+        ["inside it", { rangeOffset: 12, rangeLength: 2, text: "abcd" }, [at(10, 12), at(16, 22)]],
+        ["at its end", { rangeOffset: 20, rangeLength: 0, text: "ab" }, [at(10, 20)]],
+        ["below it", { rangeOffset: 25, rangeLength: 1, text: "ab" }, [at(10, 20)]],
+        ["over its start", { rangeOffset: 8, rangeLength: 4, text: "a" }, [at(9, 17)]],
+        ["over its end", { rangeOffset: 18, rangeLength: 5, text: "abc" }, [at(10, 18)]],
+        ["over all of it", { rangeOffset: 10, rangeLength: 10, text: "abc" }, []],
     ])("follows an edit %s", (_case, change, expected) => {
-        expect(spanAfter(span, change)).toEqual(expected);
+        expect(spansAfter(span, change)).toEqual(expected);
     });
 });
