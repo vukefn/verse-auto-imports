@@ -10,6 +10,16 @@ Where an entry resolves a tracked issue, it ends with a `[#N]` reference linked 
 
 Pending changes are kept as one file per change under [changelog.d/](changelog.d/) and assembled here at release.
 
+## [0.14.1] - 2026-12-30
+
+### Changed
+
+- **Status bar**: the hover now shows whether Auto Import is on, off or snoozed, with links to snooze it or turn it on, and the menu stays open while you switch several options ([#585])
+
+### Fixed
+
+- **Path conversion**: **Use relative path** now works in a project whose own folder is in a folder called `Plugins` ([#586])
+
 ## [0.14.0] - 2026-12-29
 
 ### Changed
@@ -530,7 +540,8 @@ See [GitHub Releases](https://github.com/VukeFN/verse-auto-imports/releases) for
 
 <!-- Version comparisons. The chain starts at 0.6.0: no v0.4.x or v0.5.x tags exist. -->
 
-[Unreleased]: https://github.com/vukefn/verse-auto-imports/compare/v0.14.0...HEAD
+[Unreleased]: https://github.com/vukefn/verse-auto-imports/compare/v0.14.1...HEAD
+[0.14.1]: https://github.com/vukefn/verse-auto-imports/compare/v0.14.0...v0.14.1
 [0.14.0]: https://github.com/vukefn/verse-auto-imports/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/vukefn/verse-auto-imports/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/vukefn/verse-auto-imports/compare/v0.11.3...v0.12.0
@@ -566,6 +577,8 @@ See [GitHub Releases](https://github.com/VukeFN/verse-auto-imports/releases) for
 [#558]: https://github.com/VukeFN/verse-auto-imports/issues/558
 [#572]: https://github.com/VukeFN/verse-auto-imports/issues/572
 [#583]: https://github.com/VukeFN/verse-auto-imports/issues/583
+[#585]: https://github.com/VukeFN/verse-auto-imports/issues/585
+[#586]: https://github.com/VukeFN/verse-auto-imports/issues/586
 [#361]: https://github.com/VukeFN/verse-auto-imports/issues/361
 [#362]: https://github.com/VukeFN/verse-auto-imports/issues/362
 [#365]: https://github.com/VukeFN/verse-auto-imports/issues/365
