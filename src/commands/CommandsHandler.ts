@@ -1,8 +1,8 @@
 import * as path from "path";
 import * as vscode from "vscode";
-import { logger, activeResource, settingsFor, writeSetting } from "../utils";
+import { logger, activeResource, readSetting, writeSetting } from "../utils";
 import { DiagnosticsHandler, importCount } from "../diagnostics";
-import { ConversionReport, DeclinedConversion, EditFailure, editFailureReason, ImportConversionResult, ImportHandler, ImportPathConverter, ImportCodeLensProvider, readUnchanged } from "../imports";
+import { ConversionReport, DeclinedConversion, EditFailure, editFailureReason, ImportConversionResult, ImportHandler, ImportPathConverter, readUnchanged } from "../imports";
 import { SNOOZE_MINUTES, StatusBarHandler } from "../ui";
 import { ModuleVisibilityRequest, ModuleVisibilityWriter } from "../visibility";
 import { DiagnosticPosition, QualifiedNameReplacement } from "../types";
@@ -13,7 +13,6 @@ export interface CommandsDependencies {
     diagnosticsHandler: DiagnosticsHandler;
     statusBarHandler: StatusBarHandler;
     importPathConverter: ImportPathConverter;
-    importCodeLensProvider: ImportCodeLensProvider;
     moduleVisibilityWriter: ModuleVisibilityWriter;
 }
 
@@ -203,6 +202,16 @@ export class CommandsHandler {
         }
     }
 
+    /** The Verse document of the active editor, or undefined after the warning that fits. */
+    private activeVerseDocument(noFileWarning: string, otherLanguageWarning: string): vscode.TextDocument | undefined {
+        const document = vscode.window.activeTextEditor?.document;
+        if (document?.languageId === "verse") return document;
+
+        logger.debug("CommandsHandler", document ? "Active file is not a Verse file" : "No active editor found");
+        vscode.window.showWarningMessage(document ? otherLanguageWarning : noFileWarning);
+        return undefined;
+    }
+
     /**
      * Rebuilds the active document's import block, with the imports that the
      * compiler reports as missing, and saves it.
@@ -210,22 +219,10 @@ export class CommandsHandler {
     async optimizeImports(): Promise<void> {
         logger.info("CommandsHandler", "Optimizing imports command triggered");
 
-        const editor = vscode.window.activeTextEditor;
-        if (!editor) {
-            logger.debug("CommandsHandler", "No active editor found");
-            vscode.window.showWarningMessage("Please open a file to optimize imports");
-            return;
-        }
-
-        if (editor.document.languageId !== "verse") {
-            logger.debug("CommandsHandler", "Active file is not a Verse file");
-            vscode.window.showWarningMessage("Optimize imports only works with Verse files");
-            return;
-        }
+        const document = this.activeVerseDocument("Please open a file to optimize imports", "Optimize imports only works with Verse files");
+        if (!document) return;
 
         try {
-            const document = editor.document;
-
             // A save after a rejected edit would look like a success.
             // organizeImportsInDocument has already told the user why.
             if (!(await this.organizeImportsInDocument(document))) {
@@ -302,7 +299,7 @@ export class CommandsHandler {
             ["verseAutoImports.toggleAutoImport", this.toggleAutoImport.bind(this)],
             ["verseAutoImports.togglePreserveLocations", this.togglePreserveLocations.bind(this)],
             ["verseAutoImports.toggleImportSyntax", this.toggleImportSyntax.bind(this)],
-            ["verseAutoImports.toggleFullPathCodeLens", this.toggleFullPathCodeLens.bind(this)],
+            ["verseAutoImports.togglePathConversionHints", this.togglePathConversionHints.bind(this)],
         ];
     }
 
@@ -318,7 +315,7 @@ export class CommandsHandler {
             // For the folder the user works in, because a setting can be
             // resource-scoped.
             const resource = activeResource();
-            const current = settingsFor(resource).get<T>(configKey);
+            const current = readSetting<T>(configKey, undefined, resource);
             const newValue = toggleFn ? toggleFn(current as T) : !current;
             await writeSetting(configKey, newValue, resource);
             logger.debug("CommandsHandler", `${configKey} toggled to: ${newValue}`);
@@ -341,8 +338,8 @@ export class CommandsHandler {
         await this.toggleConfig<string>("behavior.importSyntax", (current) => (current === "curly" ? "dot" : "curly"));
     }
 
-    async toggleFullPathCodeLens(): Promise<void> {
-        await this.toggleConfig<boolean>("pathConversion.enableCodeLens");
+    async togglePathConversionHints(): Promise<void> {
+        await this.toggleConfig<boolean>("pathConversion.enableInlayHints");
     }
 
     private snoozeCommands(): CommandEntry[] {
@@ -440,23 +437,11 @@ export class CommandsHandler {
 
     private pathConversionCommands(): CommandEntry[] {
         return [
-            ["verseAutoImports.convertToFullPath", this.convertToFullPath.bind(this)],
-            ["verseAutoImports.convertAllToFullPath", this.convertAllToFullPath.bind(this)],
+            ["verseAutoImports.convertToAbsolutePath", this.convertToAbsolutePath.bind(this)],
+            ["verseAutoImports.convertAllToAbsolutePath", this.convertAllToAbsolutePath.bind(this)],
             ["verseAutoImports.convertToRelativePath", this.convertToRelativePath.bind(this)],
             ["verseAutoImports.convertAllToRelativePath", this.convertAllToRelativePath.bind(this)],
         ];
-    }
-
-    /**
-     * Holds the CodeLens open across a conversion, which can wait on a quick pick
-     * for longer than the hide delay.
-     */
-    private prepareForConversion(documentUri: string): void {
-        this.deps.importCodeLensProvider.keepHoverStateActive(documentUri);
-    }
-
-    private finalizeConversion(documentUri: string): void {
-        this.deps.importCodeLensProvider.forceRefreshAfterConversion(documentUri);
     }
 
     /**
@@ -557,46 +542,53 @@ export class CommandsHandler {
         return report;
     }
 
-    async convertToFullPath(document: vscode.TextDocument, importStatement: string, lineNumber: number): Promise<void> {
+    /** Converts one import to its absolute path. The document comes as a URI string, because a link in a hover text can carry only JSON. */
+    async convertToAbsolutePath(documentUri: string, importStatement: string, lineNumber: number): Promise<void> {
+        const document = await vscode.workspace.openTextDocument(vscode.Uri.parse(documentUri));
         const report = await this.convertToAbsolute(document, [{ statement: importStatement, line: lineNumber }]);
         if (report) this.reportSingleConversion("absolute", report);
     }
 
-    async convertAllToFullPath(document: vscode.TextDocument): Promise<void> {
+    private activeDocumentToConvert(): vscode.TextDocument | undefined {
+        return this.activeVerseDocument("Please open a file to convert its import paths", "Path conversion only works with Verse files");
+    }
+
+    async convertAllToAbsolutePath(): Promise<void> {
+        const document = this.activeDocumentToConvert();
+        if (!document) return;
+
         const report = await this.convertToAbsolute(document);
         if (report) this.reportConversionTotals("absolute", report);
     }
 
-    async convertToRelativePath(document: vscode.TextDocument, importStatement: string, lineNumber: number): Promise<void> {
+    /** The same as convertToAbsolutePath, to the relative path. */
+    async convertToRelativePath(documentUri: string, importStatement: string, lineNumber: number): Promise<void> {
+        const document = await vscode.workspace.openTextDocument(vscode.Uri.parse(documentUri));
         const report = await this.convertToRelative(document, [{ statement: importStatement, line: lineNumber }]);
         if (report) this.reportSingleConversion("relative", report);
     }
 
-    async convertAllToRelativePath(document: vscode.TextDocument): Promise<void> {
+    async convertAllToRelativePath(): Promise<void> {
+        const document = this.activeDocumentToConvert();
+        if (!document) return;
+
         const report = await this.convertToRelative(document);
         if (report) this.reportConversionTotals("relative", report);
     }
 
     /** The outcome, or undefined when there is nothing to report: Epic's extension is missing, or the user dismissed every pick. */
     private async convertToAbsolute(document: vscode.TextDocument, imports?: { statement: string; line: number }[]): Promise<ConversionReport | undefined> {
-        this.prepareForConversion(document.uri.toString());
         return this.deps.importPathConverter.inTurn(document, async () => {
-            const resolved = await this.runConversion(() => this.deps.importPathConverter.convertToFullPath(document, imports));
+            const resolved = await this.runConversion(() => this.deps.importPathConverter.convertToAbsolutePath(document, imports));
             if (!resolved) return undefined;
 
             const report = await this.applyConversions(document, resolved);
-            this.finalizeConversion(document.uri.toString());
             const onlyDismissed = resolved.conversions.length > 0 && report.conversions.length === 0 && report.declined.length === 0;
             return onlyDismissed ? undefined : report;
         });
     }
 
     private async convertToRelative(document: vscode.TextDocument, imports?: { statement: string; line: number }[]): Promise<ConversionReport | undefined> {
-        this.prepareForConversion(document.uri.toString());
-        return this.deps.importPathConverter.inTurn(document, async () => {
-            const report = await this.runConversion(() => this.deps.importPathConverter.convertToRelativePath(document, imports));
-            if (report) this.finalizeConversion(document.uri.toString());
-            return report;
-        });
+        return this.deps.importPathConverter.inTurn(document, () => this.runConversion(() => this.deps.importPathConverter.convertToRelativePath(document, imports)));
     }
 }

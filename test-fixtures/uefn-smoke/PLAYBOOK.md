@@ -36,7 +36,7 @@ Then push Verse changes (or Build Verse Code) in UEFN, so that the compiler know
 
 1. [ ] Status bar item appears; extension activates on opening a .verse file.
 2. [ ] Debug channel shows the project detected as `/vukefn@fortnite.com/VerseAutoImports` (from .uefnproject found in the parent of Content).
-3. [ ] Open `Fortnite.digest.verse` from the /Fortnite.com root: no CodeLens spam, no auto-import activity triggered by it.
+3. [ ] Open `Fortnite.digest.verse` from the /Fortnite.com root: no path conversion hints, no auto-import activity triggered by it.
 
 ### T1 -- auto-import, single suggestion (fixture: Scripts/T1_auto_import.verse)
 
@@ -62,10 +62,10 @@ Then push Verse changes (or Build Verse Code) in UEFN, so that the compiler know
 
 Epic's Verse extension must be enabled: its language server answers.
 
-1. [ ] Case A `Gadgets.Tools`: CodeLens offers conversion; result is `using { /vukefn@fortnite.com/VerseAutoImports/Gadgets/Tools }`.
+1. [ ] Case A `Gadgets.Tools`: with the cursor on the line, the hint "Use absolute path" stands after it and no line moves; its hover text shows the new path; Ctrl+click gives `using { /vukefn@fortnite.com/VerseAutoImports/Gadgets/Tools }`.
 2. [ ] Case B `Combat.Weapons` and case C `Economy.Shop`: neither resolves from Scripts/, so a warning shows the compiler's own error and the line stays as it was.
-3. [ ] The "Use absolute paths for all" CodeLens converts case A and counts the other two as not converted. It is not in the Command Palette (#136): it needs the document as an argument, so only the lens invokes it.
-4. [ ] "Use relative path" on the converted case A gives `Gadgets.Tools` again, and the file compiles as before.
+3. [ ] "Use Absolute Paths for All" from the Command Palette converts case A and counts the other two as not converted.
+4. [ ] "Use relative path" from the light bulb on the converted case A gives `Gadgets.Tools` again, and the file compiles as before.
 5. [ ] Disable Epic's Verse extension, reload, and convert case A: a warning says that the extension is needed, and the line stays as it was.
 
 ### T5 -- Optimize Imports (fixture: Scripts/T5_optimize.verse)

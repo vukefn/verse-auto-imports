@@ -6,7 +6,9 @@
       - all-globs-to-any-file:
           - "src/imports/**"
           - "!src/imports/ImportPathConverter.ts"
-          - "!src/imports/ImportCodeLensProvider.ts"
+          - "!src/imports/ImportPathCodeActionProvider.ts"
+          - "!src/imports/ImportPathInlayHintsProvider.ts"
+          - "!src/imports/pathConversionCommand.ts"
           - "!src/imports/importPaths.ts"
           - "!src/imports/relativeForm.ts"
           - "!src/imports/PresentModules.ts"
@@ -15,13 +17,17 @@
           - "!src/imports/compilerAnswers.ts"
           - "!src/imports/__tests__/compilerAnswers*"
           - "!src/imports/__tests__/ImportPathConverter*"
-          - "!src/imports/__tests__/ImportCodeLensProvider*"
+          - "!src/imports/__tests__/ImportPathCodeActionProvider*"
+          - "!src/imports/__tests__/ImportPathInlayHintsProvider*"
+          - "!src/imports/__tests__/pathConversionCommand*"
 
 "area/path-conversion":
   - changed-files:
       - any-glob-to-any-file:
           - "src/imports/ImportPathConverter.ts"
-          - "src/imports/ImportCodeLensProvider.ts"
+          - "src/imports/ImportPathCodeActionProvider.ts"
+          - "src/imports/ImportPathInlayHintsProvider.ts"
+          - "src/imports/pathConversionCommand.ts"
           - "src/imports/importPaths.ts"
           - "src/imports/relativeForm.ts"
           - "src/imports/PresentModules.ts"
@@ -34,7 +40,9 @@
           - "src/imports/__tests__/LineTracker*"
           - "src/imports/__tests__/compilerAnswers*"
           - "src/imports/__tests__/ImportPathConverter*"
-          - "src/imports/__tests__/ImportCodeLensProvider*"
+          - "src/imports/__tests__/ImportPathCodeActionProvider*"
+          - "src/imports/__tests__/ImportPathInlayHintsProvider*"
+          - "src/imports/__tests__/pathConversionCommand*"
 
 "area/diagnostics":
   - changed-files:

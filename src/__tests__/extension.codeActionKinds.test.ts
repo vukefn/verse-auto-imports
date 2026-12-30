@@ -2,6 +2,7 @@ import * as vscode from "vscode";
 import { activate } from "../extension";
 import { ImportCodeActionProvider } from "../imports/ImportCodeActionProvider";
 import { ImportOrganizeCodeActionProvider } from "../imports/ImportOrganizeCodeActionProvider";
+import { ImportPathCodeActionProvider } from "../imports/ImportPathCodeActionProvider";
 import { ModuleVisibilityCodeActionProvider } from "../visibility/ModuleVisibilityCodeActionProvider";
 
 /**
@@ -36,6 +37,7 @@ beforeEach(() => {
     (vscode.workspace.getConfiguration as jest.Mock).mockReturnValue({
         get: jest.fn().mockImplementation((_key: string, defaultValue?: unknown) => defaultValue),
         update: jest.fn().mockResolvedValue(undefined),
+        inspect: () => undefined,
     });
     activate(makeContext() as unknown as vscode.ExtensionContext);
 });
@@ -47,6 +49,10 @@ describe("code action registrations declare the kinds they provide", () => {
 
     it("declares quick fixes for the module visibility provider", () => {
         expect(metadataFor(ModuleVisibilityCodeActionProvider)?.providedCodeActionKinds).toEqual([vscode.CodeActionKind.QuickFix]);
+    });
+
+    it("declares a rewrite for the path conversion", () => {
+        expect(metadataFor(ImportPathCodeActionProvider)?.providedCodeActionKinds).toEqual([vscode.CodeActionKind.RefactorRewrite]);
     });
 
     // Here the metadata is also what routes the request.
