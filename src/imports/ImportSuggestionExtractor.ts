@@ -552,7 +552,8 @@ export class ImportSuggestionExtractor {
         // positions are joined.
         const diagnosticPositionsByPath = new Map<string, DiagnosticPosition[]>();
         const moduleImports: ModuleImport[] = [];
-        const preferDotSyntax = settingsFor(document?.uri).get<string>("behavior.importSyntax", "curly") === "dot";
+        const config = settingsFor(document?.uri);
+        const preferDotSyntax = config.get<string>("behavior.importSyntax", "curly") === "dot";
         const record = ({ path, moduleChain }: ResolvedImport, diagnostic: vscode.Diagnostic): void => {
             if (moduleChain) {
                 moduleImports.push({ importStatement: this.formatter.formatImportStatement(path, preferDotSyntax), moduleChain });
@@ -566,7 +567,14 @@ export class ImportSuggestionExtractor {
         const importsByDiagnostic = await Promise.all(
             diagnostics.map(async ({ message }) => {
                 const candidate = this.unambiguousCandidate(this.classifyMessage(message));
-                return candidate ? this.resolveCandidate(candidate, message, document, symbols) : [];
+                if (!candidate) {
+                    return [];
+                }
+                const configuredPath = candidate.member === undefined ? undefined : this.configuredPathFor(candidate.member, config);
+                if (configuredPath !== undefined && (await this.canResolveTo(configuredPath, [candidate], symbols))) {
+                    return [{ path: configuredPath }];
+                }
+                return this.resolveCandidate(candidate, message, document, symbols);
             }),
         );
         importsByDiagnostic.forEach((resolved, index) => {

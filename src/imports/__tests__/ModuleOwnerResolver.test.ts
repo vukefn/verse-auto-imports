@@ -191,13 +191,17 @@ describe("imports of an unknown member, for which the compiler names one module 
         executeCommand.mockImplementation(async (_command: string, query: string) => names.filter((name) => name.includes(query)).map((name) => ({ name })));
     };
     const methodOf = (owner: string): string => `(${owner}:)operator'.GetGold'`;
-    const suggest = async (mapped?: string, text = TEXT) => {
+    const configure = (mapped: string | undefined): void => {
         jest.mocked(vscode.workspace.getConfiguration).mockReturnValueOnce({
             get: (key: string, fallback?: unknown) => (key === "behavior.ambiguousImports" && mapped !== undefined ? { GetGold: mapped } : fallback),
         } as unknown as vscode.WorkspaceConfiguration);
+    };
+    const suggest = async (mapped?: string, text = TEXT) => {
+        configure(mapped);
         return (await extractor.extractImportSuggestions(text, document)).map(({ modulePath, isConfigured, isOneOfSeveralOwners }) => ({ modulePath, isConfigured, isOneOfSeveralOwners }));
     };
-    const inBulk = async (): Promise<string[]> => {
+    const inBulk = async (mapped?: string): Promise<string[]> => {
+        configure(mapped);
         const range = new vscode.Range(new vscode.Position(0, 0), new vscode.Position(0, 1));
         return (await extractor.extractImportsFromDiagnostics([{ message: TEXT, range } as vscode.Diagnostic], document)).paths;
     };
@@ -239,16 +243,18 @@ describe("imports of an unknown member, for which the compiler names one module 
     it.each([
         ["another module", SHOP, ECON],
         ["the stated module", ECON, SHOP],
-    ])("puts a mapping to %s first", async (_case, mapped, other) => {
+    ])("puts a mapping to %s first, and imports it in bulk", async (_case, mapped, other) => {
         defineSymbols(methodOf(ECON), methodOf(SHOP));
 
         expect(await suggest(mapped)).toEqual([{ modulePath: mapped, isConfigured: true }, expect.objectContaining({ modulePath: other })]);
+        expect(await inBulk(mapped)).toEqual([mapped]);
     });
 
     it("ignores a mapping to a module that does not define it", async () => {
         defineSymbols(methodOf(ECON));
 
         expect(await suggest(`${PROJECT}/Stale`)).toEqual([{ modulePath: ECON }]);
+        expect(await inBulk(`${PROJECT}/Stale`)).toEqual([ECON]);
     });
 
     it("keeps the mapping when the server gives no answer", async () => {
