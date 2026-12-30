@@ -1,4 +1,7 @@
-import { allUsingPaths, classifyLines, indentedBodyLine, indentedPairPathLine, rewritableImports, scanConvertibleImports, scanModuleAliases, scanModuleImports } from "../ImportScanner";
+import { allUsingPaths, rewritableImports, scanConvertibleImports, scanModuleImports } from "../ImportScanner";
+import { classifyLines } from "../lineClassification";
+import { scanModuleAliases } from "../moduleAliases";
+import { indentedBodyLine, indentedPairPathLine } from "../statementSpans";
 
 describe("allUsingPaths", () => {
     it("collects a file-scope import the same way scanModuleImports does", () => {

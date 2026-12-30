@@ -1,4 +1,5 @@
-import { classifyLines, LINE_SPLIT, ScannedImport, scanModuleImports } from "./ImportScanner";
+import { ScannedImport, scanModuleImports } from "./ImportScanner";
+import { classifyLines, LINE_SPLIT } from "./lineClassification";
 
 /** Every line index an import statement covers, its own span only. */
 function importSpanLines(imports: readonly ScannedImport[]): Set<number> {

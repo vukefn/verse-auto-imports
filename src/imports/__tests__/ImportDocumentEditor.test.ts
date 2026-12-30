@@ -1155,8 +1155,8 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
     });
 
     it("hoists a bare column-0 using into the block as a module import", () => {
-        // A bare `using { X }` at column 0 can only be a module import (see
-        // ImportScanner's header comment), so it is collected like any other
+        // A bare `using { X }` at column 0 can only be a module import (
+        // see scanModuleImports), so it is collected like any other
         // import rather than left in the body.
         const input = "using { /A }\nusing { Features }\ncode()";
         expect(editor.buildOrganizedContent(input, [], curlyNoSort)).toBe("using { /A }\nusing { Features }\n\ncode()");

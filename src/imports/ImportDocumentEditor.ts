@@ -4,21 +4,10 @@ import { DiagnosticPosition, DiagnosticPositionsByPath, DiagnosticPositionsBySta
 import { EditFailure, EditOutcome } from "./EditOutcome";
 import { ImportFormatter } from "./ImportFormatter";
 import { verifyOrganizedRewrite } from "./ImportRewriteGuard";
+import { allUsingPaths, pinnedImports, rewritableImports, ScannedImport, scanModuleImports } from "./ImportScanner";
+import { classifyLines, LINE_SPLIT, LineClassification } from "./lineClassification";
 import { findModuleBody } from "./moduleBody";
-import {
-    allUsingPaths,
-    braceLeftOpen,
-    classifyLines,
-    closingBrace,
-    indentedBodyLine,
-    indentedPairPathLine,
-    LINE_SPLIT,
-    LineClassification,
-    pinnedImports,
-    rewritableImports,
-    scanModuleImports,
-    ScannedImport,
-} from "./ImportScanner";
+import { braceLeftOpen, closingBrace, indentedBodyLine, indentedPairPathLine } from "./statementSpans";
 
 /** The line ending a document is written with. */
 export type LineEnding = "\r\n" | "\n";

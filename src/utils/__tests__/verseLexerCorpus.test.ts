@@ -1,4 +1,6 @@
-import { allUsingPaths, classifyLines, LINE_SPLIT, scanModuleAliases, scanModuleImports } from "../../imports/ImportScanner";
+import { allUsingPaths, scanModuleImports } from "../../imports/ImportScanner";
+import { classifyLines, LINE_SPLIT } from "../../imports/lineClassification";
+import { scanModuleAliases } from "../../imports/moduleAliases";
 import { findExplicitModuleDeclarations } from "../../visibility/moduleDeclarations";
 import { countBraces, maskCommentsAndStrings } from "../verseText";
 

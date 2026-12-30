@@ -41,7 +41,7 @@ describe("ImportFormatter.isModuleImport", () => {
         expect(ImportFormatter.isModuleImport("using:", "    Features", { atFileScope: true })).toBe(true);
     });
 
-    // ImportScanner's loop gate reads this answer to route a `using:` whose
+    // scanModuleImports reads this answer to route a `using:` whose
     // path sits further down onto its pinned branch. Answering `true` for a
     // line carrying no path makes such a pair rewritable, and a writer
     // rebuilding that span from one path deletes what the author wrote between

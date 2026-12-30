@@ -105,7 +105,7 @@ export class ImportFormatter {
      *   conservatively returns `true`.
      *
      *   A `nextLine` that is given and carries no path must answer `false`,
-     *   blank and comment-only lines included. ImportScanner's loop gate reads
+     *   blank and comment-only lines included. scanModuleImports reads
      *   that answer to route a `using:` whose path sits further down onto its
      *   pinned branch; answering `true` there makes the pair rewritable, and a
      *   writer rebuilding that span from one path deletes the lines the author
