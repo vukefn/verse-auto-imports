@@ -1,17 +1,6 @@
-/** Which of the extractor's routes produced a suggestion. */
-export type ImportSuggestionSource = "error_message" | "inference";
-
-/**
- * How far a suggestion can be trusted. Only "high" is imported without a
- * choice of the user.
- */
-export type ImportConfidence = "high" | "medium" | "low";
-
 /** One offered import, ready to be written into a document. */
 export interface ImportSuggestion {
     importStatement: string;
-    source: ImportSuggestionSource;
-    confidence: ImportConfidence;
 
     /** The path alone, or undefined where it could not be extracted from `importStatement`. */
     modulePath?: string;

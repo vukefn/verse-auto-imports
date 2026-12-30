@@ -4,7 +4,8 @@ import * as vscode from "vscode";
 import { CommandsHandler, CommandsDependencies } from "../commands";
 import { StatusBarHandler } from "../ui";
 import { DiagnosticsHandler } from "../diagnostics";
-import { ImportHandler, ImportCodeActionProvider, ImportCodeLensProvider, ImportDocumentEditor, ImportFormatter, ImportPathConverter } from "../imports";
+import { ImportHandler, ImportCodeActionProvider, ImportCodeLensProvider, ImportFormatter, ImportPathConverter } from "../imports";
+import { ImportDocumentEditor } from "../imports/ImportDocumentEditor";
 import type { ProjectPathHandler } from "../project";
 import { RESOURCE_SCOPED } from "../utils";
 

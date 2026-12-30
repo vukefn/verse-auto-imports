@@ -5,6 +5,11 @@
         "outDir": "out",
         "rootDir": "src",
         "sourceMap": true,
+        "noUnusedLocals": true,
+        "noUnusedParameters": true,
+        "noImplicitReturns": true,
+        "noFallthroughCasesInSwitch": true,
+        "noImplicitOverride": true,
         // Restrict ambient type packages: @types/jest and @types/mocha (used
         // by the integration harness) both declare describe/it globals and
         // conflict when auto-included together.

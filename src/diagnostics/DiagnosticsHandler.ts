@@ -22,8 +22,8 @@ export interface ImportPassResult {
 /**
  * Turns the Verse compiler's diagnostics into imports, with one debounce timer per
  * document. It writes only the suggestions that need no choice of the user: a lone
- * one with high confidence, the one that `behavior.ambiguousImports` names, or the
- * one that the source file of pasted code imports.
+ * one, the one that `behavior.ambiguousImports` names, or the one that the source
+ * file of pasted code imports.
  */
 export class DiagnosticsHandler {
     private importHandler: ImportHandler;
@@ -268,11 +268,11 @@ export class DiagnosticsHandler {
             }
 
             const suggestion = settled ?? suggestions[0];
-            if (mayImport && suggestion.confidence === "high") {
-                logger.debug("DiagnosticsHandler", `Adding high-confidence import: ${suggestion.importStatement}`);
+            if (mayImport) {
+                logger.debug("DiagnosticsHandler", `Adding import: ${suggestion.importStatement}`);
                 recordSuggestion(suggestion, diagnostic);
             } else {
-                logger.debug("DiagnosticsHandler", `Low confidence or auto-import disabled - will use quick fix for: ${suggestion.importStatement}`);
+                logger.debug("DiagnosticsHandler", `Auto-import disabled - will use quick fix for: ${suggestion.importStatement}`);
             }
         }
 
