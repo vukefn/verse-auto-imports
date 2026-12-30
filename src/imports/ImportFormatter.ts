@@ -207,7 +207,7 @@ export class ImportFormatter {
      * Whether `path` is relative (bare or dotted), so that its first segment
      * resolves against what the `using` statements above it brought into scope.
      */
-    resolvesAgainstScopeAbove(path: string): boolean {
+    static resolvesAgainstScopeAbove(path: string): boolean {
         return !path.startsWith("/");
     }
 
@@ -251,7 +251,7 @@ export class ImportFormatter {
             run = [];
         };
         for (const path of paths) {
-            if (this.resolvesAgainstScopeAbove(path)) {
+            if (ImportFormatter.resolvesAgainstScopeAbove(path)) {
                 flushRun();
                 arranged.push(path);
             } else {
