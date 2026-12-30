@@ -58,6 +58,8 @@ jobs:
 
       - name: Upload VSIX artifact
         if: github.event_name == 'pull_request'
+        # A fault of the artifact storage must not stop the required tests.
+        continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
           name: verse-auto-imports-${{ github.event.pull_request.number }}
@@ -66,23 +68,31 @@ jobs:
           retention-days: 30
 
       # The same list from which @vscode/test-electron takes the newest version.
+      # Without an answer it runs an install that is on the disk, so this step
+      # does not fail then: `newest` stays empty.
       - name: Find the VS Code versions under test
         id: vscode-versions
         shell: bash
         run: |
           minimum=$(node -p "require('./package.json').engines.vscode.replace('^', '')")
-          newest=$(curl --fail --silent --show-error --retry 3 https://update.code.visualstudio.com/api/releases/stable |
-            node -p "JSON.parse(fs.readFileSync(0, 'utf8'))[0]")
-          echo "key=$minimum-$newest" >> "$GITHUB_OUTPUT"
+          newest=$(curl --fail --silent --show-error --retry 3 --max-time 20 'https://update.code.visualstudio.com/api/releases/stable?released=true' |
+            node -p "JSON.parse(fs.readFileSync(0, 'utf8'))[0]") || {
+            newest=
+            echo "::warning::The VS Code update server gave no version list, so the tests use a cached VS Code."
+          }
+          echo "minimum=$minimum" >> "$GITHUB_OUTPUT"
+          echo "newest=$newest" >> "$GITHUB_OUTPUT"
 
-      # No restore-keys: an entry that starts from an older one keeps its VS Code
-      # versions too, and grows with each release.
+      # An entry that starts from an older one keeps its VS Code versions too, and
+      # grows with each release. So only a run that does not know the newest
+      # version, and thus saves nothing, takes an entry of another version.
       - name: Restore the VS Code test installs
         id: vscode-cache
         uses: actions/cache/restore@v6
         with:
           path: .vscode-test/vscode-*
-          key: vscode-test-${{ runner.os }}-${{ steps.vscode-versions.outputs.key }}
+          key: vscode-test-${{ runner.os }}-${{ steps.vscode-versions.outputs.minimum }}-${{ steps.vscode-versions.outputs.newest || 'unknown' }}
+          restore-keys: ${{ !steps.vscode-versions.outputs.newest && format('vscode-test-{0}-{1}-', runner.os, steps.vscode-versions.outputs.minimum) || '' }}
 
       # Both runs are steps of this job because it is the required check.
       - name: Run integration tests on the oldest supported VS Code
@@ -94,7 +104,7 @@ jobs:
       # Only on main, because a pull request can read the cache of main, but no
       # other branch can read the cache of a pull request.
       - name: Save the VS Code test installs
-        if: github.ref == 'refs/heads/main' && steps.vscode-cache.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && steps.vscode-versions.outputs.newest && steps.vscode-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: .vscode-test/vscode-*

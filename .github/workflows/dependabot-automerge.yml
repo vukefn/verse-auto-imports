@@ -30,6 +30,10 @@ jobs:
           files=$(gh pr diff "$PR_URL" --name-only)
           if grep -qE '^\.github/(publish/|workflows/publish\.yml$)' <<< "$files"; then
             echo "This update changes what the publish job runs, so a person merges it."
+            # An earlier push of this pull request can have turned it on.
+            if [ "$(gh pr view "$PR_URL" --json autoMergeRequest --jq '.autoMergeRequest != null')" = true ]; then
+              gh pr merge --disable-auto "$PR_URL"
+            fi
             exit 0
           fi
           gh pr merge --auto --squash "$PR_URL"
