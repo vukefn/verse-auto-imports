@@ -78,7 +78,7 @@ function diagnosticAt(document: FakeDocument, offset: number, message = MESSAGE)
 }
 
 describe("PastedCode", () => {
-    let relativeImports: jest.Mock<Promise<string[]>, [vscode.TextDocument]>;
+    let relativeImports: jest.Mock<Promise<string[] | undefined>, [vscode.TextDocument]>;
     let pastedCode: PastedCode;
     let handler: ImportHandler;
     let target: FakeDocument;
@@ -171,14 +171,25 @@ describe("PastedCode", () => {
         expect(await marked(undefined, message)).toEqual([`${project}/B/Math`]);
     });
 
-    it("still uses the absolute imports when the relative ones cannot be resolved", async () => {
-        relativeImports.mockRejectedValue(new Error("no server"));
+    it.each([
+        ["is not certain", () => Promise.resolve(undefined)],
+        ["cannot be looked up", () => Promise.reject(new Error("no server"))],
+    ])("settles nothing when a relative import of the source file %s", async (_case, answer) => {
+        relativeImports.mockImplementation(answer);
         await paste(pastedCode, target, copy(pastedCode, new FakeDocument("source.verse", `using { ${EPIC} }\nusing { Math }\n`)));
 
-        expect(await marked()).toEqual([EPIC]);
+        expect(await marked()).toEqual([]);
     });
 
-    it("does not wait for a slow lookup, and announces its result", async () => {
+    it("settles nothing when the module of a suggestion is not known", async () => {
+        await paste(pastedCode, target, copy(pastedCode, new FakeDocument("source.verse", `using { ${EPIC} }\n`)));
+        const suggestions = [{ importStatement: `using { ${EPIC} }`, absolutePath: EPIC }, { importStatement: "using { Math }" }] as ImportSuggestion[];
+        const start = target.getText().lastIndexOf("vector3");
+
+        expect(await pastedCode.markSourceModule(suggestions, target.uri, { start, end: start + 7 })).toBe(suggestions);
+    });
+
+    it("settles nothing while the lookup runs, and announces its result", async () => {
         jest.useFakeTimers();
         try {
             let answer: (paths: string[]) => void = () => {};
@@ -189,14 +200,13 @@ describe("PastedCode", () => {
 
             const early = marked();
             await jest.advanceTimersByTimeAsync(1_000);
-            expect(await early).toEqual([EPIC]);
+            expect(await early).toEqual([]);
             expect(late).not.toHaveBeenCalled();
 
-            answer([VERSE]);
+            answer(["/Verse.org/Random"]);
             await jest.advanceTimersByTimeAsync(0);
             expect(late).toHaveBeenCalledWith(target.uri);
-            // The source file imports both modules after all.
-            expect(await marked()).toEqual([]);
+            expect(await marked()).toEqual([EPIC]);
         } finally {
             jest.useRealTimers();
         }

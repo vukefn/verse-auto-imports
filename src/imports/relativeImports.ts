@@ -18,15 +18,19 @@ interface NamePlace {
 
 /**
  * The absolute paths of the modules that the relative ones of a document's
- * imports mean, by the compiler's answers. Without those that are ambiguous or
- * get no answer, and empty without Epic's extension. The answers are about the
- * text at the call, also when the user cuts or closes it meanwhile.
+ * imports mean, by the compiler's answers. Undefined when one of them is
+ * ambiguous or gets no certain answer, because the others alone would hide that
+ * the document can import another module too.
  */
-export async function resolveRelativeImports(document: vscode.TextDocument, imports: readonly ScannedImport[], compileTracker: CompileTracker): Promise<string[]> {
-    const lines = document.getText().split(LINE_SPLIT);
-    const places = imports.flatMap((scanned) => (scanned.path.startsWith("/") ? [] : (placeOfName(scanned, lines) ?? [])));
-    if (places.length === 0 || !isCompilerAvailable()) {
+export async function resolveRelativeImports(document: vscode.TextDocument, imports: readonly ScannedImport[], compileTracker: CompileTracker): Promise<string[] | undefined> {
+    const relative = imports.filter(({ path }) => !path.startsWith("/"));
+    if (relative.length === 0) {
         return [];
+    }
+    const lines = document.getText().split(LINE_SPLIT);
+    const places = relative.flatMap((scanned) => placeOfName(scanned, lines) ?? []);
+    if (places.length < relative.length || !isCompilerAvailable()) {
+        return undefined;
     }
 
     // Right after an edit the server answers from the text before it. No await
@@ -50,11 +54,12 @@ export async function resolveRelativeImports(document: vscode.TextDocument, impo
     };
     await askCompiler(document, positions, isComplete, lookupTimeout(document.uri));
 
-    return known.flatMap((answer, i) => {
+    const paths = known.flatMap((answer, i) => {
         const isUncertain = answer?.errors.some(({ code }) => code === ERROR_AMBIGUOUS || code === ERROR_NOT_A_MODULE);
         // Another name means that the server still answers from an older text.
         return answer?.path && !isUncertain && endsInReference(answer.path, places[i].reference) ? [answer.path] : [];
     });
+    return paths.length === relative.length ? paths : undefined;
 }
 
 /** Where the last name of an import's path stands, which is the one that the compiler has to be asked about. */

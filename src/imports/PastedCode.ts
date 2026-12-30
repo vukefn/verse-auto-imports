@@ -28,8 +28,8 @@ interface Copy {
     id: string;
     /** The absolute paths that the source file imported at the time of the copy. */
     absoluteImports: string[];
-    /** The modules that the relative imports mean. Never rejects. */
-    relativeImports: Promise<string[]>;
+    /** The modules that the relative imports mean, or undefined when one of them is not certain. Never rejects. */
+    relativeImports: Promise<string[] | undefined>;
 }
 
 /** Pasted text in a document, in offsets, and the copy that it came from. */
@@ -62,7 +62,7 @@ export function spansAfter<T extends { start: number; end: number }>(span: T, { 
 export class PastedCode implements vscode.Disposable, PasteProvider {
     private lastCopy: Copy | undefined;
     /** The lookup that still runs, so that a repeated copy does not start a second one. */
-    private runningLookup: { key: string; result: Promise<string[]> } | undefined;
+    private runningLookup: { key: string; result: Promise<string[] | undefined> } | undefined;
     /** The paste that VS Code is about to write, by document. */
     private readonly expectedPastes = new Map<string, { text: string; copy: Copy }>();
     private readonly regions = new Map<string, PastedRegion[]>();
@@ -71,8 +71,8 @@ export class PastedCode implements vscode.Disposable, PasteProvider {
     /** Fires for a document whose suggestions can be different now, because the lookup of the source file's imports ended after they were given. */
     readonly onDidResolveLate = this.resolvedLate.event;
 
-    /** @param resolveRelativeImports The absolute paths of the relative ones of a document's imports, without those that are not certain. */
-    constructor(private readonly resolveRelativeImports: (document: vscode.TextDocument, imports: readonly ScannedImport[]) => Promise<string[]>) {
+    /** @param resolveRelativeImports The absolute paths of the relative ones of a document's imports, or undefined when one of them is not certain. */
+    constructor(private readonly resolveRelativeImports: (document: vscode.TextDocument, imports: readonly ScannedImport[]) => Promise<string[] | undefined>) {
         this.subscriptions = [
             this.resolvedLate,
             vscode.workspace.onDidChangeTextDocument(({ document, contentChanges }) => this.followChanges(document.uri.toString(), contentChanges)),
@@ -126,12 +126,12 @@ export class PastedCode implements vscode.Disposable, PasteProvider {
         return undefined;
     }
 
-    private lookUpRelativeImports(document: vscode.TextDocument, imports: readonly ScannedImport[]): Promise<string[]> {
+    private lookUpRelativeImports(document: vscode.TextDocument, imports: readonly ScannedImport[]): Promise<string[] | undefined> {
         const key = JSON.stringify([document.uri.toString(), document.version, imports.map(({ startLine, path }) => [startLine, path])]);
         if (this.runningLookup?.key === key) {
             return this.runningLookup.result;
         }
-        const lookup = { key, result: this.resolveOrEmpty(document, imports) };
+        const lookup = { key, result: this.resolveOrUndefined(document, imports) };
         this.runningLookup = lookup;
         void lookup.result.then(() => {
             if (this.runningLookup === lookup) {
@@ -141,12 +141,12 @@ export class PastedCode implements vscode.Disposable, PasteProvider {
         return lookup.result;
     }
 
-    private async resolveOrEmpty(document: vscode.TextDocument, imports: readonly ScannedImport[]): Promise<string[]> {
+    private async resolveOrUndefined(document: vscode.TextDocument, imports: readonly ScannedImport[]): Promise<string[] | undefined> {
         try {
             return await this.resolveRelativeImports(document, imports);
         } catch (error) {
             logger.debug("PastedCode", `Could not resolve the relative imports of the copied code: ${error}`);
-            return [];
+            return undefined;
         }
     }
 
@@ -177,13 +177,14 @@ export class PastedCode implements vscode.Disposable, PasteProvider {
     }
 
     /**
-     * The suggestions for the name between two offsets, with `isFromPasteSource` on the one
-     * whose module the source file of the pasted code imports. Unchanged when the
-     * name is not all pasted text, when that file imports none or several of the
-     * modules, and when a configured mapping decides.
+     * The suggestions for the name between two offsets, with `isFromPasteSource`
+     * on the one whose module the source file of the pasted code imports.
+     * Unchanged when the name is not all pasted text, when that file imports none
+     * or several of the modules, when one of the modules is not known, and when a
+     * configured mapping decides.
      */
     async markSourceModule(suggestions: ImportSuggestion[], uri: vscode.Uri, name: { start: number; end: number }): Promise<ImportSuggestion[]> {
-        if (suggestions.length < 2 || suggestions.some(({ isConfigured }) => isConfigured)) {
+        if (suggestions.length < 2 || suggestions.some(({ isConfigured, absolutePath }) => isConfigured || absolutePath === undefined)) {
             return suggestions;
         }
         // The last one, because a paste inside pasted code is the newer one.
@@ -195,7 +196,7 @@ export class PastedCode implements vscode.Disposable, PasteProvider {
             return suggestions;
         }
         const modules = await this.modulesOf(region.copy, uri);
-        const matches = suggestions.filter(({ absolutePath }) => absolutePath !== undefined && modules.some((module) => namesSameImportedModule(module, absolutePath)));
+        const matches = suggestions.filter(({ absolutePath }) => modules?.some((module) => namesSameImportedModule(module, absolutePath!)));
         if (matches.length !== 1) {
             return suggestions;
         }
@@ -203,17 +204,17 @@ export class PastedCode implements vscode.Disposable, PasteProvider {
         return suggestions.map((suggestion) => (suggestion === matches[0] ? { ...suggestion, isFromPasteSource: true } : suggestion));
     }
 
-    /** Without the relative imports while their lookup still runs. */
-    private async modulesOf(copy: Copy, target: vscode.Uri): Promise<string[]> {
-        const relativeImports = await withinLimit(copy.relativeImports);
-        if (relativeImports === undefined) {
-            void copy.relativeImports.then((modules) => {
-                if (modules.length > 0) {
+    /** All the modules that the source file imports, or undefined while one of them is not known. */
+    private async modulesOf(copy: Copy, target: vscode.Uri): Promise<string[] | undefined> {
+        const result = await withinLimit(copy.relativeImports.then((relativeImports) => ({ relativeImports })));
+        if (result === undefined) {
+            void copy.relativeImports.then((relativeImports) => {
+                if (relativeImports !== undefined) {
                     this.resolvedLate.fire(target);
                 }
             });
         }
-        return [...copy.absoluteImports, ...(relativeImports ?? [])];
+        return result?.relativeImports && [...copy.absoluteImports, ...result.relativeImports];
     }
 
     dispose(): void {

@@ -15,7 +15,7 @@ function defineModules(text: string, modules: Record<string, string>): void {
     });
 }
 
-async function resolve(text: string, { edited = text, tracker = { isCurrent: () => true } as CompileTracker } = {}): Promise<string[]> {
+async function resolve(text: string, { edited = text, tracker = { isCurrent: () => true } as CompileTracker } = {}): Promise<string[] | undefined> {
     let now = text;
     const document = { uri: vscode.Uri.file("C:/Project/Content/a.verse"), getText: () => now } as unknown as vscode.TextDocument;
     const result = resolveRelativeImports(document, scanModuleImports(text.split("\n")), tracker);
@@ -67,7 +67,7 @@ describe("resolveRelativeImports", () => {
         const text = "using { B.Math }\n";
         defineModules(text, { Math: "/P/A" });
 
-        expect(await resolve(text)).toEqual([]);
+        expect(await resolve(text)).toBeUndefined();
     });
 
     it("waits longer while the first compile of the server still runs", async () => {
@@ -78,21 +78,25 @@ describe("resolveRelativeImports", () => {
         expect(await resolve(text)).toEqual(["/P/Math"]);
     });
 
-    it("leaves out an ambiguous import, and one without an answer", async () => {
-        const text = "using { Shop }\nusing { Math }\nusing { Gone }\n";
-        defineModules(text, { Shop: "/P/A", Math: "/P" });
-        diagnostics().mockReturnValue([{ code: 3588, message: "", severity: vscode.DiagnosticSeverity.Error, range: { start: { line: 0, character: 8 } } }]);
+    it("gives no list when one import of several is ambiguous or gets no answer", async () => {
+        const text = "using { Shop }\nusing { Math }\n";
+        defineModules(text, { Math: "/P" });
+        expect(await resolve(text)).toBeUndefined();
 
-        expect(await resolve(text)).toEqual(["/P/Math"]);
+        defineModules(text, { Shop: "/P/A", Math: "/P" });
+        expect(await resolve(text)).toEqual(["/P/A/Shop", "/P/Math"]);
+
+        diagnostics().mockReturnValue([{ code: 3588, message: "", severity: vscode.DiagnosticSeverity.Error, range: { start: { line: 0, character: 8 } } }]);
+        expect(await resolve(text)).toBeUndefined();
     });
 
     it.each([
-        ["without a relative import", "using { /Verse.org/Random }\n", {}],
-        ["without Epic's extension", "using { Math }\n", undefined],
-    ])("asks nothing %s", async (_case, text, extension) => {
+        ["without a relative import", "using { /Verse.org/Random }\n", {}, []],
+        ["without Epic's extension", "using { Math }\n", undefined, undefined],
+    ])("asks nothing %s", async (_case, text, extension, expected) => {
         (vscode.extensions.getExtension as jest.Mock).mockReturnValue(extension);
 
-        expect(await resolve(text)).toEqual([]);
+        expect(await resolve(text)).toEqual(expected);
         expect(hover()).not.toHaveBeenCalled();
     });
 });
