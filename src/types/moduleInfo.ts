@@ -20,7 +20,7 @@ export interface ImportSuggestion {
     /** Set when `behavior.ambiguousImports` names this import for the identifier, which settles the choice between several. */
     isConfigured?: boolean;
 
-    /** Set when several modules fit the one path in the compiler's text. Only the user can choose then, whatever the settings say. */
+    /** Set when several modules fit the one path in the compiler's text, or define the member that it is for. Only the user can choose then, whatever the settings say. */
     isOneOfSeveralOwners?: boolean;
 
     /** See ModuleImport.moduleChain. Absent for an import at the top of the file. */

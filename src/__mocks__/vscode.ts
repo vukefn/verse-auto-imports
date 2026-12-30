@@ -580,6 +580,11 @@ const DiagnosticSeverity = {
     Hint: 3,
 };
 
+const SymbolKind = {
+    Module: 1,
+    Class: 4,
+};
+
 const StatusBarAlignment = {
     Left: 1,
     Right: 2,
@@ -655,6 +660,7 @@ export {
     commands,
     extensions,
     DiagnosticSeverity,
+    SymbolKind,
     StatusBarAlignment,
     ConfigurationTarget,
     QuickPickItemKind,

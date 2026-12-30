@@ -3,7 +3,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 import { ConversionReport, ImportPathConverter } from "../imports";
 import { ProjectPathHandler } from "../project";
-import { applyTextEdits, documentOver, findVerseFiles, toDiagnostic } from "./documents";
+import { applyTextEdits, documentOver, findVerseFiles, toDiagnostic, toSymbolInformation } from "./documents";
 import { PROJECT_NAME, PROJECT_VERSE_PATH, VerseProject, VerseSources, withVerseProject } from "./verseProject";
 import { CompileError, FileEvent, VerseServer, withVerseServer } from "./verseServer";
 
@@ -203,7 +203,7 @@ function connectVSCode(server: VerseServer, live: LiveProject, errorsIn: Readonl
         uri.fsPath.endsWith(".digest.verse") ? [{} as vscode.Diagnostic] : (errorsIn.get(live.fileAt(uri)) ?? []).map(toDiagnostic),
     );
     const ask = async (command: string, args: unknown[]): Promise<unknown> => {
-        if (command === "vscode.executeWorkspaceSymbolProvider") return server.symbols(args[0] as string);
+        if (command === "vscode.executeWorkspaceSymbolProvider") return (await server.symbols(args[0] as string)).map(toSymbolInformation);
         if (command !== "vscode.executeHoverProvider") throw new Error(`Unexpected command: ${command}`);
         const [uri, position] = args as [vscode.Uri, vscode.Position];
         const value = await server.hover(live.fileAt(uri), position);

@@ -1,3 +1,4 @@
+import { lines } from "./conversionCases";
 import { findEpicServer } from "./epicServer";
 import { autoImport, ExtensionEdit, optimizeImports, replaceWithQualifiedName } from "./extensionEdits";
 import { CompileResult, compileVerse } from "./verseCompiler";
@@ -46,6 +47,8 @@ const ASSETS_DIGEST = lines(
     `    Large<scoped {${PROJECT_VERSE_PATH}}> := module:`,
     `        trophy<scoped {${PROJECT_VERSE_PATH}}>:texture = external {}`,
 );
+
+const GET_GOLD = lines("using { /Verse.org/Simulation }", "(A:agent).GetGold<public>():int = 1");
 
 const CASES: ImportEditCase[] = [
     {
@@ -160,6 +163,14 @@ const CASES: ImportEditCase[] = [
         main: lines("Shop():void =", "    Panel := shop_panel{}"),
         otherFiles: { "ShopUI/shop_panel.verse": lines("shop_panel<public> := class:", "    Title<public>:int = 1") },
     },
+    {
+        name: "member that one module defines, and two classes of another module too",
+        main: lines("using { /Verse.org/Simulation }", "", "Read(A:agent):int = A.GetGold()"),
+        otherFiles: {
+            "Econ/gold.verse": GET_GOLD,
+            "Shop/till.verse": lines("till<public> := class:", "    GetGold<public>():int = 2", "vault<public> := class:", "    (T:till).GetGold<public>():int = 3"),
+        },
+    },
 ];
 
 const server = findEpicServer();
@@ -197,10 +208,6 @@ test.concurrent.each(TESTS)("$name: $edit", async ({ edit, main, editedFile, fil
         throw new Error(`This case is marked as failing until #${issue}, and it passes now. Remove the mark.`);
     }
 });
-
-function lines(...text: string[]): string {
-    return text.join("\n") + "\n";
-}
 
 function report(editedFile: string, main: string, errors: readonly CompileError[]): string {
     return [...errors.map(({ file, code, message, range }) => `${file}:${range.start.line + 1} ${code} ${message}`), "", `${editedFile}:`, main].join("\n");

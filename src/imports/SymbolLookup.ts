@@ -10,6 +10,12 @@ import { definitionPath, nameInPath } from "./importPaths";
  */
 export const LOOKUP_LIMIT_MS = 1000;
 
+interface Definition {
+    /** The Verse path of the scope around it. */
+    owner: string;
+    isModule: boolean;
+}
+
 /** A definition of Epic's own digests, which every project compiles against. */
 const NAME_IN_EVERY_PROJECT = "vector3";
 
@@ -17,7 +23,7 @@ const NAME_IN_EVERY_PROJECT = "vector3";
  * The requests that the server has not answered, by name. A request cannot be
  * cancelled, so a later pass waits for the open one and does not add a second.
  */
-const openRequests = new Map<string, Promise<string[]>>();
+const openRequests = new Map<string, Promise<Definition[]>>();
 
 let answerCount = 0;
 
@@ -27,7 +33,7 @@ let answerCount = 0;
  * document's diagnostics, and asks for each name once.
  */
 export class SymbolLookup {
-    private readonly owners = new Map<string, Promise<string[] | undefined>>();
+    private readonly definitions = new Map<string, Promise<Definition[] | undefined>>();
     private readonly folders = new Map<string, Promise<string[] | undefined>>();
     private hasListed = false;
 
@@ -41,11 +47,34 @@ export class SymbolLookup {
      * Undefined when no answer came in time or the request failed. Empty when
      * nothing defines the name, or Epic's extension does not run.
      */
-    ownersOf(name: string): Promise<string[] | undefined> {
-        return askOnce(this.owners, name, async () => {
-            const owners = await withinLimit(requestOwners(name), this.limitMs, `the owners of ${name}`);
-            this.hasListed ||= !!owners?.length;
-            return owners;
+    async ownersOf(name: string): Promise<string[] | undefined> {
+        const definitions = await this.definitionsOf(name);
+        return definitions && [...new Set(definitions.map(({ owner }) => owner))];
+    }
+
+    /**
+     * The modules that define an extension method `name`. Undefined and empty mean
+     * the same as for `ownersOf`. A class or interface can define one too, but no
+     * import reaches it there.
+     */
+    async extensionOwnersOf(name: string): Promise<string[] | undefined> {
+        const owners = await this.ownersOf(`operator'.${name}'`);
+        const areModules = await Promise.all((owners ?? []).map((owner) => this.canBeModule(owner)));
+        return owners?.filter((_, index) => areModules[index]);
+    }
+
+    /** False only when the server lists `versePath` as another definition, because it lists no folder module. */
+    private async canBeModule(versePath: string): Promise<boolean> {
+        const name = nameInPath(versePath);
+        const definitions = (await this.definitionsOf(name))?.filter(({ owner }) => `${owner}/${name}` === versePath) ?? [];
+        return definitions.length === 0 || definitions.some(({ isModule }) => isModule);
+    }
+
+    private definitionsOf(name: string): Promise<Definition[] | undefined> {
+        return askOnce(this.definitions, name, async () => {
+            const definitions = await withinLimit(requestDefinitions(name), this.limitMs, `the definitions of ${name}`);
+            this.hasListed ||= !!definitions?.length;
+            return definitions;
         });
     }
 
@@ -108,26 +137,22 @@ async function findFolders(name: string): Promise<string[]> {
     });
 }
 
-function requestOwners(name: string): Promise<string[]> {
+function requestDefinitions(name: string): Promise<Definition[]> {
     const open = openRequests.get(name);
     if (open) {
         return open;
     }
-    const request = fetchOwners(name).finally(() => openRequests.delete(name));
+    const request = fetchDefinitions(name).finally(() => openRequests.delete(name));
     openRequests.set(name, request);
     return request;
 }
 
-async function fetchOwners(name: string): Promise<string[]> {
+async function fetchDefinitions(name: string): Promise<Definition[]> {
     const symbols = await vscode.commands.executeCommand<vscode.SymbolInformation[] | undefined>("vscode.executeWorkspaceSymbolProvider", name);
     answerCount++;
-    const owners = new Set<string>();
-    for (const symbol of symbols ?? []) {
+    return (symbols ?? []).flatMap((symbol) => {
         // The server names a definition with its scope, e.g. `(/vukefn@fortnite.com/MyGame/ShopUI:)shop_panel`.
         const path = definitionPath(symbol.name);
-        if (path !== null && nameInPath(path) === name) {
-            owners.add(path.slice(0, -name.length - 1));
-        }
-    }
-    return [...owners];
+        return path !== null && nameInPath(path) === name ? [{ owner: path.slice(0, -name.length - 1), isModule: symbol.kind === vscode.SymbolKind.Module }] : [];
+    });
 }

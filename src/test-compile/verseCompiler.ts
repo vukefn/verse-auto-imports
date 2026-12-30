@@ -23,7 +23,8 @@ export interface CompileResult {
     errors: CompileError[];
     /**
      * The server's answers to a workspace symbol search, by the name searched
-     * for: each unknown identifier, and each segment of a path that defines one.
+     * for: each unknown identifier, the extension method of each unknown member,
+     * and each segment of a path that defines one of them.
      */
     symbols: ReadonlyMap<string, readonly VerseSymbol[]>;
 }
@@ -86,8 +87,9 @@ async function searchSymbols(server: VerseServer, errors: readonly CompileError[
         }
     };
 
-    const identifiers = errors.flatMap(({ message }) => /Unknown identifier `(\w+)`/.exec(message)?.[1] ?? []);
-    await search(identifiers);
-    await search(identifiers.flatMap((identifier) => symbols.get(identifier)!.flatMap(({ name }) => (name.endsWith(`:)${identifier}`) ? (name.match(/[\w@.]+(?=[/:])/g) ?? []) : []))));
+    const unknown = (kind: "identifier" | "member"): string[] => errors.flatMap(({ message }) => new RegExp(`Unknown ${kind} \`(\\w+)\``).exec(message)?.[1] ?? []);
+    const definitions = [...unknown("identifier"), ...unknown("member").map((member) => `operator'.${member}'`)];
+    await search(definitions);
+    await search(definitions.flatMap((definition) => symbols.get(definition)!.flatMap(({ name }) => (name.endsWith(`:)${definition}`) ? (name.match(/[\w@.]+(?=[/:])/g) ?? []) : []))));
     return symbols;
 }

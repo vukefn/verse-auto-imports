@@ -24,6 +24,8 @@ export interface CompileError {
 /** A definition as the server names it, e.g. `(/vukefn@fortnite.com/MyGame/ShopUI:)shop_panel`. */
 export interface VerseSymbol {
     name: string;
+    /** As LSP counts it, from one. */
+    kind: number;
 }
 
 /** What happened to a file on the disk, as LSP counts it. */
