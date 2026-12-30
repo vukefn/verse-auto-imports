@@ -5,6 +5,10 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    # A faulty release is often withdrawn in its first days. Security updates
+    # do not wait.
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: "deps"
     ignore:
@@ -31,6 +35,10 @@ updates:
     directory: "/.github/publish"
     schedule:
       interval: "weekly"
+    # A faulty release is often withdrawn in its first days. Security updates
+    # do not wait.
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: "deps"
 
