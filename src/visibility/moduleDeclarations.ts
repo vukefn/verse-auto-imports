@@ -1,26 +1,17 @@
 /**
- * Finds explicit `X := module` declarations in Verse source, resolved to their
- * in-file module chain and located precisely enough to edit their access
- * specifier in place. No VS Code dependencies.
+ * Finds explicit `X := module` declarations in Verse source, with the module chain
+ * and the place of the access specifier of each. No VS Code dependencies.
  */
 
 import { countBraces, indentOf, maskCommentsAndStrings } from "../utils/verseText";
 
 /**
- * A declaration in any of the three styles a macro body is written in:
- * `module:`, `module { }` with the brace on that line or the next, and the
- * dotted `module. Inner := ...`.
+ * A declaration in each style of a module body: `module:`, `module { }` with the
+ * brace on that line or the next, and the dotted `module. Inner := ...`. Group 1 is
+ * the name with its quoted suffix, group 2 the whole specifier block.
  *
- * Group 1 is the declared name with any quoted suffix; group 2 is the whole
- * stacked specifier block, of which at most one entry is a visibility.
- *
- * A specifier body excludes `<` as well as `>`. No specifier nests, so nothing
- * legitimate is lost, and a body free to reach past one runs a `<` that opens
- * nothing - a comparison operator, say - all the way to the `>` of a LATER
- * declaration's specifier. That misreports the comparison's left operand as the
- * declared name and swallows the real declaration on the way, so the caller both
- * edits a name that declares nothing and misses the module it was looking for.
- * The body still spans lines, because a `scoped{...}` list may be wrapped.
+ * A specifier body excludes `<`, or the `<` of a comparison would run on to the `>`
+ * of a later declaration. It can span lines, because a `scoped{...}` list can.
  */
 const MODULE_DECLARATION = /\b([A-Za-z_][A-Za-z0-9_]*(?:'[^']*')?)((?:\s*<[^<>]+>)*)\s*:=\s*module\s*[:{.]/g;
 
@@ -28,23 +19,14 @@ const MODULE_DECLARATION = /\b([A-Za-z_][A-Za-z0-9_]*(?:'[^']*')?)((?:\s*<[^<>]+
 const SPECIFIER_ENTRY = /<[^>]+>/g;
 
 /**
- * A visibility entry named by a keyword. Group 1 is the keyword alone; the match
- * covers the whole entry, `scoped`'s module list included.
- *
- * `epic_internal` is here despite being unreachable in user Content, because an
- * entry no branch below recognizes reads as no specifier at all.
+ * A visibility entry named by a keyword, which is group 1. The match includes the
+ * module list of `scoped`.
  */
 const VISIBILITY_KEYWORD = /^<\s*(public|protected|private|internal|epic_internal|scoped)\b[^>]*>$/;
 
 /**
- * A bare `<Identifier>`, which is how a named access level - `Name := scoped{...}`
- * - is written. The compiler resolves the identifier and treats it as an access
- * specifier, so one has to be read as a visibility here too even though no
- * keyword list can reach a user-chosen name.
- *
- * Deliberately only the bare form: an entry carrying arguments or a qualifier
- * cannot be a named access level, and matching it would refuse on ordinary
- * attributes for nothing.
+ * A bare `<Identifier>`, the form of a named access level, `Name := scoped{...}`.
+ * Only the bare form: an entry with arguments is an attribute.
  */
 const NAMED_ACCESS_LEVEL = /^<\s*([A-Za-z_][A-Za-z0-9_]*)\s*>$/;
 
@@ -56,11 +38,7 @@ export interface SourceSpan {
 
 /** One explicit module declaration, located precisely enough to rewrite. */
 export interface ModuleDeclaration {
-    /**
-     * Declared name, quoted suffix included. The suffix is part of the
-     * identifier and appears in the module's Verse path, so stripping it here
-     * would stop a declaration matching the path a diagnostic names.
-     */
+    /** Declared name with its quoted suffix, which is part of the module's Verse path. */
     name: string;
 
     /** Enclosing module names in this file, outermost first, ending with this one. */
@@ -79,21 +57,18 @@ export interface ModuleDeclaration {
     bodyStart: number;
 
     /**
-     * The access specifier's span, and its keyword as written, absent when the
-     * declaration carries none. A named access level puts a user-chosen
-     * identifier here, so this is not always one of the visibility keywords -
-     * see findAccessLevel for why it is read as one.
+     * The access specifier's span and its keyword as written, absent when the
+     * declaration carries none. The keyword can be the user's own name for an
+     * access level.
      */
     visibility?: SourceSpan & { keyword: string };
 }
 
 /**
  * An enclosing module the scan is still inside, and what will close it.
- *
  * `closeDepth` is the brace depth just outside a braced body, and null when
- * indentation closes the entry instead - the colon and dotted forms.
- * `line` is held because a declaration sharing its parent's line is inside it,
- * which is what the dotted chain means.
+ * indentation closes the body. A declaration on the same `line` is inside it, as in
+ * the dotted chain.
  */
 interface OpenModule {
     chain: string[];
@@ -103,23 +78,12 @@ interface OpenModule {
 }
 
 /**
- * Every explicit module declaration in the text, in source order.
+ * Every explicit module declaration in the text, in source order. Text inside
+ * comments and string literals does not count.
  *
- * Nesting is read from how each body was opened, because the declaration
- * styles do not agree on what closes one. A braced body ends at the brace
- * returning the depth to where it opened, so its members are free to sit at or
- * left of the declaration's own indent; both brace placements open such a body,
- * the one on the declaration's line and the one on the next. A colon body, and
- * the dotted form, end instead at the first later line back at or left of the
- * declaration. A closing brace takes every module inside its body along,
- * whatever their own indentation would say, so the two are resolved in that
- * order.
- *
- * Text inside comments and string literals is masked before matching, so a
- * commented-out declaration is not reported and a `#` inside a string does not
- * hide a real one. Both directions matter to the caller: a declaration
- * reported where none exists makes it edit dead text and believe the module is
- * declared, and one missed makes it write a second, possibly conflicting part.
+ * A braced body ends at its closing brace, whatever the indentation of its members.
+ * A colon or dotted body ends at the first later line that is not indented past its
+ * declaration.
  */
 export function findExplicitModuleDeclarations(content: string): ModuleDeclaration[] {
     const declarations: ModuleDeclaration[] = [];
@@ -128,9 +92,8 @@ export function findExplicitModuleDeclarations(content: string): ModuleDeclarati
     const lineStarts = buildLineStarts(content);
     const open: OpenModule[] = [];
 
-    // Brace depth at the declaration being read. Counted forward over the gap
-    // between one match and the next, so every brace in the file is seen once
-    // and a closing brace is never missed for sitting between declarations.
+    // Brace depth at the declaration being read, counted over the gap since the one
+    // before it so that no brace is missed.
     let braceDepth = 0;
     let counted = 0;
 
@@ -144,26 +107,20 @@ export function findExplicitModuleDeclarations(content: string): ModuleDeclarati
         const line = lineOf(lineStarts, nameStart);
         const indent = indentOf(content, lineStarts[line - 1]);
 
-        // Closed braced bodies go first, outermost in, because one takes every
-        // module inside it along. A colon module written left of the brace's own
-        // declaration reads as open on indentation alone, and closing only from
-        // the top would let it shield the closed brace beneath it.
+        // Closed braced bodies go first, because each one takes every module inside
+        // it along, whatever the indentation of those says.
         const closedBrace = outermostClosedBrace(open, braceDepth);
         if (closedBrace !== -1) {
             open.length = closedBrace;
         }
 
-        // What is left closes innermost out, and stops at a braced body still
-        // waiting for its `}`.
         while (open.length > 0 && closedByIndent(open[open.length - 1], indent, line)) {
             open.pop();
         }
 
         const chain = open.length > 0 ? [...open[open.length - 1].chain, name] : [name];
-        // The terminator is the match's last character. A `{` opens the body
-        // from the depth measured here, never the one it produces: the
-        // declaration's own braces are a `scoped{...}` list and so balance out,
-        // and they are counted on the way to the next match rather than now.
+        // The depth before the declaration's own `{`, which is counted on the way
+        // to the next match.
         const closeDepth = match[0].endsWith("{") ? braceDepth : null;
         open.push({ chain, indent, line, closeDepth });
 
@@ -177,8 +134,6 @@ export function findExplicitModuleDeclarations(content: string): ModuleDeclarati
             bodyStart: nameStart + match[0].length,
         };
 
-        // The specifier block starts exactly at the name's end, so an offset
-        // inside it is an offset from there.
         const accessLevel = findAccessLevel(specifierBlock);
         if (accessLevel) {
             const start = nameEnd + accessLevel.index;
@@ -210,14 +165,15 @@ interface Body {
 
 /**
  * The statements directly in the file, at `""`, and directly in each explicit
- * module, at its names joined with "/". Each is the full text of a definition
- * with its comments and strings masked. The declaration of a module that has a
- * body is left out, and its body is an entry of its own.
+ * module, at its names joined with "/". Each is the full text of a definition with
+ * its comments and strings masked. A module with a body is no statement, because
+ * its body is an entry of its own.
  *
- * Indentation is read from the raw text, because the compiler counts a comment
- * at the start of a line as the line's first character.
+ * Indentation is read from the raw text, because the compiler counts a comment at
+ * the start of a line as the line's first character.
  *
- * @throws When the brackets do not match, because nothing then says where a body ends.
+ * @throws When the brackets do not match, because nothing then says where a body
+ * ends.
  */
 export function moduleStatements(content: string): Map<string, string[]> {
     const searchable = maskCommentsAndStrings(content);
@@ -295,19 +251,12 @@ export function moduleStatements(content: string): Map<string, string[]> {
 }
 
 /**
- * The entry in a stacked specifier block that carries the declaration's access
- * level, its offset inside the block, and its keyword as written.
+ * The entry in a specifier block that carries the access level, its offset inside
+ * the block, and its keyword as written.
  *
- * A keyword entry wins wherever both kinds appear, so a block stacking a real
- * visibility onto an unknown attribute still reads as that visibility.
- *
- * An entry that is only a bare identifier is reported rather than passed over,
- * because passing one over is indistinguishable from no specifier at all and a
- * caller then stacks its own beside it. Two access levels on one definition do
- * not compile: error 3543 for different levels, 3642 for the same one twice.
- * Callers refuse on every keyword but `public` and
- * `internal`, so an ordinary attribute caught here costs a refusal the user can
- * act on, never a broken edit.
+ * A keyword entry wins over a bare identifier. A bare identifier alone is reported
+ * too, because it can be a named access level, and a second access level beside it
+ * does not compile.
  */
 function findAccessLevel(specifierBlock: string): { index: number; length: number; keyword: string } | undefined {
     let named: { index: number; length: number; keyword: string } | undefined;
@@ -330,19 +279,8 @@ function findAccessLevel(specifierBlock: string): { index: number; length: numbe
 }
 
 /**
- * Index of the outermost open module whose braced body has already closed, and
- * so of the first entry the stack no longer holds; -1 while none has closed.
- *
- * Only a braced body can be found closed from below like this. Its depth test
- * holds anywhere in the file, whereas an indent compared across a brace
- * boundary means nothing - a module inside the braces may be written left of
- * the declaration that opened them.
- *
- * The lowest such index is the cut rather than merely one of them, because a
- * braced entry records the depth it opens from and every braced entry left on
- * the stack sits below the current depth: their close depths increase upwards,
- * so nothing below the index found here has closed too. Cutting the stack
- * before the next entry is pushed is what keeps that true.
+ * Index of the outermost open module whose braced body has closed, or -1 when none
+ * has. Every module from that index on has closed with it.
  */
 function outermostClosedBrace(open: readonly OpenModule[], braceDepth: number): number {
     return open.findIndex((entry) => entry.closeDepth !== null && braceDepth <= entry.closeDepth);
@@ -350,17 +288,12 @@ function outermostClosedBrace(open: readonly OpenModule[], braceDepth: number): 
 
 /**
  * Whether an open module that indentation delimits ends before a declaration at
- * this indent and line. A declaration on the parent's own line is inside it,
- * which is what the dotted chain means.
- *
- * False for a braced body, whose end no indentation can announce. That is what
- * stops the pop loop at one, leaving the modules below it open.
+ * this indent and line. Always false for a braced body.
  */
 function closedByIndent(open: OpenModule, indent: number, line: number): boolean {
     return open.closeDepth === null && open.line !== line && indent <= open.indent;
 }
 
-/** Offset of the first character of every line, so a line number is a binary search. */
 function buildLineStarts(content: string): number[] {
     const starts = [0];
     for (let i = 0; i < content.length; i++) {
@@ -371,7 +304,6 @@ function buildLineStarts(content: string): number[] {
     return starts;
 }
 
-/** The one-based line an offset falls on. */
 function lineOf(lineStarts: readonly number[], offset: number): number {
     let low = 0;
     let high = lineStarts.length - 1;

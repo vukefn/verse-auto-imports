@@ -113,9 +113,7 @@ describe("resolveVisibility", () => {
 
         const resolved = resolveVisibility([], segments(["Gadgets", false], ["Tools", true]), found);
 
-        // The compiler's duplicate-definition check turns on the existing
-        // declaration being explicit, not on either part's specifier, so a bare
-        // repeat is a second definition exactly as an attributed one is.
+        // A second explicit definition does not compile, whatever its specifier.
         expect(resolved.conflicts).toEqual([{ path: "Gadgets", reason: "repeat" }]);
         expect(resolved.conflicts[0].keyword).toBeUndefined();
     });
@@ -165,10 +163,8 @@ describe("resolveVisibility", () => {
 
         const resolved = resolveVisibility([], segments(["Systems", false], ["Deep", true], ["Tools", true]), found);
 
-        // A part repeating `<private>` compiles, and for an importer in the
-        // declaring scope it resolves the error too, which is why this one went
-        // unnoticed. It is refused because declaring new public modules inside
-        // a private boundary is a decision for whoever drew it.
+        // A part that repeats `<private>` compiles, but new public modules inside a
+        // private boundary are a decision for whoever drew it.
         expect(resolved.conflicts).toEqual([{ path: "Systems", keyword: "private", reason: "nest" }]);
     });
 

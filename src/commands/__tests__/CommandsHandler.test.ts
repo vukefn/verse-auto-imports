@@ -5,11 +5,8 @@ import { ImportPassResult } from "../../diagnostics";
 import { ConversionReport, ImportConversionResult, ImportHandler, ImportPathConverter, ImportCodeLensProvider } from "../../imports";
 import { StatusBarHandler } from "../../ui";
 
-// Regression for #133: addImportsToDocument and organizeImports report
-// when applyEdit is rejected - a stale document version, or a read-only file -
-// and both call sites discarded the result. The user was shown a success
-// message for a document that never changed, and optimizeImports went on to
-// save it.
+// VS Code can reject an edit, for a stale document version or a read-only file. A
+// command must then show no success message and must not save.
 
 const IMPORT_STATEMENT = "using { /Fortnite.com/Devices }";
 
@@ -311,15 +308,9 @@ describe("CommandsHandler.optimizeImports", () => {
         expect(vscode.window.showWarningMessage).not.toHaveBeenCalled();
     });
 
-    // Regression for #385: the command adds what the compiler currently reports
-    // as missing, so the positions it reported them at are evidence the
-    // organizer needs to tell a pinned import that failed to resolve from one
-    // that already resolves. Dropped here, the command writes the fix below the
-    // statement that needed it and still reports success.
-    //
-    // Asserted through the delegating entry point as well as at
-    // organizeImportsInDocument, since it is the delegation that carries the
-    // evidence to the source action too.
+    // Without the positions the organizer can write an added import below the
+    // statement that needs it. Tested at both entry points, because the first one
+    // hands them on.
     it("hands the organizer the positions the diagnostics were reported at", async () => {
         activateVerseDocument();
         const diagnosticPositionsByPath = new Map([["Features", [{ line: 4, character: 2 }]]]);
@@ -337,10 +328,8 @@ describe("CommandsHandler.optimizeImports", () => {
     });
 });
 
-// Regression for #387: what the Organize Imports source action runs. It shares
-// the organizing with optimizeImports and differs in what it deliberately does
-// not do - editor.codeActionsOnSave runs it during a save, so a save of its own
-// would re-enter that one.
+// The Organize Imports source action. It must not save, because
+// editor.codeActionsOnSave runs it during a save.
 describe("CommandsHandler.organizeImportsInDocument", () => {
     it("organizes the document it is given, with the paths the diagnostics report missing", async () => {
         const document = makeDocument();
@@ -403,8 +392,8 @@ describe("CommandsHandler.organizeImportsInDocument", () => {
         expect(active.save).not.toHaveBeenCalled();
     });
 
-    // VS Code discards what the command returns, so a bare false reaching it is
-    // the silence #387 was filed about, arriving at the new entry point.
+    // VS Code discards what the command returns, so a failure must reach the user
+    // from here.
     it("warns the user when the edit does not apply", async () => {
         const handler = makeHandler({ organizeImports: jest.fn().mockResolvedValue("rejected") });
 
@@ -631,12 +620,8 @@ describe("CommandsHandler path conversion", () => {
     });
 });
 
-// Regression for #363: a command that reports a failure only through
-// showErrorMessage leaves the extension's own log empty, so the log export the
-// maintainer asks for afterwards omits the failure being reported. Asserted at
-// the command entry points rather than at the catch blocks, since a toggle
-// reaches its write through toggleConfig and only the entry point proves the
-// path a user takes is covered.
+// A failure that only showErrorMessage reports is missing from an exported log.
+// Tested at the commands, because that is the path a user takes.
 describe("CommandsHandler failure logging", () => {
     /** The default the suite-wide getConfiguration mock returns, restored after each override. */
     const WORKING_CONFIGURATION = {
@@ -748,9 +733,8 @@ describe("CommandsHandler failure logging", () => {
         };
 
         /**
-         * The document is the middle hop of provider - command - writer, and
-         * dropping it here reverts to the first workspace folder silently:
-         * every other test in the chain still passes.
+         * Without the document the writer takes the first workspace folder, and no
+         * other test in the chain fails.
          */
         it("forwards the document the quick fix named to the writer", async () => {
             const makeModulePublic = jest.fn().mockResolvedValue(undefined);

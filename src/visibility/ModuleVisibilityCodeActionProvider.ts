@@ -3,19 +3,12 @@ import { logger } from "../utils";
 import { parseModuleVisibilityMessage } from "./ModuleVisibilityMessage";
 
 /**
- * Offers a quick fix on the compiler error a `<public>` module declaration
- * fixes: an import that reaches an implicit folder module across project
- * branches, which is internal by default.
- *
- * The action carries no edit of its own. Which files change depends on what
- * the project already declares, which is a workspace scan, and a provider must
- * answer fast enough for a lightbulb.
+ * Offers a quick fix for an import that cannot reach an internal module of the
+ * project: to declare that module `<public>`. The edit needs a scan of the
+ * workspace, too slow for a lightbulb, so the action carries a command.
  */
 export class ModuleVisibilityCodeActionProvider implements vscode.CodeActionProvider {
-    /**
-     * Declared to the registration so VS Code skips this provider whenever a
-     * kind outside quick fixes is requested.
-     */
+    /** VS Code skips this provider for any other kind. */
     static readonly providedCodeActionKinds: readonly vscode.CodeActionKind[] = [vscode.CodeActionKind.QuickFix];
 
     /**
@@ -36,9 +29,8 @@ export class ModuleVisibilityCodeActionProvider implements vscode.CodeActionProv
             const action = new vscode.CodeAction(`Make module '${request.moduleName}' public`, vscode.CodeActionKind.QuickFix);
             action.kind = vscode.CodeActionKind.QuickFix.append("verse.moduleVisibility");
             action.diagnostics = [diagnostic];
-            // The document rides along because the request carries Verse paths
-            // only, and the writer needs a URI to pick the workspace folder in
-            // a multi-root workspace.
+            // The request has only Verse paths, and the writer needs a URI to pick
+            // the workspace folder.
             action.command = {
                 title: "Make Module Public",
                 command: "verseAutoImports.makeModulePublic",

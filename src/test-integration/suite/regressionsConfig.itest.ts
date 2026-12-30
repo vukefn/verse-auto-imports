@@ -47,9 +47,8 @@ describe("configuration resolution regressions (issues #76/#77)", () => {
         const document = await openFixture("r76_debounce.verse");
         injector.inject(document, [corpusMessage("unknown-with-suggestion-class-context")], "button_device");
 
-        // With the fix the effective debounce is 3000ms, so nothing may land
-        // this early. Before the fix the deprecated key's registered default
-        // (1000ms) won and the import arrived inside this window.
+        // The effective debounce is 3000ms. An import this early means that the
+        // registered default of the deprecated key (1000ms) won.
         await assertNoDocumentChange(document, 1500);
 
         // The import must still land once the configured debounce elapses.

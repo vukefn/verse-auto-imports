@@ -20,14 +20,9 @@ export interface ImportPassResult {
 }
 
 /**
- * Turns the Verse compiler's diagnostics into imports: one debounce timer per
- * document, and on expiry, the suggestions it may act on without asking
- * written into it. A lone suggestion has to be high confidence; one picked out
- * of several by an auto_ strategy does not.
- *
- * Disposable, and registered as one during activation: the delay is
- * user-configurable, so an armed timer outlives teardown by that long unless it
- * is cancelled.
+ * Turns the Verse compiler's diagnostics into imports, with one debounce timer per
+ * document. It writes only the suggestions that need no choice of the user: a lone
+ * one with high confidence, or the one that an auto_ strategy picks.
  */
 export class DiagnosticsHandler {
     private importHandler: ImportHandler;
@@ -41,12 +36,9 @@ export class DiagnosticsHandler {
 
     constructor(
         importHandler: ImportHandler,
-        // Consulted when a debounce timer fires, not when it is scheduled, so
-        // a snooze started, or a file closed, while a timer is already pending
-        // still suppresses that import. Returns false when nothing is
-        // suppressing auto-import for the document.
-        // Required rather than defaulted: a call site that forgot it would
-        // lose suppression silently at runtime instead of failing the build.
+        // False when nothing suppresses auto-import for the document. Asked when a
+        // debounce timer fires, so that a snooze or a closed file also stops an
+        // import that already waits.
         private isAutoImportSuppressed: (uri: vscode.Uri) => boolean,
     ) {
         this.importHandler = importHandler;
@@ -54,13 +46,9 @@ export class DiagnosticsHandler {
     }
 
     /**
-     * Whether a diagnostics URI is a Verse file the extension may edit, asked
-     * before any document is opened.
-     *
-     * A diagnostics event also carries VS Code's internal documents - private:
-     * replace-preview buffers, git: views - which throw on openTextDocument,
-     * and Epic's generated *.digest.verse files, which hold permanent LSP
-     * errors and must never be edited.
+     * Whether a diagnostics URI is a Verse file the extension may edit. Diagnostics
+     * also come for VS Code's internal documents, which throw on openTextDocument,
+     * and for Epic's *.digest.verse files, which must never be edited.
      */
     static shouldProcessUri(uri: { scheme: string; fsPath: string }): boolean {
         if (uri.scheme !== "file") {
@@ -72,25 +60,15 @@ export class DiagnosticsHandler {
 
     /**
      * Whether a diagnostics URI is inside the configured auto-import scope. The
-     * Verse LSP publishes diagnostics for the whole project, not only for what
-     * is on screen, so without this the extension edits any .verse file the
-     * compiler complains about.
+     * Verse LSP publishes diagnostics for the whole project. Call this before
+     * opening the document, because the open already brings the file into the
+     * workspace.
      *
-     * Call this before opening the document. Opening one is itself the
-     * behaviour "openFiles" exists to prevent, since it pulls a file the user
-     * never opened into the workspace.
+     * An unrecognized scope acts as "openFiles", the default.
      *
-     * An unrecognized scope acts as "openFiles", the default, so a mistyped
-     * setting neither disables auto-import nor lets it edit unopened files.
-     *
-     * @param visibility `openUris` must come from the open tabs, never from
-     *   vscode.workspace.textDocuments: that list holds every document opened
-     *   programmatically by anything, and this extension's own
-     *   ModuleVisibilityWriter opens every .verse file in the project, so
-     *   keyed on it "openFiles" admits the whole project. Both
-     *   fields hold URI strings, as the rest of the extension keys
-     *   per-document state - never fsPath, since two URIs can share a path and
-     *   differ in scheme or query.
+     * @param visibility URI strings, with `openUris` from the open tabs.
+     * vscode.workspace.textDocuments also holds the documents that an extension
+     * opened, so it would admit the whole project.
      */
     static isUriInScope(uri: { toString(): string }, scope: string, visibility: { openUris: readonly string[]; activeUri?: string }): boolean {
         if (!DiagnosticsHandler.scopeRestrictsDocuments(scope)) {
@@ -103,22 +81,12 @@ export class DiagnosticsHandler {
         if (scope === "activeFile") {
             return isActive;
         }
-        // The active document counts as open even when no tab reports it, which
-        // keeps activeFile a strict subset of openFiles: the API gives no input
-        // for some kinds of tab, so openUris can miss the focused file. Without
-        // this, tightening the setting one level would let through an edit the
-        // looser level blocked.
+        // The active document counts as open even when no tab reports it, because
+        // the API gives no input for some kinds of tab.
         return isActive || visibility.openUris.some((openUri) => openUri.toLowerCase() === target);
     }
 
-    /**
-     * Whether a scope narrows anything at all, which is what lets a caller skip
-     * building a visibility snapshot it will not read.
-     *
-     * The single definition of that question on purpose: expressing it again at
-     * the call site, in the opposite polarity, leaves the cheap path correct
-     * only for as long as the two stay exact complements.
-     */
+    /** Whether a scope narrows anything at all. If not, a caller need not collect the visibility. */
     static scopeRestrictsDocuments(scope: string): boolean {
         return scope !== "allFiles";
     }
@@ -147,11 +115,10 @@ export class DiagnosticsHandler {
     }
 
     /**
-     * Whether a document that was in scope when its diagnostics arrived may
-     * still be edited, asked when the debounce timer fires. Every scope but
-     * "allFiles" needs it to be open still. Under "activeFile" it need not have
-     * the focus still, because that scope means the file the user was in when
-     * the compiler reported the error.
+     * Whether a document that was in scope when its diagnostics arrived may still
+     * be edited when the debounce timer fires. Every scope but "allFiles" needs it
+     * to be open still. Under "activeFile" it need not have the focus, because that
+     * scope means the file the user was in when the error came.
      */
     static isStillEditable(uri: vscode.Uri): boolean {
         const scope = settingsFor().get<string>("general.autoImportScope", "openFiles");
@@ -165,18 +132,14 @@ export class DiagnosticsHandler {
      * after this returns.
      */
     async handle(document: vscode.TextDocument) {
-        // The diagnostics listener awaits openTextDocument before calling in,
-        // so a continuation can resume after teardown. Arming a timer here
-        // would put back exactly what dispose() just cancelled.
+        // The caller awaits openTextDocument first, so it can arrive here after
+        // dispose().
         if (this.disposed) {
             return;
         }
 
-        // Key the debounce state by the full URI, never by the basename: UEFN
-        // projects routinely hold same-named files in different module folders
-        // (Weapons/utils.verse and UI/utils.verse), and a shared key makes one
-        // file's diagnostics cancel or block the other's timer, silently
-        // dropping an auto-import. The basename stays as the log label only.
+        // The full URI and never the basename, because module folders can hold
+        // files of the same name.
         const documentKey = document.uri.toString();
         const displayName = path.basename(document.uri.fsPath);
 
@@ -199,7 +162,6 @@ export class DiagnosticsHandler {
 
         const timer = setTimeout(async () => {
             this.pendingTimers.delete(documentKey);
-            // importNow can start its pass while this timer is armed.
             if (this.runningPasses.has(documentKey)) {
                 this.changedDuringPass.add(documentKey);
                 return;
@@ -230,9 +192,9 @@ export class DiagnosticsHandler {
     }
 
     /**
-     * Adds the imports that a document's current diagnostics ask for, without
-     * the debounce delay. For an explicit request: it also runs while automatic
-     * imports are off or snoozed, and it leaves the reporting to the caller.
+     * Adds the imports that a document's current diagnostics ask for, without the
+     * debounce delay. For an explicit request, so it also runs while automatic
+     * imports are off or snoozed. The caller reports the result.
      */
     async importNow(document: vscode.TextDocument): Promise<ImportPassResult> {
         const documentKey = document.uri.toString();
@@ -273,17 +235,10 @@ export class DiagnosticsHandler {
         const multiOptionStrategy = settingsFor(document.uri).get<string>("behavior.multiOptionStrategy", "quickfix");
 
         const autoImportSuggestions = new Set<string>();
-        // The position a diagnostic was reported at, kept beside the
-        // statement it asked for. Placement needs it to tell an existing
-        // import that failed to resolve from one that merely looks as
-        // though it could (ImportDocumentEditor.isDiagnosed), and this
-        // loop is the last place it exists.
-        //
-        // Both go through one function so the set and the map cannot
-        // disagree about which statements were added: a statement in
-        // the set with no position is placed as though no diagnostic
-        // asked for it, which is the reading this signal exists to
-        // correct.
+        // Placement needs the position to tell an import that failed to resolve
+        // from one that only looks like it (ImportDocumentEditor.isDiagnosed). The
+        // set and the map are filled in one function, because a statement without a
+        // position counts as one that no diagnostic asked for.
         const diagnosticPositionsByStatement = new Map<string, DiagnosticPosition[]>();
         const moduleImports = new Map<string, ModuleImport>();
         const recordSuggestion = ({ importStatement: statement, moduleChain }: ImportSuggestion, diagnostic: vscode.Diagnostic): void => {
@@ -320,9 +275,7 @@ export class DiagnosticsHandler {
                         logger.debug("DiagnosticsHandler", `Auto-selected: ${selectedSuggestion.importStatement}`);
                     }
                 }
-                // Under the quickfix strategy, and for a name of several owners,
-                // nothing is imported here: ImportCodeActionProvider offers the
-                // options instead.
+                // ImportCodeActionProvider offers the options instead.
                 continue;
             }
 
@@ -335,10 +288,8 @@ export class DiagnosticsHandler {
             }
         }
 
-        // Teardown can land between the timer firing and here, because
-        // extracting suggestions is awaited. clearTimeout in dispose()
-        // cannot cancel a callback that has already started, so the
-        // edit is the point that has to re-check.
+        // dispose() cannot cancel a callback that already started, so it is asked
+        // again before the edit.
         if (this.disposed) {
             logger.debug("DiagnosticsHandler", `Discarding diagnostics for ${displayName}: handler disposed`);
             return { written: 0, needsChoice: false };
@@ -392,11 +343,7 @@ export class DiagnosticsHandler {
         );
     }
 
-    /**
-     * Picks the one suggestion to import from several. An unrecognized strategy
-     * takes the first, so a mistyped setting still imports something rather
-     * than nothing.
-     */
+    /** Picks the one suggestion to import from several. An unrecognized strategy takes the first. */
     private selectBestSuggestion(suggestions: ImportSuggestion[], strategy: string): ImportSuggestion | null {
         if (suggestions.length === 0) {
             return null;
@@ -422,13 +369,8 @@ export class DiagnosticsHandler {
     }
 
     /**
-     * Cancels every armed debounce timer so none can fire after deactivation,
-     * and refuses any further work.
-     *
-     * The delay is user-configurable, so a timer armed by the last keystroke
-     * before a reload would otherwise apply an edit to a document belonging to
-     * a torn-down extension. A callback that has already started cannot be
-     * cancelled, which is why `disposed` is re-checked before the edit.
+     * Cancels every armed debounce timer and refuses further work. The delay is
+     * user-configurable, so a timer could otherwise fire long after deactivation.
      */
     dispose(): void {
         this.disposed = true;

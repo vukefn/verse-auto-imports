@@ -120,10 +120,8 @@ const givenPerFolderDefinitionsName = (byRoot: Record<string, string>): void => 
 };
 
 /**
- * @param rootPluginName what the project file declares as its root plugin, which
- *   is what admits a Content root nested under `Plugins/<name>`. Left unset, the
- *   project declares none and only a Content directly under a workspace folder
- *   is found.
+ * @param rootPluginName the root plugin that the project file declares, or none.
+ * Only its Content root under `Plugins/<name>` is found.
  */
 const writer = (rootPluginName: string | null = null): ModuleVisibilityWriter => {
     const handler = {
@@ -209,9 +207,8 @@ describe("ModuleVisibilityWriter", () => {
     });
 
     it("nests into the block the definitions file already carries, instead of appending a second one", async () => {
-        // The file the fix wrote on an earlier run. Appending a block through
-        // Gadgets and Deep would leave that one file defining each of them
-        // twice, so the new declaration joins the existing block instead.
+        // The file the fix wrote on an earlier run. The new declaration joins its
+        // block, because a second one would define Gadgets and Deep twice.
         givenProject({ "Content/_definitions.verse": "Gadgets := module:\n    Deep := module {}\n" });
 
         await writer().makeModulePublic({
@@ -260,10 +257,8 @@ describe("ModuleVisibilityWriter", () => {
     });
 
     it("punctuates a list of repeats so a path carrying a keyword cannot be read as two", async () => {
-        // One conflict per declared ancestor, so three is ordinary rather than
-        // exotic. Joined with bare "and" throughout, the keyword clause fuses
-        // with the path after it and the reader cannot tell them apart. The
-        // chain lives in a user file, which nesting cannot resolve.
+        // Three conflicts are ordinary, one for each declared ancestor. The chain
+        // lives in a user file, which nesting cannot resolve.
         givenProject({ "Content/nested.verse": "Gadgets := module:\n    Deep := module:\n        Tools<internal> := module {}\n" });
 
         await writer().makeModulePublic({
@@ -494,9 +489,8 @@ describe("ModuleVisibilityWriter", () => {
     });
 
     it("refuses even where the files it could read already answer the request", async () => {
-        // Completeness of the scan gates the write, not its result: the file
-        // that could not be read may hold a part of Tools that rewriting this
-        // one would contradict.
+        // The file that could not be read may hold a part of Tools that rewriting
+        // this one would contradict.
         const listed = givenProject({ "Content/Gadgets/tools.verse": "Tools := module:\n    X:int = 1\n" });
         alsoListsUnreadable(listed, "Content/Gadgets/more-tools.verse");
 
@@ -506,9 +500,8 @@ describe("ModuleVisibilityWriter", () => {
     });
 
     it("proceeds when the file it could not read sits outside Content", async () => {
-        // The outside-Content test has to stay ahead of the open: a file there
-        // declares nothing the request can contradict, and refusing on one
-        // would stop every project that keeps .verse files outside Content.
+        // A file outside Content declares nothing the request can contradict, so it
+        // must not be opened.
         const listed = givenProject({ "Content/Scripts/main.verse": "using { Gadgets.Tools }\n" });
         alsoListsUnreadable(listed, "Plugins/other.verse");
 
@@ -526,9 +519,7 @@ describe("ModuleVisibilityWriter", () => {
     });
 
     describe("refactor preview", () => {
-        // needsConfirmation on an entry is the only lever an extension has on
-        // the preview: applyEdit's isRefactoring flag maps to the auto-save
-        // setting and opens nothing. An entry without it applies unseen.
+        // An entry without needsConfirmation is applied unseen.
         it("marks every entry of a definitions-file write as needing confirmation", async () => {
             givenProject({ "Content/Scripts/main.verse": "using { Gadgets.Tools }\n" });
 
@@ -556,14 +547,9 @@ describe("ModuleVisibilityWriter", () => {
         });
 
         // The two replace sites, which the insert cases above do not reach.
-        // Rewriting the definitions file end to end is the most destructive
-        // entry the writer emits, so an unpreviewed one is the worst version
-        // of the defect this ticket exists to close.
         it("marks a whole-file rewrite of an existing definitions file as needing confirmation", async () => {
-            // The file has to exist to be replaced rather than created, and to
-            // declare nothing on the target's own path: a declaration there
-            // would be one the appended block re-declares, and the request
-            // would be refused before any operation was built.
+            // The file must exist and declare nothing on the target's own path, or
+            // the request is refused.
             givenProject({ "Content/_definitions.verse": "Other<public> := module {}\n" });
 
             await writer().makeModulePublic(REQUEST);
@@ -675,20 +661,14 @@ describe("ModuleVisibilityWriter", () => {
     });
 });
 
-// UEFN nests a project's Verse under <project>/Plugins/<Name>/Content, so a
-// workspace opened at the project root holds no Content at its own top level.
-// While the root was read at one fixed depth, the quick fix refused every such
-// project with "no 'Content' folder was found in the workspace" - the one layout
-// import conversion had already been taught to handle.
+// A workspace opened at the project root has its Content under Plugins/<Name>.
 describe("ModuleVisibilityWriter under a nested plugin Content root", () => {
     const ROOT_PLUGIN = "MyGame";
     const CONTENT_ROOT = `${ROOT}/Plugins/${ROOT_PLUGIN}/Content`;
 
     /**
      * Stands the project up under the nested Content root, from one map of
-     * root-relative path to file text. Nothing but that root stats as a
-     * directory, so a writer still reading the boundary at depth zero finds no
-     * Content folder here rather than passing by coincidence.
+     * root-relative path to file text. No other path stats as a directory.
      */
     const givenNestedProject = (files: Record<string, string>): void => {
         (vscode.workspace as any).workspaceFolders = [{ uri: vscode.Uri.file(ROOT), name: "repo", index: 0 }];
@@ -754,12 +734,8 @@ describe("ModuleVisibilityWriter under a nested plugin Content root", () => {
     });
 });
 
-// A Windows user creates the definitions file by hand as `_Definitions.verse`.
-// The filesystem treats that and the configured `_definitions.verse` as one
-// file; the writer keyed them as two, so the scan's declarations were read as
-// a user file's - conflicting with the very block they belong to - and a
-// whole-file replace could target one spelling while in-place edits targeted
-// the other, both written in one applyEdit.
+// On Windows, `_Definitions.verse` on disk and the configured `_definitions.verse`
+// are one file, so all edits must use one spelling.
 describe("ModuleVisibilityWriter under a case-drifted definitions file name", () => {
     const realPlatform = process.platform;
     const setPlatform = (platform: string): void => {
@@ -805,10 +781,8 @@ describe("ModuleVisibilityWriter under a case-drifted definitions file name", ()
     });
 
     it("adopts the on-disk spelling even when the drifted file is empty", async () => {
-        // An empty file holds no declaration for the reader to report, so the
-        // adoption must come from the scan's listing rather than from what
-        // was read - otherwise the block lands under the configured spelling
-        // while the empty file sits beside it.
+        // An empty file has no declaration to report, so its spelling must come
+        // from the listing.
         setPlatform("win32");
         givenProject({ "Content/_Definitions.verse": "" });
 
@@ -820,9 +794,8 @@ describe("ModuleVisibilityWriter under a case-drifted definitions file name", ()
     });
 
     it("keeps the two spellings apart where the filesystem does", async () => {
-        // On a byte-exact filesystem the on-disk file really is a different
-        // file, so its declarations are a user file's and restating them is
-        // the conflict the writer refuses.
+        // On a byte-exact filesystem these are two files, so the declarations are a
+        // user file's and conflict.
         setPlatform("linux");
         givenProject({ "Content/_Definitions.verse": "Gadgets := module:\n    Deep := module {}\n" });
 

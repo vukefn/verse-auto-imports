@@ -5,11 +5,8 @@ import { ImportOrganizeCodeActionProvider } from "../imports/ImportOrganizeCodeA
 import { ModuleVisibilityCodeActionProvider } from "../visibility/ModuleVisibilityCodeActionProvider";
 
 /**
- * Regression for #365: the quick fix providers were registered with no
- * metadata, and VS Code runs a provider that declares no kinds for every
- * code-action request of every kind - refactor menus, source-action menus,
- * on-type. ImportCodeActionProvider paid an async extraction per diagnostic
- * for requests it can never serve.
+ * VS Code runs a provider that declares no kinds for every code-action request,
+ * also those of refactor menus that a quick-fix provider can never serve.
  */
 
 /** The subset of ExtensionContext activate() touches. */
@@ -24,10 +21,7 @@ function makeContext(): { subscriptions: { dispose(): unknown }[]; workspaceStat
     };
 }
 
-/**
- * The metadata activate() passed for the given provider class, or undefined
- * where it passed none - which is the defect this file pins.
- */
+/** The metadata activate() passed for the given provider class, or undefined where it passed none. */
 function metadataFor(providerClass: new (...args: never[]) => vscode.CodeActionProvider): vscode.CodeActionProviderMetadata | undefined {
     const calls = (vscode.languages.registerCodeActionsProvider as jest.Mock).mock.calls;
     const call = calls.find(([, provider]) => provider instanceof providerClass);
@@ -56,8 +50,7 @@ describe("code action registrations declare the kinds they provide", () => {
         expect(metadataFor(ModuleVisibilityCodeActionProvider)?.providedCodeActionKinds).toEqual([vscode.CodeActionKind.QuickFix]);
     });
 
-    // Already declared before #365, and the one registration where the
-    // metadata is what routes the request rather than only filtering it.
+    // Here the metadata is also what routes the request.
     it("still declares the organize imports source action", () => {
         expect(metadataFor(ImportOrganizeCodeActionProvider)?.providedCodeActionKinds).toEqual([vscode.CodeActionKind.SourceOrganizeImports]);
     });

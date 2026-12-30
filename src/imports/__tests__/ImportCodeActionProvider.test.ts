@@ -29,11 +29,8 @@ const provideFor = async (suggestions: ImportSuggestion[], message = "Unknown id
 };
 
 /**
- * Regression for issue #135: the provider read quickFix.showDescriptions with a
- * fallback of true where package.json registers false. config.get returns the
- * registered default for a registered setting, so the fallback never reached
- * production - but the vscode mock returns the passed fallback, so the suite
- * exercised descriptions-on while every user saw them off.
+ * The vscode mock returns the passed fallback, and VS Code the registered default,
+ * so the two must be the same.
  */
 describe("ImportCodeActionProvider quick fix titles", () => {
     const suggestion = (overrides: Partial<ImportSuggestion> = {}): ImportSuggestion => ({
@@ -91,9 +88,8 @@ describe("ImportCodeActionProvider quick fix titles", () => {
             // addSingleImport is what gets written, so the title describes the
             // insertion only while these two agree.
             expect((actions ?? []).map((action) => action.command?.arguments?.[1])).toEqual(["using. /Verse.org/Simulation"]);
-            // The diagnostic's start position rides along as the placement
-            // evidence, so dropping either half silently loosens the span
-            // test back to whole lines.
+            // Placement reads the start position of the diagnostic, so both halves
+            // must arrive.
             expect((actions ?? []).map((action) => action.command?.arguments?.[2])).toEqual([{ line: 7, character: 3 }]);
         } finally {
             getConfiguration.mockReset();
@@ -144,11 +140,7 @@ describe("ImportCodeActionProvider preferred action", () => {
     });
 });
 
-/**
- * Regression for #365: the provider took a CancellationToken and never read
- * it, so a request superseded by the next cursor move still ran the async
- * extraction once per diagnostic - work whose result VS Code discards.
- */
+/** VS Code discards the result of a request that the next cursor move replaced. */
 describe("ImportCodeActionProvider cancellation", () => {
     const driveWith = async (isCancellationRequested: boolean, diagnosticCount: number) => {
         const extractImportSuggestions = jest.fn().mockResolvedValue([]);

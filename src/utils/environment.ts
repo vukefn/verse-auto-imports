@@ -3,7 +3,7 @@ import { settingsFor } from "./settings";
 
 /**
  * The facts that identify a build and cannot change while the window is open.
- * Everything that can change is SessionState, read where it is reported.
+ * SessionState has the others.
  */
 export interface EnvironmentSnapshot {
     extensionVersion: string;
@@ -12,14 +12,9 @@ export interface EnvironmentSnapshot {
 }
 
 /**
- * The half of the picture that moves mid-session: the status bar menu writes
- * all five settings, and folders are added and removed without restarting the
- * extension host. A value captured at activation would describe a session that
- * had already changed, which is worse in a diagnostics artifact than no value.
- *
- * Deliberately holds no folder name, path or URI: an exported debug log is a
- * file people attach to bug reports, and a workspace path names the account it
- * came from. Shape is reported as counts and a flag instead.
+ * The facts that can change during a session, so read them where they are reported.
+ * They hold no folder name, path or URI, because people attach an exported log to
+ * bug reports.
  */
 export interface SessionState {
     workspaceShape: string;
@@ -27,18 +22,14 @@ export interface SessionState {
 }
 
 /**
- * The settings that change import behavior under test, so a log can be read
- * against the configuration that produced it rather than against the defaults.
- * Every key must exist in the package.json configuration contribution; a key
- * that does not would report "undefined" in the one artifact meant to be
- * trustworthy, which is what environment.test.ts pins.
+ * The settings that change import behavior, reported in the log. Each key must be
+ * in the package.json contribution, or the log says "undefined" for it.
  */
 export const REPORTED_SETTINGS = ["general.autoImport", "behavior.importSyntax", "behavior.importGrouping", "behavior.preserveImportLocations", "behavior.sortImportsAlphabetically"] as const;
 
 /**
- * Describes the workspace as a shape rather than a location. Multi-root and
- * single-folder workspaces discover digests differently, so which one was open
- * is the part worth recording.
+ * Describes the workspace without its location. Digests are found differently in a
+ * multi-root workspace.
  */
 export function describeWorkspaceShape(folderCount: number, hasWorkspaceFile: boolean): string {
     if (folderCount === 0) {
@@ -50,16 +41,13 @@ export function describeWorkspaceShape(folderCount: number, hasWorkspaceFile: bo
     return `multi-root (${folderCount} folders)`;
 }
 
-/**
- * Reads the moving half as it stands now. Called at each point that reports it,
- * never cached.
- */
+/** Reads the session facts as they are now. Do not cache the result. */
 export function readSessionState(): SessionState {
     const config = settingsFor();
     const settings: Record<string, string> = {};
     for (const key of REPORTED_SETTINGS) {
-        // Flattened to one line: VS Code does not enforce a setting's declared
-        // type, and a value carrying a newline would forge header lines.
+        // VS Code does not enforce a setting's type, and a newline in a value would
+        // forge a header line.
         settings[key] = String(config.get(key)).replace(/[\r\n]+/g, " ");
     }
 
@@ -69,34 +57,24 @@ export function readSessionState(): SessionState {
     };
 }
 
-/**
- * Reads the fixed half from the host, once at activation.
- */
+/** Reads the build facts from the host, once at activation. */
 export function collectEnvironment(context: vscode.ExtensionContext): EnvironmentSnapshot {
     return {
-        // context.extension is absent on hosts older than the engine this
-        // extension declares. Activation must not throw over a log line.
+        // Absent on a host older than the declared engine.
         extensionVersion: context.extension?.packageJSON?.version ?? "unknown",
         vscodeVersion: vscode.version,
         platform: process.platform,
     };
 }
 
-/**
- * The host half of the activation line. The version is not repeated here: the
- * activation line already leads with it.
- */
+/** The host half of the activation line, which already starts with the version. */
 export function formatHostSummary(snapshot: EnvironmentSnapshot, state: SessionState): string {
     return `VS Code ${snapshot.vscodeVersion}, ${snapshot.platform}, ${state.workspaceShape}`;
 }
 
 /**
- * The block for the exported log's header. It repeats what activation logged
- * because the log buffer is circular: a long session pushes the activation
- * entries out of the export, and the header is what survives.
- *
- * The moving fields say when they were read, so a reader cannot mistake them
- * for what activation saw.
+ * The block for the exported log's header. It repeats the facts of the activation,
+ * because a long session pushes those entries out of the buffer.
  */
 export function formatEnvironmentLines(snapshot: EnvironmentSnapshot, state: SessionState): string[] {
     return [

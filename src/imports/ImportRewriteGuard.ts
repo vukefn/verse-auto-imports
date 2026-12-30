@@ -20,15 +20,9 @@ interface BodyLine {
 }
 
 /**
- * The lines carrying code that is not part of any import statement.
- *
- * Comment and blank lines are left out because a rewrite is allowed to move or
- * drop them: the comments written for a withheld import are deliberately
- * deleted with it, and the blank lines a hoisted block leaves behind are
- * trimmed. Lines inside an import span are left out because a rewrite re-emits
- * them from the path, so their text legitimately changes.
- *
- * What remains is the text no import rewrite has any business touching.
+ * The lines carrying code that is not part of any import statement, which no import
+ * rewrite may touch. A rewrite may move or drop comment and blank lines, and it
+ * writes the import lines again.
  */
 function bodyLines(lines: string[]): BodyLine[] {
     const classifications = classifyLines(lines);
@@ -44,12 +38,8 @@ function bodyLines(lines: string[]): BodyLine[] {
 }
 
 /**
- * Where two body-line sequences first disagree, or null when they match.
- *
- * Line numbers in the message are the input document's, not positions in the
- * filtered sequence: this string is the whole of what a maintainer gets when
- * the guard fires in the field, and a number that looks like a line number but
- * is not sends them to the wrong line.
+ * Where two body-line sequences first disagree, or null when they match. The line
+ * numbers in the message are those of the input document.
  */
 function firstBodyDifference(before: BodyLine[], after: BodyLine[]): string | null {
     const shared = Math.min(before.length, after.length);
@@ -69,22 +59,14 @@ function firstBodyDifference(before: BodyLine[], after: BodyLine[]): string | nu
 }
 
 /**
- * The reason a rebuilt document must not be applied over `before`, or null when
- * it is safe to apply.
+ * The reason a rebuilt document must not be applied over `before`, or null when it
+ * is safe. A bug in a rebuild then refuses the edit and loses no text.
  *
- * Every writer rebuilds the document as one target text, so a composition bug
- * in a rebuild - a body line claimed twice, a hoisted line never re-emitted,
- * an off-by-one in a splice - reaches the file as silent text loss. Reading
- * the rebuilt text back turns that class into a refused edit, on the add path
- * and the organize path alike.
+ * Both texts are read through one scanner, so a bug inside scanModuleImports goes
+ * unnoticed here.
  *
- * Both texts are read through the same scanner, so this answers whether the
- * writer and the scanner agree, not whether either is right about Verse: a bug
- * inside scanModuleImports is invisible here, because both sides read it the
- * same wrong way.
- *
- * @param requestedPaths The additional paths the caller asked for. Only these
- *   may appear in `after` without appearing in `before`.
+ * @param requestedPaths The additional paths the caller asked for. Only these may
+ * appear in `after` without appearing in `before`.
  */
 export function verifyOrganizedRewrite(before: string, after: string, requestedPaths: readonly string[]): string | null {
     const beforeLines = before.split(LINE_SPLIT);
@@ -98,8 +80,7 @@ export function verifyOrganizedRewrite(before: string, after: string, requestedP
         return `the rebuilt document no longer imports ${lost.join(", ")}`;
     }
 
-    // Trimmed as buildOrganizedContent trims them, or a caller's untrimmed path
-    // reads as one the rebuild invented.
+    // Trimmed as buildOrganizedContent trims them.
     const allowed = new Set([...beforePaths, ...requestedPaths.map((path) => path.trim())]);
     const invented = [...afterPaths].filter((path) => !allowed.has(path));
     if (invented.length > 0) {

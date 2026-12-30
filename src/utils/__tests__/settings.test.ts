@@ -60,10 +60,8 @@ describe("writeTargetFor", () => {
         expect(writeTargetFor(config, "behavior.importSyntax", false)).toBe(vscode.ConfigurationTarget.Global);
     });
 
-    // A single-root workspace registers one model as both its workspace and its
-    // folder configuration, so inspect() reports a folder value for a
-    // window-scoped setting - and update() rejects a window setting aimed at a
-    // folder. Trusting workspaceFolderValue alone throws at the user's click.
+    // In a single-root workspace inspect() reports a folder value for a
+    // window-scoped setting too, and update() rejects a write to it.
     it("never picks the workspace folder for a window-scoped setting, which update also rejects", () => {
         const config = stubConfiguration({ workspaceFolderValue: true, workspaceValue: true });
 
@@ -106,9 +104,7 @@ describe("writeTargetFor", () => {
         expect(writeTargetFor(config, "behavior.importSyntax", true)).toBe(vscode.ConfigurationTarget.Global);
     });
 
-    // A false workspaceValue is an override like any other. Testing presence
-    // with a truthiness check would read it as absent and write Global, which
-    // is the shape of the defect for every boolean toggle the extension has.
+    // A false workspaceValue is an override like any other.
     it("treats an explicit false as an override", () => {
         const config = stubConfiguration({ workspaceValue: false });
 

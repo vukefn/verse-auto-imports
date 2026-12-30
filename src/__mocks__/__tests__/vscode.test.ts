@@ -1,10 +1,7 @@
 import * as vscode from "vscode";
 
-// Regression for #169: the mock Uri had no toString(), so every instance
-// stringified to "[object Object]". Any test keying per-document state on
-// uri.toString() - as DiagnosticsHandler, CommandsHandler,
-// ImportCodeLensProvider and extension.ts all do in production - silently
-// collapsed every document onto one key and passed for the wrong reason.
+// Production code keys per-document state on uri.toString(). Without one of its
+// own, every mock Uri would give the same key.
 describe("mock vscode.Uri", () => {
     it("gives same-named files in different folders distinct keys", () => {
         const weapons = vscode.Uri.file("C:\\Project\\Content\\Weapons\\utils.verse");

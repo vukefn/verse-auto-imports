@@ -297,12 +297,9 @@ class WorkspaceEdit {
 }
 
 /**
- * Carries a toString() because production code keys per-document state on it -
- * DiagnosticsHandler's debounce maps, CommandsHandler, ImportCodeLensProvider
- * and extension.ts all do. Without one, every instance would inherit
- * Object.prototype.toString, stringify to "[object Object]", and collapse every
- * document in a test onto a single map entry - so a collision test would pass
- * *because* the collision it asserts against happened.
+ * Carries a toString() because production code keys per-document state on it. The
+ * one of Object gives every document the same key, so a test for a collision would
+ * pass without reason.
  */
 class Uri {
     readonly scheme = "file";

@@ -258,9 +258,6 @@ describe("ImportSuggestionExtractor", () => {
         });
 
         it("should drop a 'Did you mean' suggestion with trailing sentence punctuation", async () => {
-            // Regression #130: the trailing period used to create an empty last
-            // segment, so the split went one level too deep and produced
-            // `using { Economy.Shop }` where `using { Economy }` is correct.
             const errorMessage = "Unknown identifier `Shop`. Did you mean Economy.Shop.";
 
             const suggestions = await extractor.extractImportSuggestions(errorMessage);
@@ -269,7 +266,6 @@ describe("ImportSuggestionExtractor", () => {
         });
 
         it("should drop a 'Did you mean' suggestion that is prose rather than a path", async () => {
-            // Regression #130: this used to produce `using { to use Bar }`
             const errorMessage = "Unknown identifier `Foo`. Did you mean to use Bar.Baz instead?";
 
             const suggestions = await extractor.extractImportSuggestions(errorMessage);
@@ -278,7 +274,6 @@ describe("ImportSuggestionExtractor", () => {
         });
 
         it("should drop a prose 'Did you mean' suggestion without an unknown-identifier prefix", async () => {
-            // Regression #130: this used to produce `using { Self }`
             const errorMessage = "This call is invalid. Did you mean Self.Widget?";
 
             const suggestions = await extractor.extractImportSuggestions(errorMessage);
@@ -346,7 +341,6 @@ describe("ImportSuggestionExtractor", () => {
         });
 
         it("should drop prose lines trailing a 'Did you mean any of' option list", async () => {
-            // Regression #130: the trailing sentence used to become an option
             const errorMessage = "Unknown identifier `Combat`. Did you mean any of: \nSystems.Combat\nFeatures.Combat\nUsed inside module /mygame@fortnite.com/mygame/Scripts.";
 
             const suggestions = await extractor.extractImportSuggestions(errorMessage);
@@ -357,8 +351,7 @@ describe("ImportSuggestionExtractor", () => {
 
     describe("extractImportsFromDiagnostics", () => {
         it("should ignore 'set' assignment suggestions instead of extracting garbage paths", async () => {
-            // Regression: the greedy "Did you mean" fallback used to extract
-            // "to write 'set Foo" from this message.
+            // Text of an assignment hint is no "Did you mean" suggestion.
             const { paths } = await extractor.extractImportsFromDiagnostics([diag("This variable can only be modified with 'set'. Did you mean to write 'set Foo.Bar = 1'?")]);
 
             expect(paths).toEqual([]);
@@ -437,7 +430,6 @@ describe("ImportSuggestionExtractor", () => {
         });
 
         it("should not extract a path from a 'Did you mean' suggestion with trailing punctuation", async () => {
-            // Regression #130: this used to add "Economy.Shop" instead of "Economy"
             const { paths } = await extractor.extractImportsFromDiagnostics([diag("Unknown identifier `Shop`. Did you mean Economy.Shop.")]);
 
             expect(paths).toEqual([]);
@@ -454,9 +446,7 @@ describe("ImportSuggestionExtractor", () => {
             expect(paths).toEqual(["/Fortnite.com/Devices"]);
         });
 
-        // Placement reads these to tell a pinned import the compiler is
-        // reporting on from one that already resolves, so a path that arrives
-        // without its position is placed by the written order alone.
+        // Without its position a path is placed by the written order alone.
         it("reports the start position of every diagnostic that asked for a path", async () => {
             const { diagnosticPositionsByPath } = await extractor.extractImportsFromDiagnostics([
                 diag("Unknown identifier `button_device`. Did you forget to specify using { /Fortnite.com/Devices }", 12, 5),

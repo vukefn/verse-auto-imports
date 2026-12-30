@@ -9,17 +9,9 @@ import type { ProjectPathHandler } from "../project";
 import { RESOURCE_SCOPED } from "../utils";
 
 /**
- * Guard for two defects with one cause: settings access owned by nobody.
- *
- * No setting declared a scope, so a folder's value was ignored without error in
- * the multi-root workspace UEFN generates; and every write hardcoded
- * ConfigurationTarget.Global, so a workspace-level override permanently
- * shadowed every toggle - the toggle changed a value nothing read, which reads
- * to the user as a control that does nothing.
- *
- * Both are pinned at the entry points a user reaches, not at the settings
- * module beneath them: the module can be correct while the path that calls it
- * passes no resource, which is exactly what the reported defect was.
+ * A setting must be read for the folder of the file, and written to the level that
+ * already overrides it. Tested at the entry points a user reaches, because the
+ * settings module can be correct while its caller passes no resource.
  */
 
 const getConfiguration = vscode.workspace.getConfiguration as unknown as jest.Mock;
@@ -45,9 +37,8 @@ describe("every contributed setting declares a scope", () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "package.json"), "utf8"));
     const registered: Record<string, { scope?: string }> = manifest.contributes.configuration.properties;
 
-    // The whole read half of the defect is that an undeclared scope silently
-    // defaults to window, so this is the assertion that stops it recurring: a
-    // setting added without a scope fails here rather than shipping it again.
+    // An undeclared scope silently defaults to window, so a setting added without
+    // one fails here.
     it("names a scope on every one, so none defaults to window by accident", () => {
         const undeclared = Object.keys(registered).filter((key) => !registered[key].scope);
 
@@ -60,11 +51,8 @@ describe("every contributed setting declares a scope", () => {
         expect(used).toEqual(["resource", "window"]);
     });
 
-    // The write path decides whether a workspace folder may hold a setting from
-    // RESOURCE_SCOPED, because inspect() cannot tell it: a single-root
-    // workspace reports a folder value for window-scoped settings too, and
-    // update() rejects those. The manifest is the source of truth, so the two
-    // drifting apart is a thrown write at a user's keystroke - fail here first.
+    // The write path decides by RESOURCE_SCOPED whether a workspace folder may hold
+    // a setting, and the manifest is the source of truth.
     it("keeps RESOURCE_SCOPED in step with the scopes the manifest declares", () => {
         const declared = Object.keys(registered)
             .filter((key) => registered[key].scope === "resource")
@@ -102,9 +90,7 @@ describe("reads are scoped to the document they decide about", () => {
         expect(scopesAskedFor()).toContainEqual(vscode.Uri.file(DOCUMENT_PATH));
     });
 
-    // These four decide the text written into the user's file - the syntax, the
-    // ordering, the grouping and the spacing after the block. They are the
-    // reads a wrong scope corrupts a document with, so they matter most.
+    // These four decide the text written into the user's file.
     it.each([
         ["addImportsToDocument", (editor: ImportDocumentEditor, document: vscode.TextDocument) => editor.addImportsToDocument(document, ["using { /Fortnite.com/Devices }"])],
         ["organizeImports", (editor: ImportDocumentEditor, document: vscode.TextDocument) => editor.organizeImports(document, [])],
@@ -117,9 +103,8 @@ describe("reads are scoped to the document they decide about", () => {
         expect(scopesAskedFor()).toContainEqual(vscode.Uri.file(DOCUMENT_PATH));
     });
 
-    // The authoritative auto-import decision, per the comment on the
-    // onDidChangeDiagnostics listener: the debounce callback re-reads when its
-    // timer fires, and that read is the one that governs.
+    // The debounce callback reads the setting again when its timer fires, and that
+    // read decides.
     it("the debounce callback asks for the diagnosed document's configuration", async () => {
         jest.useFakeTimers();
         (vscode.languages.getDiagnostics as jest.Mock).mockReturnValue([{ message: "Unknown identifier `button_device`.", range: { start: { line: 7 } } }]);
@@ -165,10 +150,8 @@ describe("a toggle writes where the override already lives", () => {
         });
     });
 
-    // The reported defect: a team repo commits general.autoImport false in
-    // .vscode/settings.json, the user clicks the toggle, the write lands in
-    // user settings, the workspace value keeps winning, and the row still reads
-    // Disabled. Writing Global here is what made the control inert.
+    // A write to user settings below a workspace value would change nothing that
+    // the user sees.
     it("toggleAutoImport writes to the workspace, not over it into user settings", async () => {
         const config = overriddenAtWorkspace();
         const handler = new CommandsHandler({
@@ -197,9 +180,8 @@ describe("a toggle writes where the override already lives", () => {
     });
 });
 
-// One toggle had two implementations: the row wrote configuration itself
-// instead of invoking the command that already existed, and inverted a value
-// snapshotted when the menu opened rather than read at click time.
+// A row runs the command and does not write the setting itself, so that the value
+// is read at the click.
 describe("the status menu drives its toggles through the registered commands", () => {
     /** Every command id CommandsHandler registers, taken from the real registration. */
     function registeredCommandIds(): string[] {
@@ -236,9 +218,7 @@ describe("the status menu drives its toggles through the registered commands", (
         return config;
     }
 
-    // Each row's label paired with the command it must dispatch instead of
-    // writing. A row that writes its own copy is the defect; a row naming a
-    // command nothing registers is the way the fix silently rots.
+    // Each row's label paired with the command it must run.
     const DELEGATED_ROWS: Array<[string, string]> = [
         ["Auto Import", "verseAutoImports.toggleAutoImport"],
         ["Preserve Import Locations", "verseAutoImports.togglePreserveLocations"],
