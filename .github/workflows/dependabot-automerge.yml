@@ -8,7 +8,9 @@ permissions:
 
 jobs:
   automerge:
-    if: github.actor == 'dependabot[bot]'
+    # The author, not the actor: a push by a person to a Dependabot pull request
+    # must also get a new decision.
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
       - name: Fetch Dependabot metadata
@@ -17,28 +19,65 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      # Patch and minor updates merge automatically once required checks pass.
-      # Major updates stay open for the maintainer. So does each update that
-      # contains @vscode/vsce or changes .github/publish or publish.yml, because
-      # that code runs in the job that signs in to the Marketplace.
-      - name: Enable auto-merge for patch and minor updates
-        if: >-
-          steps.metadata.outputs.update-type != 'version-update:semver-major' &&
-          !contains(steps.metadata.outputs.dependency-names, '@vscode/vsce')
+      # This step holds the full list of what may merge without a person. It also
+      # runs when the metadata step failed: the list of updates is then empty, and
+      # a person merges. @vscode/vsce is not on the list because it builds the
+      # package that users install.
+      - name: Turn auto-merge on or off
+        if: ${{ !cancelled() }}
         run: |
-          # Each gh call that reads has an assignment of its own, so that a failed
-          # call stops the step.
-          files=$(gh pr diff "$PR_URL" --name-only)
-          if grep -qE '^\.github/(publish/|workflows/publish\.yml$)' <<< "$files"; then
-            echo "This update changes what the publish job runs, so a person merges it."
-            # An earlier push of this pull request can have turned it on.
-            enabled=$(gh pr view "$PR_URL" --json autoMergeRequest --jq '.autoMergeRequest != null')
-            if [ "$enabled" = true ]; then
-              gh pr merge --disable-auto "$PR_URL"
+          may_merge() {
+            # The action's update-type output leaves out an update of unknown type
+            # when another one is known, so each update is read on its own.
+            if ! jq -e 'length > 0 and all(.[]; .updateType == "version-update:semver-minor" or .updateType == "version-update:semver-patch")' <<< "$UPDATES" > /dev/null; then
+              echo "Not each update is minor or patch."
+              return 1
             fi
+
+            if [[ "$DEPENDENCY_NAMES" == *@vscode/vsce* ]]; then
+              echo "The update contains @vscode/vsce."
+              return 1
+            fi
+
+            # The metadata describes only the first commit. An amended commit keeps
+            # its author, so the committer must be GitHub too.
+            local others
+            if ! others=$(gh api --paginate "$PR_API/commits" --jq '.[] | select(.author.login != "dependabot[bot]" or .committer.login != "web-flow" or (.commit.verification.verified | not)) | .sha'); then
+              echo "The list of commits is not available."
+              return 1
+            fi
+            if [ -n "$others" ]; then
+              echo "Not each commit is a verified commit of Dependabot."
+              return 1
+            fi
+
+            local files
+            if ! files=$(gh api --paginate "$PR_API/files" --jq '.[] | .filename, (.previous_filename // empty)') || [ -z "$files" ]; then
+              echo "The list of changed files is not available."
+              return 1
+            fi
+            if grep -vxE 'package(-lock)?\.json' <<< "$files"; then
+              echo "The files above are not the root package.json or package-lock.json."
+              return 1
+            fi
+          }
+
+          if may_merge; then
+            gh pr merge --auto --squash --match-head-commit "$HEAD_SHA" "$PR_URL"
             exit 0
           fi
-          gh pr merge --auto --squash "$PR_URL"
+
+          echo "A person merges this update."
+          # An earlier push of this pull request can have turned auto-merge on. When
+          # that is not known, turn it off.
+          enabled=$(gh pr view "$PR_URL" --json autoMergeRequest --jq '.autoMergeRequest != null') || enabled=unknown
+          if [ "$enabled" != false ]; then
+            gh pr merge --disable-auto "$PR_URL"
+          fi
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
+          PR_API: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          UPDATES: ${{ steps.metadata.outputs.updated-dependencies-json }}
+          DEPENDENCY_NAMES: ${{ steps.metadata.outputs.dependency-names }}
