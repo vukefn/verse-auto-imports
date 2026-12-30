@@ -1,7 +1,8 @@
 import * as vscode from "vscode";
 import { logger, settingsFor } from "../utils";
 import { ImportPathConverter } from "./ImportPathConverter";
-import { LINE_SPLIT, scanConvertibleImports } from "./ImportScanner";
+import { scanConvertibleImports } from "./ImportScanner";
+import { LINE_SPLIT } from "./lineClassification";
 
 /**
  * The path-conversion lenses on a document's import lines, and the hover state that

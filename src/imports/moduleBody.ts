@@ -1,5 +1,6 @@
 import { findExplicitModuleDeclarations, ModuleDeclaration } from "../visibility/moduleDeclarations";
-import { allUsingPaths, classifyLines, LINE_SPLIT } from "./ImportScanner";
+import { allUsingPaths } from "./ImportScanner";
+import { classifyLines, LINE_SPLIT } from "./lineClassification";
 
 /** The body of a module, as a place for an import. */
 export interface ModuleBody {
