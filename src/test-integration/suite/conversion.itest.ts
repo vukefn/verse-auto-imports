@@ -121,8 +121,9 @@ describe("path conversion", () => {
         // VS Code's command does not resolve the hint, so the new path is not in the text yet.
         const [hint] = await hintsOf(document);
         const hover = (hint.tooltip as vscode.MarkdownString).value;
-        const [, link, args] = /\(command:([\w.]+)\?([^)]+)\)/.exec(hover)!;
-        await vscode.commands.executeCommand(link, ...(JSON.parse(decodeURIComponent(args)) as unknown[]));
+        // Read as VS Code opens a command link: Uri.parse decodes the query once, and the opener does it again.
+        const link = vscode.Uri.parse(/\((command:[^)]+)\)/.exec(hover)![1]);
+        await vscode.commands.executeCommand(link.path, ...(JSON.parse(decodeURIComponent(link.query)) as unknown[]));
         assert.strictEqual(document.lineAt(0).text, ABSOLUTE);
 
         const { command, arguments: hintArgs } = labelPart((await hintsOf(document))[0]).command!;

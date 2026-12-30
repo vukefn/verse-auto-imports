@@ -16,8 +16,12 @@ export function pathConversionCommand(document: vscode.TextDocument, { statement
 
 /** The hover text of a conversion: a link that runs it and, when it is known, the path that the import would become. */
 export function pathConversionHover({ title, command, arguments: args }: vscode.Command, path?: string): vscode.MarkdownString {
+    // Encoded twice, because VS Code decodes the arguments of a command link twice, and
+    // the URI in them has escapes of its own, such as the one for "#" in a folder name.
     // encodeURIComponent keeps parentheses, and one of them can end a Markdown link.
-    const encodedArgs = encodeURIComponent(JSON.stringify(args)).replace(/\(/g, "%28").replace(/\)/g, "%29");
+    const encodedArgs = encodeURIComponent(encodeURIComponent(JSON.stringify(args)))
+        .replace(/\(/g, "%28")
+        .replace(/\)/g, "%29");
     const hover = new vscode.MarkdownString(`[${title}](command:${command}?${encodedArgs})`);
     hover.isTrusted = { enabledCommands: [command] };
     return path === undefined ? hover : hover.appendCodeblock(path, "verse");

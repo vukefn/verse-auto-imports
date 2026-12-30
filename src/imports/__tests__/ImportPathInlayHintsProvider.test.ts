@@ -170,12 +170,12 @@ describe("the hover text of a hint", () => {
     });
 
     it("can run its own command only, with the arguments of the import", () => {
-        const statement = `${RELATIVE} # a) "note" (b`;
+        const statement = `${RELATIVE} # a) "note" (b 50%25`;
         const { value, isTrusted } = hintOf(statement, undefined).hover;
 
         expect(isTrusted).toEqual({ enabledCommands: ["verseAutoImports.convertToAbsolutePath"] });
         const args = /\?([^()\s]+)\)$/.exec(value)![1];
-        expect(JSON.parse(decodeURIComponent(args))).toEqual([documentWith(statement).uri.toString(), statement, 0]);
+        expect(JSON.parse(decodeURIComponent(decodeURIComponent(args)))).toEqual([documentWith(statement).uri.toString(), statement, 0]);
     });
 });
 
