@@ -10,6 +10,12 @@ Where an entry resolves a tracked issue, it ends with a `[#N]` reference linked 
 
 Pending changes are kept as one file per change under [changelog.d/](changelog.d/) and assembled here at release.
 
+## [0.14.2] - 2026-12-30
+
+### Changed
+
+- **Startup**: the extension now starts faster when you open a Verse file ([#591])
+
 ## [0.14.1] - 2026-12-30
 
 ### Changed
@@ -540,7 +546,8 @@ See [GitHub Releases](https://github.com/VukeFN/verse-auto-imports/releases) for
 
 <!-- Version comparisons. The chain starts at 0.6.0: no v0.4.x or v0.5.x tags exist. -->
 
-[Unreleased]: https://github.com/vukefn/verse-auto-imports/compare/v0.14.1...HEAD
+[Unreleased]: https://github.com/vukefn/verse-auto-imports/compare/v0.14.2...HEAD
+[0.14.2]: https://github.com/vukefn/verse-auto-imports/compare/v0.14.1...v0.14.2
 [0.14.1]: https://github.com/vukefn/verse-auto-imports/compare/v0.14.0...v0.14.1
 [0.14.0]: https://github.com/vukefn/verse-auto-imports/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/vukefn/verse-auto-imports/compare/v0.12.0...v0.13.0
@@ -579,6 +586,7 @@ See [GitHub Releases](https://github.com/VukeFN/verse-auto-imports/releases) for
 [#583]: https://github.com/VukeFN/verse-auto-imports/issues/583
 [#585]: https://github.com/VukeFN/verse-auto-imports/issues/585
 [#586]: https://github.com/VukeFN/verse-auto-imports/issues/586
+[#591]: https://github.com/VukeFN/verse-auto-imports/issues/591
 [#361]: https://github.com/VukeFN/verse-auto-imports/issues/361
 [#362]: https://github.com/VukeFN/verse-auto-imports/issues/362
 [#365]: https://github.com/VukeFN/verse-auto-imports/issues/365
