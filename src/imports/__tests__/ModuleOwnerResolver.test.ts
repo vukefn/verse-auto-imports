@@ -219,6 +219,16 @@ describe("imports of an unknown member, for which the compiler names one module 
         expect(await inBulk()).toEqual([ECON]);
     });
 
+    it.each([
+        ["leaves out a class", vscode.SymbolKind.Class, []],
+        ["keeps a module", vscode.SymbolKind.Module, [`${SHOP}/till`]],
+    ])("%s that defines it as an extension method", async (_case, kind, others) => {
+        const answers: Record<string, unknown[]> = { "operator'.GetGold'": [{ name: methodOf(ECON) }, { name: methodOf(`${SHOP}/till`) }], till: [{ name: `(${SHOP}:)till`, kind }] };
+        executeCommand.mockImplementation(async (_command: string, name: string) => answers[name] ?? []);
+
+        expect((await suggest()).map(({ modulePath }) => modulePath)).toEqual([ECON, ...others]);
+    });
+
     it("imports the stated module when the server gives no answer", async () => {
         executeCommand.mockRejectedValue(new Error("no provider"));
 

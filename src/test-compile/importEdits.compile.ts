@@ -164,9 +164,12 @@ const CASES: ImportEditCase[] = [
         otherFiles: { "ShopUI/shop_panel.verse": lines("shop_panel<public> := class:", "    Title<public>:int = 1") },
     },
     {
-        name: "member that one module defines, and a class of another module too",
+        name: "member that one module defines, and two classes of another module too",
         main: lines("using { /Verse.org/Simulation }", "", "Read(A:agent):int = A.GetGold()"),
-        otherFiles: { "Econ/gold.verse": GET_GOLD, "Shop/till.verse": lines("till<public> := class:", "    GetGold<public>():int = 2") },
+        otherFiles: {
+            "Econ/gold.verse": GET_GOLD,
+            "Shop/till.verse": lines("till<public> := class:", "    GetGold<public>():int = 2", "vault<public> := class:", "    (T:till).GetGold<public>():int = 3"),
+        },
     },
 ];
 

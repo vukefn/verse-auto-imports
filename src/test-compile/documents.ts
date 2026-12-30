@@ -2,7 +2,7 @@ import * as fs from "fs";
 import * as path from "path";
 import * as vscode from "vscode";
 import { VerseProject } from "./verseProject";
-import { CompileError } from "./verseServer";
+import { CompileError, VerseSymbol } from "./verseServer";
 
 /** A document of VS Code over a text that can change: `currentText` is asked again at each read. */
 export function documentOver(uri: vscode.Uri, currentText: () => string): vscode.TextDocument {
@@ -22,6 +22,11 @@ export function documentOver(uri: vscode.Uri, currentText: () => string): vscode
 /** The diagnostic that VS Code shows for an error of the compiler. */
 export function toDiagnostic({ code, message, range }: CompileError): vscode.Diagnostic {
     return { code, message, range, severity: vscode.DiagnosticSeverity.Error } as vscode.Diagnostic;
+}
+
+/** The symbol that VS Code gives for one of the server, whose kinds it counts from zero. */
+export function toSymbolInformation({ name, kind }: VerseSymbol): vscode.SymbolInformation {
+    return { name, kind: kind - 1 } as vscode.SymbolInformation;
 }
 
 /** A function that gives the offset in `text` of a position. */

@@ -5,7 +5,7 @@ import { CommandsDependencies, CommandsHandler } from "../commands/CommandsHandl
 import { DiagnosticsHandler } from "../diagnostics/DiagnosticsHandler";
 import { ImportCodeActionProvider, ImportHandler } from "../imports";
 import { QualifiedNameReplacement } from "../types";
-import { applyTextEdits, documentOver, filesBelowFolder, toDiagnostic } from "./documents";
+import { applyTextEdits, documentOver, filesBelowFolder, toDiagnostic, toSymbolInformation } from "./documents";
 import { CompileResult } from "./verseCompiler";
 
 /** The project around an edited file. Paths are relative to its `Content` folder. */
@@ -116,7 +116,7 @@ function answerLookups(): void {
         if (!symbols) {
             throw new Error(`The compile did not record an answer for ${command} ${name}`);
         }
-        return symbols;
+        return symbols.map(toSymbolInformation);
     });
     jest.mocked(vscode.workspace.findFiles).mockImplementation(async (pattern) => {
         const { files, contentFolder } = project();
