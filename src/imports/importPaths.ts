@@ -57,6 +57,13 @@ export function referenceSegments(reference: string): { text: string; offset: nu
     return splitOutsideQuotes(reference, ".").map(({ text, offset }) => ({ text: text.trim(), offset: offset + text.search(/\S|$/) }));
 }
 
+/** Whether the last segments of an absolute path are the ones that a relative reference names. */
+export function endsInReference(path: string, reference: string): boolean {
+    const names = referenceSegments(reference).map(({ text }) => text);
+    const tail = pathSegments(path).slice(-names.length);
+    return names.length === tail.length && names.every((name, i) => name === tail[i]);
+}
+
 /**
  * The absolute path of the definition that a hover text of the compiler shows,
  * or null when the text shows no definition of a module's scope.

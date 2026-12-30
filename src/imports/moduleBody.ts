@@ -1,5 +1,5 @@
 import { findExplicitModuleDeclarations, ModuleDeclaration } from "../visibility/moduleDeclarations";
-import { allUsingPaths, ScannedImport, scanModuleImports } from "./ImportScanner";
+import { allUsingPaths } from "./ImportScanner";
 import { classifyLines, LINE_SPLIT } from "./lineClassification";
 
 /** The body of a module, as a place for an import. */
@@ -45,35 +45,6 @@ export function findModuleBody(text: string, chain: readonly string[]): ModuleBo
     const end = classifications.findIndex(({ kind }, line) => line > firstMember && kind === "code" && indentAt(lines[line]).length < indent.length);
     const body = lines.slice(firstMember, end === -1 ? undefined : end);
     return { firstLine, indent, importedPaths: new Set(allUsingPaths(ownLines(body, indent))) };
-}
-
-/**
- * The module imports that apply to the lines from `firstLine` to `lastLine`,
- * 0-based: those of the file, and those of each module body around the lines.
- */
-export function moduleImportsAround(text: string, firstLine: number, lastLine: number): ScannedImport[] {
-    const lines = text.split(LINE_SPLIT);
-    const isCode = classifyLines(lines).map(({ kind }) => kind === "code");
-    const moduleHeads = new Set(findExplicitModuleDeclarations(text).map(({ line }) => line - 1));
-    const indents = lines.map((line) => indentAt(line).length);
-
-    const imports = scanModuleImports(lines);
-    let indent = Math.min(...indents.filter((_, line) => isCode[line] && line >= firstLine && line <= lastLine));
-    for (let head = firstLine - 1; head >= 0 && indent > 0; head--) {
-        if (!isCode[head] || indents[head] >= indent) {
-            continue;
-        }
-        indent = indents[head];
-        if (moduleHeads.has(head)) {
-            const end = lines.findIndex((_, line) => line > head && isCode[line] && indents[line] <= indents[head]);
-            const members = indentAt(lines[isCode.indexOf(true, head + 1)]);
-            // The scan reads only column 0, so the body moves there, and the other
-            // lines stay as empty ones to keep the line numbers.
-            const isInBody = (line: number) => line > head && (end === -1 || line < end) && lines[line].startsWith(members);
-            imports.push(...scanModuleImports(lines.map((line, i) => (isInBody(i) ? line.slice(members.length) : ""))));
-        }
-    }
-    return imports;
 }
 
 /**

@@ -1,6 +1,6 @@
 import * as vscode from "vscode";
+import { CompileTracker } from "../CompileTracker";
 import { scanModuleImports } from "../ImportScanner";
-import { moduleImportsAround } from "../moduleBody";
 import { resolveRelativeImports } from "../relativeImports";
 
 const hover = () => vscode.commands.executeCommand as jest.Mock;
@@ -15,8 +15,11 @@ function defineModules(text: string, modules: Record<string, string>): void {
     });
 }
 
-async function resolve(text: string, imports = scanModuleImports(text.split("\n"))): Promise<string[]> {
-    const result = resolveRelativeImports({ uri: vscode.Uri.file("C:/Project/Content/a.verse"), getText: () => text } as unknown as vscode.TextDocument, imports);
+async function resolve(text: string, { edited = text, tracker = { isCurrent: () => true } as CompileTracker } = {}): Promise<string[]> {
+    let now = text;
+    const document = { uri: vscode.Uri.file("C:/Project/Content/a.verse"), getText: () => now } as unknown as vscode.TextDocument;
+    const result = resolveRelativeImports(document, scanModuleImports(text.split("\n")), tracker);
+    now = edited;
     await jest.advanceTimersByTimeAsync(60_000);
     return result;
 }
@@ -45,11 +48,34 @@ describe("resolveRelativeImports", () => {
         expect(await resolve(text)).toContain("/P/Systems/Math");
     });
 
-    it("finds an import in a module body", async () => {
-        const text = "Shop := module:\n    using { Systems.Math }\n    A:int = 1\n";
-        defineModules(text, { Math: "/P/Systems" });
+    it("keeps the answer when the import is cut right after the call", async () => {
+        const text = "using { Math }\n";
+        defineModules(text, { Math: "/P" });
 
-        expect(await resolve(text, moduleImportsAround(text, 2, 2))).toEqual(["/P/Systems/Math"]);
+        expect(await resolve(text, { edited: "" })).toEqual(["/P/Math"]);
+    });
+
+    it("waits for the compile of the last edit", async () => {
+        const text = "using { Math }\n";
+        defineModules(text, { Math: "/P/Old" });
+        const whenCompiled = jest.fn(async () => defineModules(text, { Math: "/P/New" }));
+
+        expect(await resolve(text, { tracker: { isCurrent: () => false, whenCompiled } as unknown as CompileTracker })).toEqual(["/P/New/Math"]);
+    });
+
+    it("drops an answer about another module than the import names", async () => {
+        const text = "using { B.Math }\n";
+        defineModules(text, { Math: "/P/A" });
+
+        expect(await resolve(text)).toEqual([]);
+    });
+
+    it("waits longer while the first compile of the server still runs", async () => {
+        const text = "using { Math }\n";
+        hover().mockResolvedValue([]);
+        setTimeout(() => defineModules(text, { Math: "/P" }), 25_000);
+
+        expect(await resolve(text)).toEqual(["/P/Math"]);
     });
 
     it("leaves out an ambiguous import, and one without an answer", async () => {

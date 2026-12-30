@@ -3,8 +3,8 @@ import * as vscode from "vscode";
 import { logger } from "../utils";
 import { ImportSuggestion } from "../types";
 import { namesSameImportedModule } from "./importPaths";
-import { ScannedImport } from "./ImportScanner";
-import { moduleImportsAround } from "./moduleBody";
+import { ScannedImport, scanModuleImports } from "./ImportScanner";
+import { LINE_SPLIT } from "./lineClassification";
 import { LOOKUP_LIMIT_MS } from "./SymbolLookup";
 
 /** Marks the copied text on the clipboard. Its value is the id of the copy. */
@@ -26,7 +26,7 @@ interface PasteLanguages {
 
 interface Copy {
     id: string;
-    /** The absolute paths that the source file imported for the copied code. */
+    /** The absolute paths that the source file imported at the time of the copy. */
     absoluteImports: string[];
     /** The modules that the relative imports mean. Never rejects. */
     relativeImports: Promise<string[]>;
@@ -99,9 +99,8 @@ export class PastedCode implements vscode.Disposable, PasteProvider {
         }
     }
 
-    prepareDocumentPaste(document: vscode.TextDocument, ranges: readonly vscode.Range[], dataTransfer: vscode.DataTransfer): void {
-        const text = document.getText();
-        const imports = ranges.flatMap(({ start, end }) => moduleImportsAround(text, start.line, end.line));
+    prepareDocumentPaste(document: vscode.TextDocument, _ranges: readonly vscode.Range[], dataTransfer: vscode.DataTransfer): void {
+        const imports = scanModuleImports(document.getText().split(LINE_SPLIT));
         if (imports.length === 0) {
             return;
         }
@@ -159,8 +158,7 @@ export class PastedCode implements vscode.Disposable, PasteProvider {
         // cancelled it.
         const expected = this.expectedPastes.get(key);
         this.expectedPastes.delete(key);
-        const texts = changes.map(({ text }) => withoutSpace(text));
-        const isPaste = expected !== undefined && texts.some((text) => text !== "") && texts.every((text) => expected.text.includes(text));
+        const isPaste = expected !== undefined && isWrittenBy(changes, expected.text);
 
         // The changes of one event are listed from the bottom up, so each one can
         // be read as if it came after those before it.
@@ -179,19 +177,19 @@ export class PastedCode implements vscode.Disposable, PasteProvider {
     }
 
     /**
-     * The suggestions for a name at `offset`, with `isFromPasteSource` on the one
+     * The suggestions for the name between two offsets, with `isFromPasteSource` on the one
      * whose module the source file of the pasted code imports. Unchanged when the
-     * name is in no pasted code, when that file imports none or several of the
+     * name is not all pasted text, when that file imports none or several of the
      * modules, and when a configured mapping decides.
      */
-    async markSourceModule(suggestions: ImportSuggestion[], uri: vscode.Uri, offset: number): Promise<ImportSuggestion[]> {
+    async markSourceModule(suggestions: ImportSuggestion[], uri: vscode.Uri, name: { start: number; end: number }): Promise<ImportSuggestion[]> {
         if (suggestions.length < 2 || suggestions.some(({ isConfigured }) => isConfigured)) {
             return suggestions;
         }
         // The last one, because a paste inside pasted code is the newer one.
         const region = this.regions
             .get(uri.toString())
-            ?.filter(({ start, end }) => start <= offset && offset < end)
+            ?.filter(({ start, end }) => start <= name.start && name.end <= end)
             .pop();
         if (!region) {
             return suggestions;
@@ -224,6 +222,15 @@ export class PastedCode implements vscode.Disposable, PasteProvider {
         this.regions.clear();
         this.lastCopy = undefined;
     }
+}
+
+/**
+ * Whether the changes write all of the copied text: each of them, or together,
+ * because VS Code can give one line of the text to each cursor.
+ */
+function isWrittenBy(changes: readonly ContentChange[], copied: string): boolean {
+    const texts = changes.map(({ text }) => withoutSpace(text));
+    return copied !== "" && (texts.every((text) => text === copied) || texts.reverse().join("") === copied);
 }
 
 /** VS Code can change the indentation and the line endings of the text that it pastes. */

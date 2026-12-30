@@ -1,11 +1,11 @@
 import * as vscode from "vscode";
 import { logger } from "../utils";
 import { ProjectPathHandler } from "../project";
-import { askCompiler, CompilerAnswer, CompilerError, compilerErrors, ERROR_AMBIGUOUS, ERROR_NOT_A_MODULE, isBlocking, isCompilerAvailable, isDecided } from "./compilerAnswers";
+import { askCompiler, CompilerAnswer, CompilerError, ERROR_AMBIGUOUS, ERROR_NOT_A_MODULE, isBlocking, isCompilerAvailable, isDecided, lookupTimeout } from "./compilerAnswers";
 import { CompileTracker } from "./CompileTracker";
 import { editFailureReason } from "./EditOutcome";
 import { ImportFormatter } from "./ImportFormatter";
-import { contentPlace, definitionPathsIn, firstUnlexableSegment, isEpicPath, isInProject, nameInPath, namesSameModule, pathSegments, referenceSegments } from "./importPaths";
+import { contentPlace, definitionPathsIn, endsInReference, firstUnlexableSegment, isEpicPath, isInProject, nameInPath, namesSameModule, referenceSegments } from "./importPaths";
 import { ConvertibleImport, scanConvertibleImports } from "./ImportScanner";
 import { LINE_SPLIT } from "./lineClassification";
 import { scanModuleAliases } from "./moduleAliases";
@@ -67,12 +67,6 @@ interface LineReplacement {
     to: string;
     line?: number;
 }
-
-/** How long an import may stay unanswered in a document that the server already compiled. */
-const ABSOLUTE_LOOKUP_TIMEOUT_MS = 3_000;
-
-/** The same for a document that it may not have compiled yet, as after the start of VS Code. */
-const FIRST_COMPILE_TIMEOUT_MS = 30_000;
 
 /** How long an answer that can be one of an older compile may take to become another one. */
 const SECOND_LOOK_TIMEOUT_MS = 3_000;
@@ -207,13 +201,7 @@ export class ImportPathConverter implements vscode.Disposable {
         const place = await this.placeOf(document.uri);
         const readFiles = () => this.meaningsNow(document, relative, place);
         const positions = () => this.positionsOf(document, relative);
-        // A name that reaches nothing has an error, so silence without any error
-        // means that the server is still starting.
-        let hasCompiled = false;
-        const timeoutMs = () => {
-            hasCompiled ||= compilerErrors(document.uri).length > 0;
-            return hasCompiled ? ABSOLUTE_LOOKUP_TIMEOUT_MS : FIRST_COMPILE_TIMEOUT_MS;
-        };
+        const timeoutMs = lookupTimeout(document.uri);
         const isGone = ({ statement, line }: ConvertibleImport) => this.lineOf(document, statement, line) === -1;
         let answers = await askCompiler(document, positions, (all) => all.every((answer, i) => isDecided(answer) || isGone(relative[i])), timeoutMs);
 
@@ -223,7 +211,7 @@ export class ImportPathConverter implements vscode.Disposable {
         const doubtOf = (form: AbsolutePaths, i: number): ImportConversionResult["doubt"] => {
             const meaning = meanings[i];
             if (typeof place === "string" || (meaning && isOfOtherPlugin(form, meaning, place))) {
-                return this.compileTracker.isCurrent() && this.endsInReference(form.paths[0], relative[i].statement) ? undefined : "unchecked";
+                return this.compileTracker.isCurrent() && endsInReference(form.paths[0], this.extractPathFromImport(relative[i].statement)) ? undefined : "unchecked";
             }
             if (!meaning) return "unchecked";
             return agrees(form, meaning, place) ? undefined : "outdated";
@@ -274,13 +262,6 @@ export class ImportPathConverter implements vscode.Disposable {
         if (typeof place === "string") return imports.map(() => undefined);
         const references = () => imports.map(({ statement, line }) => ({ reference: this.extractPathFromImport(statement), line: this.lineOf(document, statement, line) }));
         return presentMeanings(document, references, place.scopePath, place.project, new SymbolLookup(SYMBOL_LOOKUP_LIMIT_MS));
-    }
-
-    /** Whether the last segments of an absolute path are the ones that a relative import names. */
-    private endsInReference(path: string, importStatement: string): boolean {
-        const names = referenceSegments(this.extractPathFromImport(importStatement)).map(({ text }) => text);
-        const tail = pathSegments(path).slice(-names.length);
-        return names.length === tail.length && names.every((name, i) => name === tail[i]);
     }
 
     /** The paths a relative import can mean by the compiler's answer, or why there is none to write. */

@@ -52,7 +52,12 @@ export class ImportHandler {
      */
     async suggestImportsFor({ message, range }: vscode.Diagnostic, document: vscode.TextDocument, symbols?: SymbolLookup): Promise<ImportSuggestion[]> {
         const suggestions = await this.extractImportSuggestions(message, document, symbols);
-        return this.pastedCode && suggestions.length > 1 ? this.pastedCode.markSourceModule(suggestions, document.uri, document.offsetAt(range.start)) : suggestions;
+        if (!this.pastedCode || suggestions.length < 2) {
+            return suggestions;
+        }
+        const start = document.offsetAt(range.start);
+        const [name] = /^\w*/.exec(document.getText().slice(start))!;
+        return this.pastedCode.markSourceModule(suggestions, document.uri, { start, end: start + name.length });
     }
 
     /** @param resource The document the message was reported on. */

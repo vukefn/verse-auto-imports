@@ -55,10 +55,10 @@ class FakeDataTransfer {
     }
 }
 
-function copy(pastedCode: PastedCode, source: FakeDocument, text = COPIED, line = 0): FakeDataTransfer {
+function copy(pastedCode: PastedCode, source: FakeDocument, text = COPIED): FakeDataTransfer {
     const clipboard = new FakeDataTransfer();
     clipboard.set("text/plain", new vscode.DataTransferItem(text));
-    pastedCode.prepareDocumentPaste(source.asDocument, [new vscode.Range(new vscode.Position(line, 0), new vscode.Position(line, 0))], clipboard.asDataTransfer);
+    pastedCode.prepareDocumentPaste(source.asDocument, [], clipboard.asDataTransfer);
     return clipboard;
 }
 
@@ -141,6 +141,21 @@ describe("PastedCode", () => {
         expect(await marked()).toEqual([]);
     });
 
+    it("does not take typed text for a paste that was cancelled", async () => {
+        const clipboard = copy(pastedCode, new FakeDocument("source.verse", `using { ${EPIC} }\n`));
+        await paste(pastedCode, target, clipboard, "vector3");
+
+        expect(await marked()).toEqual([]);
+    });
+
+    it("leaves a pasted name that the user completes to the user", async () => {
+        const source = new FakeDocument("source.verse", `using { ${EPIC} }\n`);
+        await paste(pastedCode, target, copy(pastedCode, source, "vec"), "vec");
+        target.replace(target.getText().length, 0, "tor3");
+
+        expect(await marked()).toEqual([]);
+    });
+
     it("knows the paste when VS Code changed its indentation", async () => {
         await paste(pastedCode, target, copy(pastedCode, new FakeDocument("source.verse", `using { ${EPIC} }\n`)), COPIED.trimStart());
 
@@ -208,13 +223,6 @@ describe("PastedCode", () => {
         expect(await marked()).toEqual([EPIC]);
     });
 
-    it("uses the imports of the module body that the code was copied from", async () => {
-        const source = `Shop := module:\n    using { ${EPIC} }\n    Copied:int = 1\nBank := module:\n    using { ${VERSE} }\n`;
-        await paste(pastedCode, target, copy(pastedCode, new FakeDocument("source.verse", source), COPIED, 2));
-
-        expect(await marked()).toEqual([EPIC]);
-    });
-
     it("knows a paste of one line for each cursor, also with a blank line", async () => {
         const text = "A:int = 1\n\nB:vector3 = vector3{}";
         const clipboard = copy(pastedCode, new FakeDocument("source.verse", `using { ${EPIC} }\n`), text);
@@ -230,7 +238,8 @@ describe("PastedCode", () => {
         await paste(pastedCode, target, copy(pastedCode, new FakeDocument("source.verse", `using { ${EPIC} }\n`)));
         const suggestions = [{ isConfigured: true, absolutePath: VERSE }, { absolutePath: EPIC }] as ImportSuggestion[];
 
-        expect(await pastedCode.markSourceModule(suggestions, target.uri, target.getText().lastIndexOf("vector3"))).toBe(suggestions);
+        const name = target.getText().lastIndexOf("vector3");
+        expect(await pastedCode.markSourceModule(suggestions, target.uri, { start: name, end: name + 7 })).toBe(suggestions);
     });
 
     it("offers the module of the source file as the first and preferred quick fix", async () => {

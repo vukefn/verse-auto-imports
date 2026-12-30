@@ -11,6 +11,12 @@ const FIRST_ANSWER_TIMEOUT_MS = 30_000;
 /** The form of the compiler's error codes. Its errors name no source, so only the code tells them from those of another extension. */
 const COMPILER_CODE = /^\d{4}$/;
 
+/** How long an import may stay unanswered in a document that the server already compiled. */
+const LOOKUP_TIMEOUT_MS = 3_000;
+
+/** The same for a document that it may not have compiled yet, as after the start of VS Code. */
+const FIRST_COMPILE_TIMEOUT_MS = 30_000;
+
 /** The compiler's codes for the errors about an import. */
 export const ERROR_AMBIGUOUS = "3588";
 export const ERROR_NOT_A_MODULE = "3614";
@@ -62,6 +68,17 @@ export function isBlocking({ code }: CompilerError): boolean {
 /** Whether the compiler has said anything about an import. */
 export function isDecided({ path, errors }: CompilerAnswer): boolean {
     return path !== null || errors.some(isBlocking);
+}
+
+/** The limit for `askCompiler` about the imports of a document, longer until the server has compiled it. */
+export function lookupTimeout(uri: vscode.Uri): () => number {
+    // A name that reaches nothing has an error, so silence without any error
+    // means that the server is still starting.
+    let hasCompiled = false;
+    return () => {
+        hasCompiled ||= compilerErrors(uri).length > 0;
+        return hasCompiled ? LOOKUP_TIMEOUT_MS : FIRST_COMPILE_TIMEOUT_MS;
+    };
 }
 
 /** Whether the extension that the answers come from is installed and enabled. */

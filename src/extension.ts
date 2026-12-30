@@ -3,6 +3,7 @@ import { logger, collectEnvironment, formatHostSummary, readSessionState, settin
 import { DiagnosticsHandler } from "./diagnostics";
 import {
     ImportHandler,
+    CompileTracker,
     PastedCode,
     ImportPathConverter,
     ImportCodeActionProvider,
@@ -44,8 +45,9 @@ export function activate(context: vscode.ExtensionContext) {
     const projectPathHandler = new ProjectPathHandler();
     const statusBarHandler = new StatusBarHandler();
     const importPathConverter = new ImportPathConverter(projectPathHandler);
-    const pastedCode = new PastedCode(resolveRelativeImports);
-    context.subscriptions.push(importPathConverter, pastedCode);
+    const compileTracker = new CompileTracker();
+    const pastedCode = new PastedCode((document, imports) => resolveRelativeImports(document, imports, compileTracker));
+    context.subscriptions.push(compileTracker, importPathConverter, pastedCode);
     const importHandler = new ImportHandler(pastedCode);
     const diagnosticsHandler = new DiagnosticsHandler(importHandler, (uri) => statusBarHandler.isSnoozeActive() || !DiagnosticsHandler.isStillEditable(uri));
     const importCodeLensProvider = new ImportCodeLensProvider(importPathConverter);
