@@ -1,7 +1,7 @@
 import * as vscode from "vscode";
 import { logger } from "../utils";
 import { ProjectPathHandler } from "../project";
-import { askCompiler, CompilerAnswer, CompilerError, compilerErrors, isCompilerAvailable } from "./compilerAnswers";
+import { askCompiler, CompilerAnswer, CompilerError, compilerErrors, ERROR_AMBIGUOUS, ERROR_NOT_A_MODULE, isBlocking, isCompilerAvailable, isDecided } from "./compilerAnswers";
 import { CompileTracker } from "./CompileTracker";
 import { editFailureReason } from "./EditOutcome";
 import { ImportFormatter } from "./ImportFormatter";
@@ -67,12 +67,6 @@ interface LineReplacement {
     to: string;
     line?: number;
 }
-
-/** The compiler's codes for the errors that a conversion reads. */
-const ERROR_AMBIGUOUS = "3588";
-const ERROR_NOT_A_MODULE = "3614";
-/** The module is not visible from here. Its path is right all the same. */
-const ERROR_INACCESSIBLE = "3593";
 
 /** How long an import may stay unanswered in a document that the server already compiled. */
 const ABSOLUTE_LOOKUP_TIMEOUT_MS = 3_000;
@@ -273,13 +267,6 @@ export class ImportPathConverter implements vscode.Disposable {
             });
         });
         return report;
-    }
-
-    /** The absolute paths of the document's relative imports, without those that are ambiguous or have no answer. */
-    async resolveRelativeImports(document: vscode.TextDocument): Promise<string[]> {
-        if (!this.isAvailable()) return [];
-        const { conversions } = await this.inTurn(document, () => this.convertToFullPath(document));
-        return conversions.filter(({ isAmbiguous }) => !isAmbiguous).map(({ convertedImport }) => this.extractPathFromImport(convertedImport));
     }
 
     /** What relative imports mean in the present files, each undefined when that cannot be told. */
@@ -560,16 +547,6 @@ function obstacleTo(reference: string, target: string, meanings: PresentMeanings
     if (!modules.some((module) => module.isDeclared && isTarget(module))) return `No module was found at ${target}.`;
     if (modules.length > 1) return secondMeaning(reference, (modules.find((module) => !isTarget(module)) ?? modules[0]).path);
     return others.length > 0 ? secondMeaning(referenceSegments(reference)[0].text, others[0]) : undefined;
-}
-
-/** Whether an error says that an import does not reach its module. */
-function isBlocking({ code }: CompilerError): boolean {
-    return code !== ERROR_INACCESSIBLE;
-}
-
-/** Whether the compiler has said anything about an import. */
-function isDecided({ path, errors }: CompilerAnswer): boolean {
-    return path !== null || errors.some(isBlocking);
 }
 
 function compilerSays({ message }: CompilerError): string {

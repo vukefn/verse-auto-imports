@@ -3,6 +3,7 @@
 export { ImportHandler } from "./ImportHandler";
 export { editFailureReason, type EditFailure } from "./EditOutcome";
 export { PastedCode } from "./PastedCode";
+export { resolveRelativeImports } from "./relativeImports";
 export { SymbolLookup } from "./SymbolLookup";
 export { readUnchanged } from "./readUnchanged";
 export { isAskingCompiler } from "./compilerAnswers";

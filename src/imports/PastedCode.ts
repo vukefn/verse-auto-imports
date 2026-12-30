@@ -27,15 +27,18 @@ interface PasteLanguages {
 interface Copy {
     id: string;
     document: vscode.TextDocument;
+    version: number;
     /** The absolute paths that the document imported at the time of the copy. */
     absoluteImports: string[];
+    /** The modules that its relative imports mean. Never rejects. */
+    relativeImports: Promise<string[]>;
 }
 
-/** Pasted text in a document, in offsets, and the modules that its source file imports. */
+/** Pasted text in a document, in offsets, and the copy that it came from. */
 interface PastedRegion {
     start: number;
     end: number;
-    modules: Promise<string[]>;
+    copy: Copy;
 }
 
 type ContentChange = Pick<vscode.TextDocumentContentChangeEvent, "rangeOffset" | "rangeLength" | "text">;
@@ -71,13 +74,17 @@ export function spanAfter<T extends { start: number; end: number }>(span: T, { r
 export class PastedCode implements vscode.Disposable, PasteProvider {
     private lastCopy: Copy | undefined;
     /** The paste that VS Code is about to write, by document. */
-    private readonly expectedPastes = new Map<string, { text: string; modules: Promise<string[]> }>();
+    private readonly expectedPastes = new Map<string, { text: string; copy: Copy }>();
     private readonly regions = new Map<string, PastedRegion[]>();
     private readonly subscriptions: vscode.Disposable[];
+    private readonly resolvedLate = new vscode.EventEmitter<vscode.Uri>();
+    /** Fires for a document whose suggestions can be different now, because the lookup of the source file's imports ended after they were given. */
+    readonly onDidResolveLate = this.resolvedLate.event;
 
     /** @param resolveRelativeImports The absolute paths of the relative imports of a document, without those that are not certain. */
     constructor(private readonly resolveRelativeImports: (document: vscode.TextDocument) => Promise<string[]>) {
         this.subscriptions = [
+            this.resolvedLate,
             vscode.workspace.onDidChangeTextDocument(({ document, contentChanges }) => this.followChanges(document.uri.toString(), contentChanges)),
             vscode.workspace.onDidCloseTextDocument(({ uri }) => {
                 this.expectedPastes.delete(uri.toString());
@@ -107,7 +114,11 @@ export class PastedCode implements vscode.Disposable, PasteProvider {
         if (paths.length === 0) {
             return;
         }
-        this.lastCopy = { id: randomUUID(), document, absoluteImports: paths.filter((path) => path.startsWith("/")) };
+        const { version } = document;
+        const previous = this.lastCopy;
+        // Asked now, because the source file can be cut or closed before the paste.
+        const relativeImports = previous?.document === document && previous.version === version ? previous.relativeImports : this.lookUpRelativeImports(document);
+        this.lastCopy = { id: randomUUID(), document, version, absoluteImports: paths.filter((path) => path.startsWith("/")), relativeImports };
         dataTransfer.set(COPY_MIME_TYPE, new vscode.DataTransferItem(this.lastCopy.id));
     }
 
@@ -122,17 +133,17 @@ export class PastedCode implements vscode.Disposable, PasteProvider {
         const [id, text] = await Promise.all([COPY_MIME_TYPE, "text/plain"].map((type) => dataTransfer.get(type)?.asString()));
         const copy = this.lastCopy;
         if (copy && id === copy.id && text && !token.isCancellationRequested) {
-            this.expectedPastes.set(document.uri.toString(), { text: withoutSpace(text), modules: this.modulesOf(copy) });
+            this.expectedPastes.set(document.uri.toString(), { text: withoutSpace(text), copy });
         }
         return undefined;
     }
 
-    private async modulesOf({ document, absoluteImports }: Copy): Promise<string[]> {
+    private async lookUpRelativeImports(document: vscode.TextDocument): Promise<string[]> {
         try {
-            return [...absoluteImports, ...(await this.resolveRelativeImports(document))];
+            return await this.resolveRelativeImports(document);
         } catch (error) {
             logger.debug("PastedCode", `Could not resolve the relative imports of the copied code: ${error}`);
-            return absoluteImports;
+            return [];
         }
     }
 
@@ -144,7 +155,8 @@ export class PastedCode implements vscode.Disposable, PasteProvider {
         // cancelled it.
         const expected = this.expectedPastes.get(key);
         this.expectedPastes.delete(key);
-        const isPaste = expected !== undefined && changes.every(({ text }) => withoutSpace(text) !== "" && expected.text.includes(withoutSpace(text)));
+        const texts = changes.map(({ text }) => withoutSpace(text));
+        const isPaste = expected !== undefined && texts.some((text) => text !== "") && texts.every((text) => expected.text.includes(text));
 
         // The changes of one event are listed from the bottom up, so each one can
         // be read as if it came after those before it.
@@ -152,7 +164,7 @@ export class PastedCode implements vscode.Disposable, PasteProvider {
         for (const change of changes) {
             regions = regions.flatMap((region) => spanAfter(region, change) ?? []);
             if (isPaste) {
-                regions.push({ start: change.rangeOffset, end: change.rangeOffset + change.text.length, modules: expected.modules });
+                regions.push({ start: change.rangeOffset, end: change.rangeOffset + change.text.length, copy: expected.copy });
             }
         }
         if (regions.length > 0) {
@@ -180,13 +192,26 @@ export class PastedCode implements vscode.Disposable, PasteProvider {
         if (!region) {
             return suggestions;
         }
-        const modules = await withinLimit(region.modules);
-        const matches = suggestions.filter(({ absolutePath }) => absolutePath !== undefined && modules?.some((module) => namesSameImportedModule(module, absolutePath)));
+        const modules = await this.modulesOf(region.copy, uri);
+        const matches = suggestions.filter(({ absolutePath }) => absolutePath !== undefined && modules.some((module) => namesSameImportedModule(module, absolutePath)));
         if (matches.length !== 1) {
             return suggestions;
         }
         logger.debug("PastedCode", `The source of the pasted code imports ${matches[0].absolutePath}`);
         return suggestions.map((suggestion) => (suggestion === matches[0] ? { ...suggestion, isFromPasteSource: true } : suggestion));
+    }
+
+    /** Without the relative imports while their lookup still runs. */
+    private async modulesOf(copy: Copy, target: vscode.Uri): Promise<string[]> {
+        const relativeImports = await withinLimit(copy.relativeImports);
+        if (relativeImports === undefined) {
+            void copy.relativeImports.then((modules) => {
+                if (modules.length > 0) {
+                    this.resolvedLate.fire(target);
+                }
+            });
+        }
+        return [...copy.absoluteImports, ...(relativeImports ?? [])];
     }
 
     dispose(): void {

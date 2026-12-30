@@ -12,6 +12,7 @@ const COPIED = "    Place:vector3 = vector3{}\n";
 /** A document whose edits reach the listeners of the extension, as in VS Code. */
 class FakeDocument {
     readonly uri: vscode.Uri;
+    version = 1;
     constructor(
         name: string,
         private text: string,
@@ -26,8 +27,16 @@ class FakeDocument {
             .reduce((sum, { length }) => sum + length + 1, character);
 
     replace(rangeOffset: number, rangeLength: number, text: string): void {
-        this.text = this.text.slice(0, rangeOffset) + text + this.text.slice(rangeOffset + rangeLength);
-        const event = { document: this, contentChanges: [{ rangeOffset, rangeLength, text }] };
+        this.edit([{ rangeOffset, rangeLength, text }]);
+    }
+
+    /** Makes the changes as one event, listed from the bottom up. */
+    edit(contentChanges: { rangeOffset: number; rangeLength: number; text: string }[]): void {
+        for (const { rangeOffset, rangeLength, text } of contentChanges) {
+            this.text = this.text.slice(0, rangeOffset) + text + this.text.slice(rangeOffset + rangeLength);
+        }
+        this.version++;
+        const event = { document: this, contentChanges };
         jest.mocked(vscode.workspace.onDidChangeTextDocument).mock.calls.forEach(([listener]) => listener(event as unknown as vscode.TextDocumentChangeEvent));
     }
 
@@ -150,6 +159,52 @@ describe("PastedCode", () => {
     it("still uses the absolute imports when the relative ones cannot be resolved", async () => {
         relativeImports.mockRejectedValue(new Error("no server"));
         await paste(pastedCode, target, copy(pastedCode, new FakeDocument("source.verse", `using { ${EPIC} }\nusing { Math }\n`)));
+
+        expect(await marked()).toEqual([EPIC]);
+    });
+
+    it("does not wait for a slow lookup, and announces its result", async () => {
+        jest.useFakeTimers();
+        try {
+            let answer: (paths: string[]) => void = () => {};
+            relativeImports.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+            const late = jest.fn();
+            pastedCode.onDidResolveLate(late);
+            await paste(pastedCode, target, copy(pastedCode, new FakeDocument("source.verse", `using { ${EPIC} }\nusing { Math }\n`)));
+
+            const early = marked();
+            await jest.advanceTimersByTimeAsync(1_000);
+            expect(await early).toEqual([EPIC]);
+            expect(late).not.toHaveBeenCalled();
+
+            answer([VERSE]);
+            await jest.advanceTimersByTimeAsync(0);
+            expect(late).toHaveBeenCalledWith(target.uri);
+            // The source file imports both modules after all.
+            expect(await marked()).toEqual([]);
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+
+    it("looks the relative imports up at the copy, one time for each version of the source file", () => {
+        const source = new FakeDocument("source.verse", "using { Math }\n");
+        copy(pastedCode, source);
+        copy(pastedCode, source);
+        expect(relativeImports).toHaveBeenCalledTimes(1);
+
+        source.replace(0, 0, "\n");
+        copy(pastedCode, source);
+        expect(relativeImports).toHaveBeenCalledTimes(2);
+    });
+
+    it("knows a paste of one line for each cursor, also with a blank line", async () => {
+        const text = "A:int = 1\n\nB:vector3 = vector3{}";
+        const clipboard = copy(pastedCode, new FakeDocument("source.verse", `using { ${EPIC} }\n`), text);
+        await pastedCode.provideDocumentPasteEdits(target.asDocument, [], clipboard.asDataTransfer, undefined, { isCancellationRequested: false } as vscode.CancellationToken);
+        const end = target.getText().length;
+        const lines = text.split("\n").reverse();
+        target.edit(lines.map((line) => ({ rangeOffset: end, rangeLength: 0, text: line })));
 
         expect(await marked()).toEqual([EPIC]);
     });

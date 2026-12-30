@@ -1,7 +1,17 @@
 import * as vscode from "vscode";
 import { logger, collectEnvironment, formatHostSummary, readSessionState, settingsFor } from "./utils";
 import { DiagnosticsHandler } from "./diagnostics";
-import { ImportHandler, PastedCode, ImportPathConverter, ImportCodeActionProvider, ImportOrganizeCodeActionProvider, ImportCodeLensProvider, ImportFormatter, isAskingCompiler } from "./imports";
+import {
+    ImportHandler,
+    PastedCode,
+    ImportPathConverter,
+    ImportCodeActionProvider,
+    ImportOrganizeCodeActionProvider,
+    ImportCodeLensProvider,
+    ImportFormatter,
+    isAskingCompiler,
+    resolveRelativeImports,
+} from "./imports";
 import { CommandsHandler, CommandsDependencies } from "./commands";
 import { StatusBarHandler } from "./ui";
 import { ProjectPathHandler } from "./project";
@@ -34,7 +44,7 @@ export function activate(context: vscode.ExtensionContext) {
     const projectPathHandler = new ProjectPathHandler();
     const statusBarHandler = new StatusBarHandler();
     const importPathConverter = new ImportPathConverter(projectPathHandler);
-    const pastedCode = new PastedCode((document) => importPathConverter.resolveRelativeImports(document));
+    const pastedCode = new PastedCode(resolveRelativeImports);
     context.subscriptions.push(importPathConverter, pastedCode);
     const importHandler = new ImportHandler(pastedCode);
     const diagnosticsHandler = new DiagnosticsHandler(importHandler, (uri) => statusBarHandler.isSnoozeActive() || !DiagnosticsHandler.isStillEditable(uri));
@@ -216,6 +226,8 @@ export function activate(context: vscode.ExtensionContext) {
                 await importReported([editor.document.uri], scope);
             }
         }),
+        // The diagnostics came before the modules of the pasted code were known.
+        pastedCode.onDidResolveLate((uri) => importReported([uri], readScope())),
         statusBarHandler.onDidEndSnooze(() => importReported(reportedUris(), readScope())),
         vscode.workspace.onDidChangeConfiguration(async (event) => {
             if (!event.affectsConfiguration("verseAutoImports.general")) {

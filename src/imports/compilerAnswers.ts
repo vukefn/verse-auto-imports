@@ -11,6 +11,12 @@ const FIRST_ANSWER_TIMEOUT_MS = 30_000;
 /** The form of the compiler's error codes. Its errors name no source, so only the code tells them from those of another extension. */
 const COMPILER_CODE = /^\d{4}$/;
 
+/** The compiler's codes for the errors about an import. */
+export const ERROR_AMBIGUOUS = "3588";
+export const ERROR_NOT_A_MODULE = "3614";
+/** The module is not visible from here. Its path is right all the same. */
+const ERROR_INACCESSIBLE = "3593";
+
 const POLL_INTERVAL_MS = 150;
 
 /**
@@ -46,6 +52,16 @@ export function compilerErrors(uri: vscode.Uri): CompilerError[] {
         .filter(({ severity }) => severity === vscode.DiagnosticSeverity.Error)
         .map(({ code, message, range }) => ({ code: String(typeof code === "object" ? code.value : code), message, line: range.start.line, character: range.start.character }))
         .filter(({ code }) => COMPILER_CODE.test(code));
+}
+
+/** Whether an error says that an import does not reach its module. */
+export function isBlocking({ code }: CompilerError): boolean {
+    return code !== ERROR_INACCESSIBLE;
+}
+
+/** Whether the compiler has said anything about an import. */
+export function isDecided({ path, errors }: CompilerAnswer): boolean {
+    return path !== null || errors.some(isBlocking);
 }
 
 /** Whether the extension that the answers come from is installed and enabled. */
