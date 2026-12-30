@@ -1,4 +1,5 @@
 import { ImportFormatter } from "./ImportFormatter";
+import { splitOutsideQuotes } from "./importPaths";
 import { LineClassification } from "./lineClassification";
 import { braceLeftOpen, closingBrace } from "./statementSpans";
 
@@ -81,7 +82,7 @@ export function bracedUsingSpan(classifications: LineClassification[], opener: n
             continue;
         }
         const clause = codeOutsideLiterals.slice(line === open.line ? open.column + 1 : 0, line === close.line ? close.column : undefined);
-        const elements = clause.split(";").map((element) => element.trim());
+        const elements = splitOutsideQuotes(clause, ";").map(({ text }) => text.trim());
         paths.push(...elements.filter((element) => ImportFormatter.isModuleImport("using:", element, { atFileScope: true })));
     }
     return { paths, endLine: close.line, columns: bracedSpanColumns(classifications, opener, close.line) };
