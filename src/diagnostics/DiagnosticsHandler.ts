@@ -22,7 +22,7 @@ export interface ImportPassResult {
 /**
  * Turns the Verse compiler's diagnostics into imports, with one debounce timer per
  * document. It writes only the suggestions that need no choice of the user: a lone
- * one with high confidence, or the one that an auto_ strategy picks.
+ * one with high confidence, or the one that `behavior.ambiguousImports` names.
  */
 export class DiagnosticsHandler {
     private importHandler: ImportHandler;
@@ -232,8 +232,6 @@ export class DiagnosticsHandler {
         const displayName = path.basename(document.uri.fsPath);
         logger.debug("DiagnosticsHandler", `Processing diagnostics for ${displayName}`);
 
-        const multiOptionStrategy = settingsFor(document.uri).get<string>("behavior.multiOptionStrategy", "quickfix");
-
         const autoImportSuggestions = new Set<string>();
         // Placement needs the position to tell an import that failed to resolve
         // from one that only looks like it (see highestDiagnosed). The
@@ -250,8 +248,7 @@ export class DiagnosticsHandler {
             const start = { line: diagnostic.range.start.line, character: diagnostic.range.start.character };
             diagnosticPositionsByStatement.set(statement, [...(diagnosticPositionsByStatement.get(statement) ?? []), start]);
         };
-        let hasMultiOptionSuggestions = false;
-        let hasSeveralOwners = false;
+        let needsChoice = false;
 
         const suggestionsByDiagnostic = await readUnchanged(document, () => this.suggestionsByDiagnostic(document));
         const mayImport = isImportAllowed();
@@ -263,19 +260,9 @@ export class DiagnosticsHandler {
 
             const configured = suggestions.find(({ isConfigured }) => isConfigured);
             if (suggestions.length > 1 && !configured) {
-                hasMultiOptionSuggestions = true;
-                logger.debug("DiagnosticsHandler", `Multi-option diagnostic found with ${suggestions.length} suggestions - will use quick fixes`);
-
-                if (suggestions.some(({ isOneOfSeveralOwners }) => isOneOfSeveralOwners)) {
-                    hasSeveralOwners = true;
-                } else if (multiOptionStrategy.startsWith("auto_")) {
-                    const selectedSuggestion = this.selectBestSuggestion(suggestions, multiOptionStrategy);
-                    if (selectedSuggestion && mayImport) {
-                        recordSuggestion(selectedSuggestion, diagnostic);
-                        logger.debug("DiagnosticsHandler", `Auto-selected: ${selectedSuggestion.importStatement}`);
-                    }
-                }
                 // ImportCodeActionProvider offers the options instead.
+                needsChoice = true;
+                logger.debug("DiagnosticsHandler", `Multi-option diagnostic found with ${suggestions.length} suggestions - will use quick fixes`);
                 continue;
             }
 
@@ -295,7 +282,6 @@ export class DiagnosticsHandler {
             return { written: 0, needsChoice: false };
         }
 
-        const needsChoice = multiOptionStrategy !== "disabled" && (hasSeveralOwners || (hasMultiOptionSuggestions && multiOptionStrategy === "quickfix"));
         const requested = autoImportSuggestions.size + moduleImports.size;
         if (requested === 0) {
             return { written: 0, needsChoice };
@@ -341,22 +327,6 @@ export class DiagnosticsHandler {
                 }
             }),
         );
-    }
-
-    /** Picks the one suggestion to import from several. An unrecognized strategy takes the first. */
-    private selectBestSuggestion(suggestions: ImportSuggestion[], strategy: string): ImportSuggestion | null {
-        if (suggestions.length === 0) {
-            return null;
-        }
-
-        switch (strategy) {
-            case "auto_shortest":
-                return suggestions.reduce((shortest, current) => (current.importStatement.length < shortest.importStatement.length ? current : shortest));
-            case "auto_first":
-                return suggestions[0];
-            default:
-                return suggestions[0];
-        }
     }
 
     /**

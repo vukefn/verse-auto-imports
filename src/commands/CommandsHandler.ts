@@ -20,7 +20,7 @@ export interface CommandsDependencies {
 /** A command id paired with the method that runs it. */
 type CommandEntry = [string, (...args: any[]) => any];
 
-/** The body of every command the extension contributes, and the one place they are registered. */
+/** The body of every command the extension registers, and the one place they are registered. */
 export class CommandsHandler {
     private static readonly STATUS_MESSAGE_DURATION_MS = 3000;
 
@@ -28,17 +28,22 @@ export class CommandsHandler {
 
     /**
      * Registers every command against the extension context, which disposes them on
-     * deactivation. Each id must also be in package.json under
-     * `contributes.commands`, and one that takes an argument must be hidden from
-     * the Command Palette there, which passes none.
+     * deactivation. An id that a user can run must also be in package.json under
+     * `contributes.commands`. Leave out one that only a quick fix runs, because
+     * neither the Command Palette nor a keyboard shortcut passes its arguments.
      */
     registerAll(context: vscode.ExtensionContext): void {
+        // The test host counts as development too. The manifest shows the
+        // maintainers' commands in the Command Palette while this key is set.
+        const isDevelopment = context.extensionMode !== vscode.ExtensionMode.Production;
+        void vscode.commands.executeCommand("setContext", "verseAutoImports.isDevelopment", isDevelopment);
+
         const commands: CommandEntry[] = [
             ...this.importCommands(),
             ...this.menuCommands(),
             ...this.toggleCommands(),
             ...this.snoozeCommands(),
-            ...this.debugCommands(),
+            ...this.debugCommands(isDevelopment),
             ...this.pathConversionCommands(),
             ...this.moduleVisibilityCommands(),
         ];
@@ -355,11 +360,12 @@ export class CommandsHandler {
         this.deps.statusBarHandler.cancelSnooze();
     }
 
-    private debugCommands(): CommandEntry[] {
-        return [
-            ["verseAutoImports.exportDebugLogs", this.exportDebugLogs.bind(this)],
-            ["verseAutoImports.captureDiagnosticsCorpus", this.captureDiagnosticsCorpus.bind(this)],
-        ];
+    private debugCommands(isDevelopment: boolean): CommandEntry[] {
+        const commands: CommandEntry[] = [["verseAutoImports.exportDebugLogs", this.exportDebugLogs.bind(this)]];
+        if (isDevelopment) {
+            commands.push(["verseAutoImports.captureDiagnosticsCorpus", this.captureDiagnosticsCorpus.bind(this)]);
+        }
+        return commands;
     }
 
     async exportDebugLogs(): Promise<void> {

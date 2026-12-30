@@ -31,14 +31,10 @@ function makeContext(): FakeContext {
     };
 }
 
-/**
- * Answers every setting with its default. inspect() is needed, because activation
- * reads the debounce delay through it.
- */
+/** Answers every setting with its default. */
 function stubConfiguration(): void {
     (vscode.workspace.getConfiguration as jest.Mock).mockReturnValue({
         get: jest.fn().mockImplementation((_key: string, defaultValue?: unknown) => defaultValue),
-        inspect: jest.fn().mockReturnValue(undefined),
         update: jest.fn().mockResolvedValue(undefined),
     });
 }
@@ -51,7 +47,6 @@ function stubConfiguration(): void {
 function stubEmptyLines(value: number): void {
     (vscode.workspace.getConfiguration as jest.Mock).mockReturnValue({
         get: jest.fn().mockImplementation((key: string, defaultValue?: unknown) => (key === "behavior.emptyLinesAfterImports" ? value : defaultValue)),
-        inspect: jest.fn().mockReturnValue(undefined),
         update: jest.fn().mockResolvedValue(undefined),
     });
 }

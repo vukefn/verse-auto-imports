@@ -7,6 +7,17 @@ import { EXTENSION_ID } from "../suite/helpers";
 const TEST_FILE = /(^|\/)(__tests__|__mocks__|test-[^/]+)\/|\.(test|itest|compile)\.[jt]s(\.map)?$/;
 
 describe("package content", () => {
+    it("registers no command for maintainers", async () => {
+        const extension = vscode.extensions.getExtension(EXTENSION_ID);
+        assert.ok(extension, `${EXTENSION_ID} not found in the test host`);
+        await extension.activate();
+
+        const registered = await vscode.commands.getCommands(true);
+
+        assert.ok(registered.includes("verseAutoImports.exportDebugLogs"), "the extension registered no command");
+        assert.ok(!registered.includes("verseAutoImports.captureDiagnosticsCorpus"));
+    });
+
     it("holds the extension as one JavaScript file and no test file", () => {
         const extension = vscode.extensions.getExtension(EXTENSION_ID);
         assert.ok(extension, `${EXTENSION_ID} not found in the test host`);

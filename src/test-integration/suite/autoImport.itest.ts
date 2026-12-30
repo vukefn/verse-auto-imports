@@ -53,7 +53,7 @@ describe("auto-import pipeline (playbook T1/T2/T3)", () => {
         assert.ok(!text.includes("using { Folder1.image2 }"), "the import must not embed the asset name");
     });
 
-    it("T2: multi-option diagnostics do not auto-import under the default quickfix strategy", async () => {
+    it("T2: multi-option diagnostics do not auto-import", async () => {
         const document = await openFixture("t2_multi_option.verse");
         injector.inject(document, [corpusMessage("forget-one-of-two-paths")], "thing");
 

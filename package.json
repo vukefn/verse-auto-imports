@@ -65,26 +65,6 @@
         "category": "Verse Auto Imports"
       },
       {
-        "command": "verseAutoImports.organizeImportsInDocument",
-        "title": "Organize Imports in Document",
-        "category": "Verse Auto Imports"
-      },
-      {
-        "command": "verseAutoImports.addSingleImport",
-        "title": "Add Import",
-        "category": "Verse Auto Imports"
-      },
-      {
-        "command": "verseAutoImports.moveImportUp",
-        "title": "Move Import Up",
-        "category": "Verse Auto Imports"
-      },
-      {
-        "command": "verseAutoImports.replaceWithQualifiedName",
-        "title": "Replace with Qualified Name",
-        "category": "Verse Auto Imports"
-      },
-      {
         "command": "verseAutoImports.toggleAutoImport",
         "title": "Toggle Auto Import",
         "category": "Verse Auto Imports"
@@ -143,30 +123,17 @@
         "command": "verseAutoImports.captureDiagnosticsCorpus",
         "title": "Capture Diagnostics Corpus",
         "category": "Verse Auto Imports"
-      },
-      {
-        "command": "verseAutoImports.makeModulePublic",
-        "title": "Make Module Public",
-        "category": "Verse Auto Imports"
       }
     ],
     "menus": {
       "commandPalette": [
         {
-          "command": "verseAutoImports.organizeImportsInDocument",
-          "when": "false"
+          "command": "verseAutoImports.optimizeImports",
+          "when": "editorLangId == verse"
         },
         {
-          "command": "verseAutoImports.addSingleImport",
-          "when": "false"
-        },
-        {
-          "command": "verseAutoImports.moveImportUp",
-          "when": "false"
-        },
-        {
-          "command": "verseAutoImports.replaceWithQualifiedName",
-          "when": "false"
+          "command": "verseAutoImports.captureDiagnosticsCorpus",
+          "when": "verseAutoImports.isDevelopment"
         },
         {
           "command": "verseAutoImports.convertToFullPath",
@@ -183,10 +150,6 @@
         {
           "command": "verseAutoImports.convertAllToRelativePath",
           "when": "false"
-        },
-        {
-          "command": "verseAutoImports.makeModulePublic",
-          "when": "false"
         }
       ]
     },
@@ -200,18 +163,11 @@
           "description": "Automatically add missing imports when errors are detected",
           "order": 1
         },
-        "verseAutoImports.general.diagnosticDelay": {
-          "scope": "window",
-          "type": "number",
-          "default": 1000,
-          "description": "Delay in milliseconds before processing diagnostics",
-          "deprecationMessage": "Deprecated: use verseAutoImports.general.autoImportDebounceDelay instead. An explicitly set value here is still honored while the replacement is unset.",
-          "order": 2
-        },
         "verseAutoImports.general.autoImportDebounceDelay": {
           "scope": "window",
-          "type": "number",
+          "type": "integer",
           "default": 3000,
+          "minimum": 0,
           "description": "Debounce delay in milliseconds before auto-importing. Waits for this duration after the last diagnostic change before triggering auto-imports (while you're typing).",
           "order": 3
         },
@@ -223,8 +179,13 @@
             "openFiles",
             "activeFile"
           ],
+          "enumDescriptions": [
+            "Any project file the compiler reports an error for, including files you never opened",
+            "Only the files you have open",
+            "Only the file you are working in when the compiler reports the error"
+          ],
           "default": "openFiles",
-          "description": "Which files automatic imports may edit. 'openFiles' edits only the files you have open. 'allFiles' edits any project file the compiler reports an error for, including files you never opened; this was the default in earlier versions. 'activeFile' edits only the file you were working in when the compiler reported the error. To fix every file once, run 'Add Missing Imports in Project'. Quick fixes and CodeLens stay available everywhere.",
+          "description": "Which files automatic imports can edit. To fix every file once, run 'Add Missing Imports in Project'. Quick fixes and CodeLens stay available everywhere.",
           "order": 4
         },
         "verseAutoImports.behavior.importSyntax": {
@@ -234,8 +195,12 @@
             "curly",
             "dot"
           ],
+          "enumDescriptions": [
+            "using { /Path }",
+            "using. /Path"
+          ],
           "default": "curly",
-          "description": "Preferred import syntax: 'curly' for 'using { /Path }' or 'dot' for 'using. /Path'",
+          "description": "Preferred syntax for import statements.",
           "order": 10
         },
         "verseAutoImports.behavior.preserveImportLocations": {
@@ -260,8 +225,13 @@
             "digestFirst",
             "localFirst"
           ],
+          "enumDescriptions": [
+            "No grouping",
+            "Epic's modules first, then your modules",
+            "Your modules first, then Epic's modules"
+          ],
           "default": "none",
-          "description": "Controls grouping of digest imports (/Verse.org, /Fortnite.com, /UnrealEngine.com) vs local imports. 'none' disables grouping, 'digestFirst' places digest imports before local, 'localFirst' places local imports before digest. Only neighboring absolute imports are grouped; relative imports keep their place.",
+          "description": "How to group imports of Epic's modules (/Verse.org, /Fortnite.com, /UnrealEngine.com) and your modules. Only neighboring absolute imports are grouped; relative imports keep their place.",
           "order": 13
         },
         "verseAutoImports.behavior.emptyLinesAfterImports": {
@@ -274,52 +244,11 @@
           "order": 14
         },
         "verseAutoImports.behavior.ambiguousImports": {
-          "scope": "window",
+          "scope": "resource",
           "type": "object",
           "default": {},
-          "description": "Mappings for names that appear in multiple modules, such as classes and extension methods. Format: {\"name\": \"preferredModulePath\"}",
+          "description": "Mappings for names that appear in multiple modules, such as classes, functions and extension methods. Format: {\"name\": \"preferredModulePath\"}",
           "order": 15
-        },
-        "verseAutoImports.behavior.multiOptionStrategy": {
-          "scope": "resource",
-          "type": "string",
-          "enum": [
-            "quickfix",
-            "auto_shortest",
-            "auto_first",
-            "disabled"
-          ],
-          "default": "quickfix",
-          "description": "How to handle multiple import options: 'quickfix' shows options in quick fix menu, 'auto_shortest' automatically selects shortest path, 'auto_first' selects first option, 'disabled' ignores multi-option scenarios",
-          "order": 16
-        },
-        "verseAutoImports.behavior.digestImportPrefixes": {
-          "scope": "window",
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "default": [
-            "/Verse.org/",
-            "/Fortnite.com/",
-            "/UnrealEngine.com/"
-          ],
-          "description": "List of path prefixes that identify digest (API) imports. These are grouped separately from local project imports when import grouping is enabled.",
-          "order": 17
-        },
-        "verseAutoImports.quickFix.sortAlphabetically": {
-          "scope": "resource",
-          "type": "boolean",
-          "default": false,
-          "description": "When true, sorts quick fix options alphabetically. When false, preserves original order.",
-          "order": 20
-        },
-        "verseAutoImports.quickFix.showDescriptions": {
-          "scope": "resource",
-          "type": "boolean",
-          "default": false,
-          "description": "Show descriptive text in quick fix menu items (e.g., 'class from /Fortnite.com/Devices')",
-          "order": 21
         },
         "verseAutoImports.pathConversion.enableCodeLens": {
           "scope": "resource",

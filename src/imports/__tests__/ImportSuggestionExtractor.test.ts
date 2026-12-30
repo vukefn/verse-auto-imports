@@ -40,7 +40,6 @@ describe("ImportSuggestionExtractor", () => {
             expect(suggestions).toHaveLength(1);
             expect(suggestions[0].importStatement).toBe("using { /Verse.org/Simulation }");
             expect(suggestions[0].confidence).toBe("high");
-            expect(suggestions[0].description).toBe("Import player from /Verse.org/Simulation");
         });
 
         it("should ignore 'set' assignment suggestions", async () => {
@@ -224,7 +223,6 @@ describe("ImportSuggestionExtractor", () => {
 
             expect(suggestions).toHaveLength(1);
             expect(suggestions[0].importStatement).toBe("using { /Verse.org/Simulation }");
-            expect(suggestions[0].description).toBe("Configured import for player");
         });
 
         it("should resolve a bare unknown identifier from a configured ambiguous mapping", async () => {
@@ -242,7 +240,6 @@ describe("ImportSuggestionExtractor", () => {
 
             expect(suggestions).toHaveLength(1);
             expect(suggestions[0].importStatement).toBe("using { /UnrealEngine.com/Temporary/SpatialMath }");
-            expect(suggestions[0].description).toBe("Configured import for vector3");
         });
 
         it("should return nothing for a bare unknown identifier when no ambiguous mapping is configured", async () => {

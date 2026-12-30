@@ -35,7 +35,6 @@ beforeEach(() => {
     jest.clearAllMocks();
     (vscode.workspace.getConfiguration as jest.Mock).mockReturnValue({
         get: jest.fn().mockImplementation((_key: string, defaultValue?: unknown) => defaultValue),
-        inspect: jest.fn().mockReturnValue(undefined),
         update: jest.fn().mockResolvedValue(undefined),
     });
     activate(makeContext() as unknown as vscode.ExtensionContext);

@@ -11,17 +11,15 @@ const SECTION = "verseAutoImports";
  * reports one for window-scoped settings too, and update() rejects those.
  */
 export const RESOURCE_SCOPED: ReadonlySet<string> = new Set([
+    "behavior.ambiguousImports",
     "behavior.emptyLinesAfterImports",
     "behavior.importGrouping",
     "behavior.importSyntax",
-    "behavior.multiOptionStrategy",
     "behavior.preserveImportLocations",
     "behavior.sortImportsAlphabetically",
     "general.autoImport",
     "moduleVisibility.definitionsFileName",
     "pathConversion.enableCodeLens",
-    "quickFix.showDescriptions",
-    "quickFix.sortAlphabetically",
 ]);
 
 /** The file the user is looking at, which command surfaces resolve settings against. */
@@ -67,13 +65,4 @@ export function writeTargetFor(config: vscode.WorkspaceConfiguration, key: strin
 export async function writeSetting(key: string, value: unknown, resource?: vscode.Uri): Promise<void> {
     const config = settingsFor(resource);
     await config.update(key, value, writeTargetFor(config, key, resource !== undefined));
-}
-
-/**
- * Reads the user's own value of a setting, where config.get would return the
- * registered default. A value in a "[verse]" block does not count.
- */
-export function explicitSetting(config: vscode.WorkspaceConfiguration, key: string): number | undefined {
-    const info = config.inspect<number>(key);
-    return info?.workspaceFolderValue ?? info?.workspaceValue ?? info?.globalValue;
 }

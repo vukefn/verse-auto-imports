@@ -216,7 +216,7 @@ describe("DiagnosticsHandler auto-import suppression", () => {
         expect((importHandler.addImportsToDocument as jest.Mock).mock.calls[0][1]).toEqual(["using { /Fortnite.com/Devices }"]);
     });
 
-    it("imports the configured suggestion of several under the quickfix strategy (#535)", async () => {
+    it("imports the configured suggestion of several (#535)", async () => {
         const importHandler = makeImportHandler();
         (importHandler.extractImportSuggestions as jest.Mock).mockResolvedValue([
             { importStatement: "using { /UnrealEngine.com/Temporary/SpatialMath }", source: "error_message", confidence: "high", isConfigured: true },
@@ -342,19 +342,15 @@ describe("DiagnosticsHandler.importNow", () => {
         await expect(handler.importNow(makeDocument())).resolves.toEqual({ written: 0, needsChoice: true });
     });
 
-    it.each([
-        ["auto_first", true],
-        ["disabled", false],
-    ])("imports none of several owners under the strategy %s, and points to the choice: %s", async (strategy, needsChoice) => {
+    it("imports none of several owners, and points to the choice", async () => {
         const importHandler = makeImportHandler();
         (importHandler.extractImportSuggestions as jest.Mock).mockResolvedValue([
             { importStatement: "using { ShopUI }", source: "error_message", confidence: "high", isOneOfSeveralOwners: true },
             { importStatement: "using { GameUI }", source: "error_message", confidence: "high", isOneOfSeveralOwners: true },
         ]);
-        (vscode.workspace.getConfiguration as jest.Mock).mockReturnValueOnce({ get: () => strategy });
         const handler = new DiagnosticsHandler(importHandler, () => false);
 
-        await expect(handler.importNow(makeDocument())).resolves.toEqual({ written: 0, needsChoice });
+        await expect(handler.importNow(makeDocument())).resolves.toEqual({ written: 0, needsChoice: true });
         expect(importHandler.addImportsToDocument).not.toHaveBeenCalled();
     });
 

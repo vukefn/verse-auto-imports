@@ -48,7 +48,7 @@ Then push Verse changes (or Build Verse Code) in UEFN, so that the compiler know
 ### T2 -- multi-option (fixture: Scripts/T2_multi_option.verse + T2A/ + T2B/)
 
 1. [ ] Error on `t2_shared_thing` appears; record exact message text.
-2. [ ] No auto-import fires (default multiOptionStrategy).
+2. [ ] No auto-import fires.
 3. [ ] Quick fix menu offers BOTH candidates (T2A and T2B variants), one action each.
 4. [ ] Applying one resolves the error; applied import is syntactically valid.
 
@@ -99,7 +99,7 @@ Each case checks whether live UEFN accepts a construct documented in the Book of
 4. [ ] Case D module-body using (t9_module_body.verse): file compiles as synced. Then remove the indented `/Verse.org/Simulation` pair, wait for the auto-import to re-add it, and confirm the module-scoped `using { /Verse.org/Random }` was not moved, deleted, or duplicated. Run "Verse Auto Imports: Optimize Imports" and save: same expectation (#67 live).
 5. [ ] Case E indented style (same file): re-sync the fixture so the `using:` pair is back, then trigger any auto-import in the file (e.g. reference `button_device`). The pair must be consolidated into the import block with its path intact; no orphaned indented line (#68 live).
 6. [ ] Case F alias (t9_alias.verse): the file is written live, the construct having compiled on 41.10. It must compile as synced. Then, with the extension active: remove `using { /Verse.org/SpatialMath }` and confirm auto-import puts it back rather than reading the alias of the same path as an import already present; run "Verse Auto Imports: Optimize Imports" and confirm both alias lines are byte-identical afterwards, expecting them to sit below the rebuilt import block rather than where they started; and hover the `using { T9Sub }` line and confirm NO "Use absolute path" lens appears on it, since T9Sub names an alias rather than a module (#71).
-7. [ ] Capture: with all T9 files open and their diagnostics present, run "Verse Auto Imports: Capture Diagnostics Corpus" and curate the output into the corpus folder for this UEFN version.
+7. [ ] Capture: with all T9 files open and their diagnostics present, run "Verse Auto Imports: Capture Diagnostics Corpus" (only in the Extension Development Host, which F5 starts) and curate the output into the corpus folder for this UEFN version.
 
 ### T10 -- auto-import scope (#96)
 

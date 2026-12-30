@@ -17,10 +17,7 @@
     ],
     "settings": {
         // Keep the auto-import debounce short so tests wait milliseconds, not
-        // seconds. Only the current key is set: the deprecated
-        // general.diagnosticDelay must stay unset here so the suite exercises
-        // the intended resolution order (issue #76 regression coverage relies
-        // on autoImportDebounceDelay governing the debounce on its own).
+        // seconds.
         "verseAutoImports.general.autoImportDebounceDelay": 100,
         // A setting of earlier versions, which must not stop activation.
         "verseAutoImports.experimental.useDigestFiles": true,

@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { logger, collectEnvironment, formatHostSummary, readSessionState, settingsFor, explicitSetting } from "./utils";
+import { logger, collectEnvironment, formatHostSummary, readSessionState, settingsFor } from "./utils";
 import { DiagnosticsHandler } from "./diagnostics";
 import { ImportHandler, ImportPathConverter, ImportCodeActionProvider, ImportOrganizeCodeActionProvider, ImportCodeLensProvider, ImportFormatter, isAskingCompiler } from "./imports";
 import { CommandsHandler, CommandsDependencies } from "./commands";
@@ -10,20 +10,8 @@ import { ModuleVisibilityCodeActionProvider, ModuleVisibilityWriter } from "./vi
 /** Where earlier versions kept a copy of the project's declarations. Nothing reads it now. */
 const REMOVED_STORAGE_KEYS = ["projectPathTree", "projectPathTreeMeta"];
 
-/**
- * The debounce delay in milliseconds. An explicit value of the deprecated
- * diagnosticDelay setting counts when autoImportDebounceDelay has none. Its
- * registered default does not.
- */
+/** The debounce delay in milliseconds. */
 function getConfiguredDebounceDelay(config: vscode.WorkspaceConfiguration): number {
-    const explicitDelay = explicitSetting(config, "general.autoImportDebounceDelay");
-    if (explicitDelay !== undefined) {
-        return explicitDelay;
-    }
-    const explicitLegacyDelay = explicitSetting(config, "general.diagnosticDelay");
-    if (explicitLegacyDelay !== undefined) {
-        return explicitLegacyDelay;
-    }
     return config.get<number>("general.autoImportDebounceDelay", 3000);
 }
 
@@ -133,7 +121,7 @@ export function activate(context: vscode.ExtensionContext) {
 
     context.subscriptions.push(
         vscode.workspace.onDidChangeConfiguration((event) => {
-            if (event.affectsConfiguration("verseAutoImports.general.diagnosticDelay") || event.affectsConfiguration("verseAutoImports.general.autoImportDebounceDelay")) {
+            if (event.affectsConfiguration("verseAutoImports.general.autoImportDebounceDelay")) {
                 const newConfig = settingsFor();
                 const finalDelay = getConfiguredDebounceDelay(newConfig);
                 diagnosticsHandler.setDelay(finalDelay);

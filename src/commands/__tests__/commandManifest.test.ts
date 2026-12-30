@@ -22,15 +22,10 @@ interface Manifest {
 }
 
 const ARGUMENT_REQUIRING_COMMANDS = [
-    "verseAutoImports.addSingleImport",
-    "verseAutoImports.moveImportUp",
-    "verseAutoImports.replaceWithQualifiedName",
     "verseAutoImports.convertToFullPath",
     "verseAutoImports.convertAllToFullPath",
     "verseAutoImports.convertToRelativePath",
     "verseAutoImports.convertAllToRelativePath",
-    "verseAutoImports.makeModulePublic",
-    "verseAutoImports.organizeImportsInDocument",
 ];
 
 const manifest: Manifest = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "..", "package.json"), "utf8"));
@@ -42,7 +37,27 @@ function isHiddenFromPalette(command: string): boolean {
     return commandPalette.some((entry) => entry.command === command && entry.when === "false");
 }
 
+/** Commands that only a quick fix runs. A keyboard shortcut for one cannot work. */
+const QUICK_FIX_COMMANDS = [
+    "verseAutoImports.addSingleImport",
+    "verseAutoImports.moveImportUp",
+    "verseAutoImports.replaceWithQualifiedName",
+    "verseAutoImports.organizeImportsInDocument",
+    "verseAutoImports.makeModulePublic",
+];
+
 describe("package.json commandPalette contributions", () => {
+    it.each(QUICK_FIX_COMMANDS)("does not contribute %s", (command) => {
+        expect(manifest.contributes.commands.map((entry) => entry.command)).not.toContain(command);
+    });
+
+    it.each([
+        ["verseAutoImports.optimizeImports", "editorLangId == verse"],
+        ["verseAutoImports.captureDiagnosticsCorpus", "verseAutoImports.isDevelopment"],
+    ])("shows %s only when %s", (command, when) => {
+        expect(commandPalette.filter((entry) => entry.command === command)).toEqual([{ command, when }]);
+    });
+
     it.each(ARGUMENT_REQUIRING_COMMANDS)("hides %s from the Command Palette", (command) => {
         expect(isHiddenFromPalette(command)).toBe(true);
     });
