@@ -194,6 +194,12 @@ export class ImportPathConverter implements vscode.Disposable {
             .map((found) => ({ ...found, target: this.isAbsolutePathImport(found.statement) ? "relative" : "absolute" }));
     }
 
+    /** The offered conversion of the import on `line`. Scans the file only when that line can hold an import, so it can run at each cursor move. */
+    offeredConversionAt(document: vscode.TextDocument, line: number): OfferedConversion | undefined {
+        if (!document.lineAt(line).text.includes("using")) return undefined;
+        return this.offeredConversions(document).find((offered) => offered.line === line);
+    }
+
     /**
      * The path that a conversion would write, or undefined when there is no single
      * one or it is not known after `timeoutMs`. Writes nothing and needs no turn.
@@ -204,7 +210,8 @@ export class ImportPathConverter implements vscode.Disposable {
         let isOver = false;
         let timer: ReturnType<typeof setTimeout> | undefined;
         const imports = [{ statement, line }];
-        const resolved = target === "absolute" ? this.convertToAbsolutePath(document, imports, () => isOver || token.isCancellationRequested) : this.resolveRelativePath(document, imports);
+        const isAbandoned = () => isOver || token.isCancellationRequested;
+        const resolved = target === "absolute" ? this.convertToAbsolutePath(document, imports, isAbandoned) : this.resolveRelativePath(document, imports, isAbandoned);
         try {
             const report = await Promise.race([
                 resolved,
@@ -242,6 +249,7 @@ export class ImportPathConverter implements vscode.Disposable {
         if (relative.length === 0) return report;
 
         await this.compileTracker.whenCompiled(COMPILE_TIMEOUT_MS);
+        if (isAbandoned()) return report;
 
         const place = await this.placeOf(document.uri);
         const readFiles = () => this.meaningsNow(document, relative, place);
@@ -393,8 +401,8 @@ export class ImportPathConverter implements vscode.Disposable {
         return report;
     }
 
-    /** Finds the relative form of absolute imports, and writes nothing. */
-    private async resolveRelativePath(document: vscode.TextDocument, imports: readonly ConvertibleImport[]): Promise<ConversionReport> {
+    /** Finds the relative form of absolute imports, and writes nothing. The report is empty when `isAbandoned` ended the work. */
+    private async resolveRelativePath(document: vscode.TextDocument, imports: readonly ConvertibleImport[], isAbandoned: () => boolean = () => false): Promise<ConversionReport> {
         const absolute = imports.filter(({ statement }) => this.isAbsolutePathImport(statement));
         const report: ConversionReport = { conversions: [], unchanged: imports.length - absolute.length, declined: [] };
         const targets = absolute.filter(({ statement }) => !this.isBuiltinModule(statement));
@@ -409,10 +417,13 @@ export class ImportPathConverter implements vscode.Disposable {
         }
 
         await this.compileTracker.whenCompiled(COMPILE_TIMEOUT_MS);
+        if (isAbandoned()) return report;
 
         const symbols = new SymbolLookup(SYMBOL_LOOKUP_LIMIT_MS);
         const aliases = scanModuleAliases(linesOf(document));
         const forms = await Promise.all(targets.map(({ statement }) => relativeForm(this.extractPathFromImport(statement), place.scopePath, place.project, symbols, aliases)));
+        if (isAbandoned()) return report;
+
         const converted: (ConvertibleImport & { reference: string })[] = [];
         targets.forEach(({ statement, line }, i) => {
             const form = forms[i];

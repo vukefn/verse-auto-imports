@@ -59,6 +59,8 @@ class InlayHint {
 }
 
 /** Registers listeners and fires them synchronously, as VS Code's own does. */
+class CancellationError extends Error {}
+
 class EventEmitter<T> {
     private readonly listeners: ((value: T) => void)[] = [];
 
@@ -710,5 +712,6 @@ export {
     InlayHintLabelPart,
     CodeAction,
     CodeActionKind,
+    CancellationError,
     EventEmitter,
 };

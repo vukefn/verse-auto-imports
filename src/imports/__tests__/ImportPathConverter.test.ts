@@ -450,6 +450,16 @@ describe("ImportPathConverter with the compiler's answers", () => {
             expect(vscode.commands.executeCommand).not.toHaveBeenCalled();
         });
 
+        it.each(["using { Shop }", `using { ${PROJECT}/Shop }`])("asks nothing about %s when nobody waits", async (statement) => {
+            const live = new LiveDocument([statement], { Shop: { path: `${PROJECT}/Shop` } }, { folders: ["Shop"], owners: { Shop: [PROJECT] } });
+
+            const path = preview(live, true);
+            await jest.advanceTimersByTimeAsync(TIMEOUT_MS);
+
+            expect(await path).toBeUndefined();
+            expect(vscode.commands.executeCommand).not.toHaveBeenCalled();
+        });
+
         it("gives up in time, and then stops asking the compiler", async () => {
             const live = new LiveDocument(["using { Shop }"], {});
 

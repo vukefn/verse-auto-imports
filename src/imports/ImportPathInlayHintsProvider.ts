@@ -43,11 +43,11 @@ export class ImportPathInlayHintsProvider implements vscode.InlayHintsProvider, 
         this.disposables.forEach((disposable) => disposable.dispose());
     }
 
-    /** Asks for new hints only when the cursor leaves or can reach an import, because each request scans the file. */
+    /** Asks for new hints only when the cursor leaves or can reach an import, because each request can scan the file. */
     private followCursor({ document, selection }: vscode.TextEditor): void {
         const { line } = selection.active;
         if (line === this.hintedLine) return;
-        if (this.hintedLine !== undefined || document.lineAt(line).text.startsWith("using")) this.changed.fire();
+        if (this.hintedLine !== undefined || document.lineAt(line).text.includes("using")) this.changed.fire();
     }
 
     provideInlayHints(document: vscode.TextDocument, range: vscode.Range): vscode.InlayHint[] {
@@ -55,23 +55,30 @@ export class ImportPathInlayHintsProvider implements vscode.InlayHintsProvider, 
             return [];
         }
 
-        let conversions = this.importPathConverter.offeredConversions(document);
-        if (followsCursor()) {
-            const editor = vscode.window.activeTextEditor;
-            if (editor?.document.uri.toString() !== document.uri.toString()) return [];
-
-            const cursorLine = editor.selection.active.line;
-            conversions = conversions.filter(({ line }) => line === cursorLine);
-            this.hintedLine = conversions[0]?.line;
-        }
+        const conversions = followsCursor() ? this.conversionAtCursor(document) : this.importPathConverter.offeredConversions(document);
         return conversions.filter(({ line }) => line >= range.start.line && line <= range.end.line).map((conversion) => this.hintFor(document, conversion));
     }
 
-    /** Adds the new path to the hover text. The link stays alone when the path is not known in time. */
+    /** The conversion on the line of the cursor. None for a document that is not in the active editor. */
+    private conversionAtCursor(document: vscode.TextDocument): OfferedConversion[] {
+        const editor = vscode.window.activeTextEditor;
+        if (editor?.document.uri.toString() !== document.uri.toString()) return [];
+
+        const conversion = this.importPathConverter.offeredConversionAt(document, editor.selection.active.line);
+        this.hintedLine = conversion?.line;
+        return conversion ? [conversion] : [];
+    }
+
+    /**
+     * Adds the new path to the hover text. Without a path it rejects: VS Code then
+     * shows the link alone, and asks again at the next hover. It never asks again
+     * for a hint that was returned.
+     */
     async resolveInlayHint(hint: vscode.InlayHint, token: vscode.CancellationToken): Promise<vscode.InlayHint> {
         const source = this.sources.get(hint);
         if (source) {
             const path = await this.importPathConverter.previewPath(source.document, source.conversion, PREVIEW_TIMEOUT_MS, token);
+            if (path === undefined) throw new vscode.CancellationError();
             hint.tooltip = pathConversionHover(source.command, path);
         }
         return hint;

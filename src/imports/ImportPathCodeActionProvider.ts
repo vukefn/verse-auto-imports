@@ -17,14 +17,13 @@ export class ImportPathCodeActionProvider implements vscode.CodeActionProvider {
         if (range.start.line !== range.end.line) {
             return [];
         }
-        return this.importPathConverter
-            .offeredConversions(document)
-            .filter(({ line }) => line === range.start.line)
-            .map((conversion) => {
-                const command = pathConversionCommand(document, conversion);
-                const action = new vscode.CodeAction(command.title, vscode.CodeActionKind.RefactorRewrite);
-                action.command = command;
-                return action;
-            });
+        const conversion = this.importPathConverter.offeredConversionAt(document, range.start.line);
+        if (!conversion) {
+            return [];
+        }
+        const command = pathConversionCommand(document, conversion);
+        const action = new vscode.CodeAction(command.title, vscode.CodeActionKind.RefactorRewrite);
+        action.command = command;
+        return [action];
     }
 }

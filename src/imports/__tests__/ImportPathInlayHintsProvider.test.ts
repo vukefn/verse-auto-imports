@@ -144,33 +144,51 @@ describe("path conversion hints on the line of the cursor", () => {
 describe("the hover text of a hint", () => {
     const token = { isCancellationRequested: false } as vscode.CancellationToken;
 
-    /** The hover text of the hint on the first line of `text`, with what the preview answers. */
-    async function hoverOf(text: string, preview: string | undefined): Promise<vscode.MarkdownString> {
+    /** The hint on the first line of `text`, and its resolution with what the preview answers. */
+    function hintOf(text: string, preview: string | undefined): { hover: vscode.MarkdownString; resolve: () => Promise<vscode.InlayHint> } {
         useSettings({ "pathConversion.inlayHintVisibility": "always" });
         const pathConverter = converter();
         jest.spyOn(pathConverter, "previewPath").mockResolvedValue(preview);
         const hints = new ImportPathInlayHintsProvider(pathConverter);
         const [hint] = hints.provideInlayHints(documentWith(text), linesOf(0, 9));
-        return (await hints.resolveInlayHint(hint, token)).tooltip as vscode.MarkdownString;
+        return { hover: hint.tooltip as vscode.MarkdownString, resolve: () => hints.resolveInlayHint(hint, token) };
     }
 
     it("has the link and, below it, the new path", async () => {
-        const { value } = await hoverOf(RELATIVE, "/mygame@fortnite.com/mygame/Gadgets/Tools");
+        const { tooltip } = await hintOf(RELATIVE, "/mygame@fortnite.com/mygame/Gadgets/Tools").resolve();
 
-        expect(value).toMatch(/^\[Use absolute path\]\(command:verseAutoImports\.convertToAbsolutePath\?\S+\)\n```verse\n\/mygame@fortnite\.com\/mygame\/Gadgets\/Tools\n```\n$/);
+        expect((tooltip as vscode.MarkdownString).value).toMatch(
+            /^\[Use absolute path\]\(command:verseAutoImports\.convertToAbsolutePath\?\S+\)\n```verse\n\/mygame@fortnite\.com\/mygame\/Gadgets\/Tools\n```\n$/,
+        );
     });
 
-    it("has the link alone when the path is not known", async () => {
-        expect((await hoverOf(ABSOLUTE, undefined)).value).toMatch(/^\[Use relative path\]\(command:verseAutoImports\.convertToRelativePath\?\S+\)$/);
+    it("has the link alone when the path is not known, and lets VS Code ask again", async () => {
+        const { hover, resolve } = hintOf(ABSOLUTE, undefined);
+
+        await expect(resolve()).rejects.toBeInstanceOf(vscode.CancellationError);
+        expect(hover.value).toMatch(/^\[Use relative path\]\(command:verseAutoImports\.convertToRelativePath\?\S+\)$/);
     });
 
-    it("can run its own command only, with the arguments of the import", async () => {
+    it("can run its own command only, with the arguments of the import", () => {
         const statement = `${RELATIVE} # a) "note" (b`;
-        const { value, isTrusted } = await hoverOf(statement, undefined);
+        const { value, isTrusted } = hintOf(statement, undefined).hover;
 
         expect(isTrusted).toEqual({ enabledCommands: ["verseAutoImports.convertToAbsolutePath"] });
         const args = /\?([^()\s]+)\)$/.exec(value)![1];
         expect(JSON.parse(decodeURIComponent(args))).toEqual([documentWith(statement).uri.toString(), statement, 0]);
+    });
+});
+
+describe("a cursor on a line that is no import", () => {
+    it("scans no file for a hint or for the light bulb", () => {
+        const document = documentWith(`${RELATIVE}\ncode := 1`);
+        const pathConverter = converter();
+        const scan = jest.spyOn(pathConverter, "offeredConversions");
+        setActiveEditor(editorOf(document, 1));
+
+        expect(new ImportPathInlayHintsProvider(pathConverter).provideInlayHints(document, linesOf(0, 9))).toEqual([]);
+        expect(new ImportPathCodeActionProvider(pathConverter).provideCodeActions(document, linesOf(1, 1))).toEqual([]);
+        expect(scan).not.toHaveBeenCalled();
     });
 });
 
