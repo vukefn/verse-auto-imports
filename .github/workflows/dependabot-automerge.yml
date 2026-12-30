@@ -8,7 +8,9 @@ permissions:
 
 jobs:
   automerge:
-    if: github.actor == 'dependabot[bot]'
+    # The author, not the actor: a push by a person to a Dependabot pull request
+    # must also get a new decision.
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
       - name: Fetch Dependabot metadata
@@ -17,28 +19,51 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      # Patch and minor updates merge automatically once required checks pass.
-      # Major updates stay open for the maintainer. So does each update that
-      # contains @vscode/vsce or changes .github/publish or publish.yml, because
-      # that code runs in the job that signs in to the Marketplace.
-      - name: Enable auto-merge for patch and minor updates
-        if: >-
-          steps.metadata.outputs.update-type != 'version-update:semver-major' &&
-          !contains(steps.metadata.outputs.dependency-names, '@vscode/vsce')
+      # This step holds the full list of what may merge without a person. It also
+      # runs when the metadata step failed: the update type is then empty, and a
+      # person merges. @vscode/vsce is not on the list because it builds the
+      # package that users install.
+      - name: Turn auto-merge on or off
+        if: ${{ !cancelled() }}
         run: |
-          # Each gh call that reads has an assignment of its own, so that a failed
-          # call stops the step.
-          files=$(gh pr diff "$PR_URL" --name-only)
-          if grep -qE '^\.github/(publish/|workflows/publish\.yml$)' <<< "$files"; then
-            echo "This update changes what the publish job runs, so a person merges it."
-            # An earlier push of this pull request can have turned it on.
-            enabled=$(gh pr view "$PR_URL" --json autoMergeRequest --jq '.autoMergeRequest != null')
-            if [ "$enabled" = true ]; then
-              gh pr merge --disable-auto "$PR_URL"
+          may_merge() {
+            case "$UPDATE_TYPE" in
+              version-update:semver-minor | version-update:semver-patch) ;;
+              *)
+                echo "The update type is '$UPDATE_TYPE', not minor or patch."
+                return 1
+                ;;
+            esac
+
+            if [[ "$DEPENDENCY_NAMES" == *@vscode/vsce* ]]; then
+              echo "The update contains @vscode/vsce."
+              return 1
             fi
+
+            local files
+            if ! files=$(gh pr diff "$PR_URL" --name-only) || [ -z "$files" ]; then
+              echo "The list of changed files is not available."
+              return 1
+            fi
+            if grep -vxE 'package(-lock)?\.json' <<< "$files"; then
+              echo "The files above are not the root package.json or package-lock.json."
+              return 1
+            fi
+          }
+
+          if may_merge; then
+            gh pr merge --auto --squash "$PR_URL"
             exit 0
           fi
-          gh pr merge --auto --squash "$PR_URL"
+
+          echo "A person merges this update."
+          # An earlier push of this pull request can have turned auto-merge on.
+          enabled=$(gh pr view "$PR_URL" --json autoMergeRequest --jq '.autoMergeRequest != null')
+          if [ "$enabled" = true ]; then
+            gh pr merge --disable-auto "$PR_URL"
+          fi
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          UPDATE_TYPE: ${{ steps.metadata.outputs.update-type }}
+          DEPENDENCY_NAMES: ${{ steps.metadata.outputs.dependency-names }}
