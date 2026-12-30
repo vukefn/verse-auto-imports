@@ -404,10 +404,10 @@ export class ImportSuggestionExtractor {
     private async resolveCandidate({ path, name, member }: ImportCandidate, errorMessage: string, document: MessageDocument | undefined, symbols: SymbolLookup): Promise<ResolvedImport[]> {
         if (member !== undefined) {
             const owners = (await symbols.extensionOwnersOf(member)) ?? [];
-            return [...new Set([path, ...owners])].map((owner) => ({ path: owner }));
+            return [...new Set([path, ...owners])].map((owner) => ({ path: owner, absolutePath: owner }));
         }
         const resolved = name !== undefined && document ? await resolveSuggestedModule(name, path, errorMessage, document, symbols) : undefined;
-        return resolved ?? [{ path }];
+        return resolved ?? [{ path, absolutePath: path.startsWith("/") ? path : undefined }];
     }
 
     /** The suggestions behind the candidates, without two that make the same edit. */
@@ -421,8 +421,9 @@ export class ImportSuggestionExtractor {
         const suggestions = await Promise.all(
             candidates.map(async (candidate) => {
                 const resolved = await this.resolveCandidate(candidate, errorMessage, document, symbols);
-                return resolved.map(({ path, moduleChain }): ImportSuggestion => ({
+                return resolved.map(({ path, absolutePath, moduleChain }): ImportSuggestion => ({
                     ...this.createImportSuggestion(this.formatter.formatImportStatement(path, preferDotSyntax)),
+                    ...(absolutePath !== undefined && { absolutePath }),
                     ...(moduleChain && { moduleChain }),
                     ...(resolved.length > 1 && { isOneOfSeveralOwners: true }),
                 }));

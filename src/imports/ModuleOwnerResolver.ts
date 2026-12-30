@@ -2,6 +2,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 import { logger } from "../utils";
 import { findExplicitModuleDeclarations } from "../visibility/moduleDeclarations";
+import { PROJECT_PATH_LENGTH } from "./importPaths";
 import { LINE_SPLIT } from "./lineClassification";
 import { scanModuleAliases } from "./moduleAliases";
 import { declarationOf, findModuleBody } from "./moduleBody";
@@ -13,16 +14,16 @@ export type MessageDocument = Pick<vscode.TextDocument, "uri" | "getText">;
 
 /** An import that brings a suggested name into scope. */
 export interface ResolvedImport {
+    /** The path as the import writes it, which can be relative. */
     path: string;
+    /** The absolute path of the module, when it is known. */
+    absolutePath?: string;
     /** The module of the file whose body the import goes into, outermost name first. Absent for the top of the file. */
     moduleChain?: string[];
 }
 
 /** The scope that the compiler names for the error, as in "Used inside function /vukefn@fortnite.com/MyGame/Shop/Open." */
 const ERROR_SCOPE = /^Used inside [^/\n]*(\/.+)\.\s*$/m;
-
-/** A project's own Verse path is its account and its name, as in `/vukefn@fortnite.com/MyGame`. */
-const PROJECT_PATH_LENGTH = 2;
 
 /** Where a compiler error is, in Verse paths and on disk. */
 interface ErrorPlace {
@@ -70,14 +71,14 @@ function canName(statedPath: string, owner: string, place: ErrorPlace | undefine
 
 async function importOf(owner: string, place: ErrorPlace | undefined, document: MessageDocument, symbols: SymbolLookup): Promise<ResolvedImport> {
     if (!place) {
-        return { path: owner };
+        return { path: owner, absolutePath: owner };
     }
     const target = segmentsOf(owner);
     const moduleChain = moduleThatMustHoldImport(target, place, document.getText());
     const importingModule = [...place.fileModule, ...(moduleChain ?? [])];
     const project = { versePath: versePathOf(place.scope.slice(0, PROJECT_PATH_LENGTH)), contentFolder: place.contentFolder };
     const form = await relativeForm(owner, versePathOf(importingModule), project, symbols, scanModuleAliases(document.getText().split(LINE_SPLIT)));
-    return { path: "reference" in form ? form.reference : owner, moduleChain };
+    return { path: "reference" in form ? form.reference : owner, absolutePath: owner, moduleChain };
 }
 
 /**

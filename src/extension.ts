@@ -1,7 +1,17 @@
 import * as vscode from "vscode";
 import { logger, collectEnvironment, formatHostSummary, readSessionState, settingsFor, watchReplacedSettings } from "./utils";
 import { DiagnosticsHandler } from "./diagnostics";
-import { ImportHandler, ImportPathConverter, ImportCodeActionProvider, ImportOrganizeCodeActionProvider, ImportPathCodeActionProvider, ImportPathInlayHintsProvider } from "./imports";
+import {
+    CompileTracker,
+    ImportHandler,
+    PastedCode,
+    resolveRelativeImports,
+    ImportPathConverter,
+    ImportCodeActionProvider,
+    ImportOrganizeCodeActionProvider,
+    ImportPathCodeActionProvider,
+    ImportPathInlayHintsProvider,
+} from "./imports";
 import { CommandsHandler, CommandsDependencies } from "./commands";
 import { StatusBarHandler } from "./ui";
 import { ProjectPathHandler } from "./project";
@@ -32,10 +42,12 @@ export function activate(context: vscode.ExtensionContext) {
 
     logger.debug("Extension", "Creating handlers");
     const projectPathHandler = new ProjectPathHandler();
-    const importHandler = new ImportHandler();
     const statusBarHandler = new StatusBarHandler();
     const importPathConverter = new ImportPathConverter(projectPathHandler);
-    context.subscriptions.push(importPathConverter);
+    const compileTracker = new CompileTracker();
+    const pastedCode = new PastedCode((document, imports) => resolveRelativeImports(document, imports, compileTracker));
+    context.subscriptions.push(compileTracker, importPathConverter, pastedCode);
+    const importHandler = new ImportHandler(pastedCode);
     const diagnosticsHandler = new DiagnosticsHandler(importHandler, (uri) => statusBarHandler.isSnoozeActive() || !DiagnosticsHandler.isStillEditable(uri));
     const importPathInlayHintsProvider = new ImportPathInlayHintsProvider(importPathConverter);
     const moduleVisibilityWriter = new ModuleVisibilityWriter(projectPathHandler);
@@ -186,6 +198,8 @@ export function activate(context: vscode.ExtensionContext) {
                 await importReported([editor.document.uri], scope);
             }
         }),
+        // The diagnostics came before the modules of the pasted code were known.
+        pastedCode.onDidResolveLate((uri) => importReported([uri], readScope())),
         statusBarHandler.onDidEndSnooze(() => importReported(reportedUris(), readScope())),
         vscode.workspace.onDidChangeConfiguration(async (event) => {
             if (!event.affectsConfiguration("verseAutoImports.general")) {

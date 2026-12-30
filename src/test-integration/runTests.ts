@@ -1,4 +1,5 @@
 import * as fs from "fs";
+import * as net from "net";
 import * as os from "os";
 import * as path from "path";
 import { runTests } from "@vscode/test-electron";
@@ -44,17 +45,32 @@ async function main(): Promise<void> {
     // here, and macOS limits that path to 103 characters, so keep names short.
     const userDataDir = path.join(scratchRoot, "user-data");
 
+    const devToolsPort = await freePort();
+
     try {
         await runTests({
             version,
             extensionDevelopmentPath: [repoRoot, epicExtensionStub],
             extensionTestsPath,
-            launchArgs: [workspaceFile, `--user-data-dir=${userDataDir}`, "--disable-extensions", "--disable-workspace-trust", "--disable-gpu"],
+            extensionTestsEnv: { VAI_DEVTOOLS_PORT: String(devToolsPort) },
+            launchArgs: [workspaceFile, `--user-data-dir=${userDataDir}`, "--disable-extensions", "--disable-workspace-trust", "--disable-gpu", `--remote-debugging-port=${devToolsPort}`],
         });
     } finally {
         // Windows can hold profile files for a moment after VS Code exits.
         fs.rmSync(scratchRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     }
+}
+
+/** A port of the local machine that nothing listens on now. */
+function freePort(): Promise<number> {
+    return new Promise((resolve, reject) => {
+        const server = net.createServer();
+        server.once("error", reject);
+        server.listen(0, "127.0.0.1", () => {
+            const { port } = server.address() as net.AddressInfo;
+            server.close(() => resolve(port));
+        });
+    });
 }
 
 function minimumVSCodeVersion(repoRoot: string): string {

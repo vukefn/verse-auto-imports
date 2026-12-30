@@ -12,7 +12,7 @@ import { ImportSuggestion } from "../../types";
  */
 const provideFor = async (suggestions: ImportSuggestion[], message = "Unknown identifier `button_device`"): Promise<vscode.CodeAction[]> => {
     const importHandler = {
-        extractImportSuggestions: jest.fn().mockResolvedValue(suggestions),
+        suggestImportsFor: jest.fn().mockResolvedValue(suggestions),
         extractQualifiedNameSuggestions: () => [],
         canMoveImportUp: () => false,
     } as unknown as ImportHandler;
@@ -111,9 +111,9 @@ describe("ImportCodeActionProvider preferred action", () => {
 /** VS Code discards the result of a request that the next cursor move replaced. */
 describe("ImportCodeActionProvider cancellation", () => {
     const driveWith = async (isCancellationRequested: boolean, diagnosticCount: number) => {
-        const extractImportSuggestions = jest.fn().mockResolvedValue([]);
+        const suggestImportsFor = jest.fn().mockResolvedValue([]);
         const provider = new ImportCodeActionProvider({
-            extractImportSuggestions,
+            suggestImportsFor,
             extractQualifiedNameSuggestions: () => [],
         } as unknown as ImportHandler);
         const diagnostics = Array.from({ length: diagnosticCount }, () => ({
@@ -128,30 +128,30 @@ describe("ImportCodeActionProvider cancellation", () => {
             { isCancellationRequested } as unknown as vscode.CancellationToken,
         );
 
-        return { actions, extractImportSuggestions };
+        return { actions, suggestImportsFor };
     };
 
     it("asks for all diagnostics at one time", () => {
-        const extractImportSuggestions = jest.fn().mockReturnValue(new Promise(() => {}));
-        const provider = new ImportCodeActionProvider({ extractImportSuggestions, extractQualifiedNameSuggestions: () => [] } as unknown as ImportHandler);
+        const suggestImportsFor = jest.fn().mockReturnValue(new Promise(() => {}));
+        const provider = new ImportCodeActionProvider({ suggestImportsFor, extractQualifiedNameSuggestions: () => [] } as unknown as ImportHandler);
         const diagnostics = ["a", "b"].map((name) => ({ message: `Unknown identifier \`${name}\``, range: { start: { line: 7 } } }));
 
         void provider.provideCodeActions({} as vscode.TextDocument, {} as vscode.Range, { diagnostics } as unknown as vscode.CodeActionContext, {} as vscode.CancellationToken);
 
-        expect(extractImportSuggestions).toHaveBeenCalledTimes(2);
+        expect(suggestImportsFor).toHaveBeenCalledTimes(2);
     });
 
     it("extracts nothing once the request is cancelled", async () => {
-        const { actions, extractImportSuggestions } = await driveWith(true, 3);
+        const { actions, suggestImportsFor } = await driveWith(true, 3);
 
-        expect(extractImportSuggestions).not.toHaveBeenCalled();
+        expect(suggestImportsFor).not.toHaveBeenCalled();
         expect(actions).toBeUndefined();
     });
 
     it("extracts for every diagnostic while the request is live", async () => {
-        const { extractImportSuggestions } = await driveWith(false, 3);
+        const { suggestImportsFor } = await driveWith(false, 3);
 
-        expect(extractImportSuggestions).toHaveBeenCalledTimes(3);
+        expect(suggestImportsFor).toHaveBeenCalledTimes(3);
     });
 });
 
@@ -225,12 +225,12 @@ describe("ImportCodeActionProvider for a type that several imported modules decl
     it("keeps the quick fixes of the other diagnostics when one fails", async () => {
         const titles = (
             await actionsFor(["broken", "Unknown identifier `player`. Did you forget to specify using { /Verse.org/Simulation }"], "player", (handler) => {
-                const extract = handler.extractImportSuggestions.bind(handler);
-                handler.extractImportSuggestions = async (message, ...rest) => {
-                    if (message === "broken") {
+                const extract = handler.suggestImportsFor.bind(handler);
+                handler.suggestImportsFor = async (diagnostic, ...rest) => {
+                    if (diagnostic.message === "broken") {
                         throw new Error("extraction failed");
                     }
-                    return extract(message, ...rest);
+                    return extract(diagnostic, ...rest);
                 };
             })
         ).map(({ title }) => title);
