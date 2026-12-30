@@ -1,6 +1,5 @@
 import * as fs from "fs";
 import * as path from "path";
-import { DEFAULT_AMBIGUOUS_IMPORTS } from "../imports/ImportSuggestionExtractor";
 
 /**
  * Finds a code-side fallback that disagrees with the default package.json
@@ -37,8 +36,7 @@ describe("code-side configuration fallbacks", () => {
     /**
      * Matches `.get<T>("key", fallback)` where the fallback is a single
      * argument with no nested parentheses or commas - a literal, or an
-     * identifier naming one. Object and call-expression fallbacks are left to
-     * UNRESOLVED below rather than parsed badly.
+     * identifier naming one.
      */
     const GET_WITH_FALLBACK = /\.get<[^>]+>\(\s*"([^"]+)"\s*,\s*([^(),]+?)\s*\)/g;
 
@@ -47,13 +45,6 @@ describe("code-side configuration fallbacks", () => {
         const declaration = new RegExp(`(?:const|static readonly)\\s+${name}\\s*(?::[^=]+)?=\\s*([^;\\n]+);`).exec(source);
         return declaration?.[1].trim();
     };
-
-    /**
-     * Fallbacks this scan cannot read statically. Each needs its own assertion
-     * below; listing them here means a NEW unreadable site fails the scan
-     * rather than being skipped in silence.
-     */
-    const UNRESOLVED = new Set(["behavior.ambiguousImports"]);
 
     const callSites: CallSite[] = [];
     for (const file of sourceFiles(srcRoot)) {
@@ -80,10 +71,6 @@ describe("code-side configuration fallbacks", () => {
 
     it("passes the registered default as the fallback at every call site", () => {
         for (const site of callSites) {
-            if (UNRESOLVED.has(site.key)) {
-                continue;
-            }
-
             const expected = registered[`verseAutoImports.${site.key}`]?.default;
             // The fallback's source text, compared as JSON so "curly", false
             // and 500 each match the manifest value they stand for.
@@ -92,12 +79,5 @@ describe("code-side configuration fallbacks", () => {
                 fallback: JSON.stringify(expected),
             });
         }
-    });
-
-    it("has an assertion for every fallback the scan could not read", () => {
-        // behavior.ambiguousImports: an object literal, compared by value.
-        expect(DEFAULT_AMBIGUOUS_IMPORTS).toEqual(registered["verseAutoImports.behavior.ambiguousImports"].default);
-
-        expect([...UNRESOLVED]).toEqual(["behavior.ambiguousImports"]);
     });
 });

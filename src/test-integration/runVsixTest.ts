@@ -8,7 +8,7 @@ import { downloadAndUnzipVSCode, resolveCliArgsFromVSCodeExecutablePath, runTest
  * Packaging regression check: installs a built .vsix (path given as the first
  * CLI argument) into the test VS Code and runs the vsix suite against it.
  * Unlike runTests.ts the extension is NOT loaded from the repo, so a packaging
- * mistake (e.g. .vscodeignore excluding out/) fails here even though the normal
+ * mistake (e.g. out/ missing from "files" in package.json) fails here even though the normal
  * integration suite passes.
  */
 async function main(): Promise<void> {

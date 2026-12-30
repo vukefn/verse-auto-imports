@@ -31,8 +31,6 @@ const provideFor = async (suggestions: ImportSuggestion[], message = "Unknown id
 describe("ImportCodeActionProvider quick fix titles", () => {
     const suggestion = (overrides: Partial<ImportSuggestion> = {}): ImportSuggestion => ({
         importStatement: "using { /Fortnite.com/Devices }",
-        source: "error_message",
-        confidence: "high",
         ...overrides,
     });
 
@@ -100,8 +98,6 @@ describe("ImportCodeActionProvider quick fix titles", () => {
 describe("ImportCodeActionProvider preferred action", () => {
     const suggestion = (importStatement: string): ImportSuggestion => ({
         importStatement,
-        source: "error_message",
-        confidence: "high",
     });
 
     it("prefers the leading suggestion and no other", async () => {
@@ -244,7 +240,7 @@ describe("ImportCodeActionProvider for a type that several imported modules decl
 });
 
 describe("ImportCodeActionProvider for a module that the resolver found", () => {
-    const suggestion = (importStatement: string, overrides: Partial<ImportSuggestion>): ImportSuggestion => ({ importStatement, source: "error_message", confidence: "high", ...overrides });
+    const suggestion = (importStatement: string, overrides: Partial<ImportSuggestion>): ImportSuggestion => ({ importStatement, ...overrides });
     const owners = [suggestion("using { ShopUI }", { isOneOfSeveralOwners: true }), suggestion("using { GameUI }", { isOneOfSeveralOwners: true })];
 
     it("prefers none of several owners", async () => {

@@ -15,7 +15,7 @@ export class ModuleVisibilityCodeActionProvider implements vscode.CodeActionProv
      * One action per diagnostic that names an inaccessible internal module, or
      * undefined when none does.
      */
-    provideCodeActions(document: vscode.TextDocument, range: vscode.Range, context: vscode.CodeActionContext): vscode.CodeAction[] | undefined {
+    provideCodeActions(document: vscode.TextDocument, _range: vscode.Range, context: vscode.CodeActionContext): vscode.CodeAction[] | undefined {
         const actions: vscode.CodeAction[] = [];
 
         for (const diagnostic of context.diagnostics) {

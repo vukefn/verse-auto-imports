@@ -130,7 +130,7 @@ const DELAY_MS = 10;
 
 function makeImportHandler(): ImportHandler {
     return {
-        extractImportSuggestions: jest.fn().mockResolvedValue([{ importStatement: "using { /Fortnite.com/Devices }", confidence: "high" }]),
+        extractImportSuggestions: jest.fn().mockResolvedValue([{ importStatement: "using { /Fortnite.com/Devices }" }]),
         // The number of imports written; the handler reads it to decide between
         // the success status message, a warning (a failure) and silence (0).
         addImportsToDocument: jest.fn().mockResolvedValue(1),
@@ -219,8 +219,8 @@ describe("DiagnosticsHandler auto-import suppression", () => {
     it("imports the configured suggestion of several (#535)", async () => {
         const importHandler = makeImportHandler();
         (importHandler.extractImportSuggestions as jest.Mock).mockResolvedValue([
-            { importStatement: "using { /UnrealEngine.com/Temporary/SpatialMath }", source: "error_message", confidence: "high", isConfigured: true },
-            { importStatement: "using { /Verse.org/SpatialMath }", source: "error_message", confidence: "high" },
+            { importStatement: "using { /UnrealEngine.com/Temporary/SpatialMath }", isConfigured: true },
+            { importStatement: "using { /Verse.org/SpatialMath }" },
         ]);
         const handler = new DiagnosticsHandler(importHandler, () => false);
         handler.setDelay(DELAY_MS);
@@ -334,8 +334,8 @@ describe("DiagnosticsHandler.importNow", () => {
     it("reports a diagnostic that only the user can decide", async () => {
         const importHandler = makeImportHandler();
         (importHandler.extractImportSuggestions as jest.Mock).mockResolvedValue([
-            { importStatement: "using { /UnrealEngine.com/Temporary/SpatialMath }", source: "error_message", confidence: "high" },
-            { importStatement: "using { /Verse.org/SpatialMath }", source: "error_message", confidence: "high" },
+            { importStatement: "using { /UnrealEngine.com/Temporary/SpatialMath }" },
+            { importStatement: "using { /Verse.org/SpatialMath }" },
         ]);
         const handler = new DiagnosticsHandler(importHandler, () => false);
 
@@ -345,8 +345,8 @@ describe("DiagnosticsHandler.importNow", () => {
     it("imports none of several owners, and points to the choice", async () => {
         const importHandler = makeImportHandler();
         (importHandler.extractImportSuggestions as jest.Mock).mockResolvedValue([
-            { importStatement: "using { ShopUI }", source: "error_message", confidence: "high", isOneOfSeveralOwners: true },
-            { importStatement: "using { GameUI }", source: "error_message", confidence: "high", isOneOfSeveralOwners: true },
+            { importStatement: "using { ShopUI }", isOneOfSeveralOwners: true },
+            { importStatement: "using { GameUI }", isOneOfSeveralOwners: true },
         ]);
         const handler = new DiagnosticsHandler(importHandler, () => false);
 
@@ -361,7 +361,7 @@ describe("DiagnosticsHandler.importNow", () => {
         const addImportToModule = jest.fn().mockResolvedValue(outcome);
         const importHandler = { ...makeImportHandler(), addImportToModule } as unknown as ImportHandler;
         const moduleImport = { importStatement: "using { Inner }", moduleChain: ["Outer"] };
-        (importHandler.extractImportSuggestions as jest.Mock).mockResolvedValue([{ ...moduleImport, source: "error_message", confidence: "high" }]);
+        (importHandler.extractImportSuggestions as jest.Mock).mockResolvedValue([{ ...moduleImport }]);
         (vscode.languages.getDiagnostics as jest.Mock).mockReturnValueOnce(["A", "B"].map((name) => ({ message: `Unknown identifier \`${name}\`.`, range: { start: { line: 7 } } })));
         const handler = new DiagnosticsHandler(importHandler, () => false);
         const document = makeDocument();
@@ -374,7 +374,7 @@ describe("DiagnosticsHandler.importNow", () => {
     it("counts the imports that were written when another one fails", async () => {
         const importHandler = { ...makeImportHandler(), addImportToModule: jest.fn().mockResolvedValueOnce("rejected").mockResolvedValueOnce(1) } as unknown as ImportHandler;
         const suggestions = [{ importStatement: "using { A }" }, { importStatement: "using { B }", moduleChain: ["M"] }, { importStatement: "using { C }", moduleChain: ["M"] }];
-        suggestions.forEach((suggestion) => (importHandler.extractImportSuggestions as jest.Mock).mockResolvedValueOnce([{ ...suggestion, source: "error_message", confidence: "high" }]));
+        suggestions.forEach((suggestion) => (importHandler.extractImportSuggestions as jest.Mock).mockResolvedValueOnce([{ ...suggestion }]));
         (vscode.languages.getDiagnostics as jest.Mock).mockReturnValueOnce(suggestions.map(() => ({ message: "Unknown identifier `x`.", range: { start: { line: 7 } } })));
         const handler = new DiagnosticsHandler(importHandler, () => false);
 
@@ -416,7 +416,7 @@ describe("DiagnosticsHandler.importNow", () => {
 });
 
 describe("DiagnosticsHandler, a change while the language server is asked", () => {
-    const suggestion = { importStatement: "using { /Fortnite.com/Devices }", source: "error_message", confidence: "high" };
+    const suggestion = { importStatement: "using { /Fortnite.com/Devices }" };
     let answer: () => void;
     let importHandler: ImportHandler;
     let isSuppressed: boolean;
@@ -581,7 +581,7 @@ describe("DiagnosticsHandler teardown", () => {
         (importHandler.extractImportSuggestions as jest.Mock).mockImplementationOnce(
             () =>
                 new Promise((resolve) => {
-                    releaseSuggestions = () => resolve([{ importStatement: "using { /Fortnite.com/Devices }", confidence: "high" }]);
+                    releaseSuggestions = () => resolve([{ importStatement: "using { /Fortnite.com/Devices }" }]);
                 }),
         );
 

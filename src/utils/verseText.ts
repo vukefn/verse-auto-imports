@@ -19,8 +19,7 @@ export { indentOf };
  */
 export function maskCommentsAndStrings(content: string): string {
     const state: LexState = { depth: 0, markerIndent: null, openFrames: [], lineComment: null };
-    // Split on "
-    // " alone, so that a CRLF line keeps its "\r" and its length.
+    // Split on "\n" alone, so that a CRLF line keeps its "\r" and its length.
     return content
         .split("\n")
         .map((line) => {
