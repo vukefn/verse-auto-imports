@@ -165,8 +165,6 @@ export function activate(context: vscode.ExtensionContext) {
     // The scope and the visibility come from one moment, because the loop awaits.
     // The debounce callback reads the settings again.
     const scheduleImports = async (uris: readonly vscode.Uri[], scope: string, visibility: { openUris: readonly string[]; activeUri?: string }): Promise<void> => {
-        const autoImportEnabled = settingsFor().get<boolean>("general.autoImport", true);
-
         for (const uri of uris) {
             if (!DiagnosticsHandler.shouldProcessUri(uri)) {
                 continue;
@@ -177,11 +175,15 @@ export function activate(context: vscode.ExtensionContext) {
                 logger.trace("Extension", `Skipping ${uri.toString()}: outside the ${scope} auto-import scope`);
                 continue;
             }
+            // The setting can differ between the folders of a workspace.
+            if (!settingsFor(uri).get<boolean>("general.autoImport", true)) {
+                continue;
+            }
             try {
                 const document = await vscode.workspace.openTextDocument(uri);
                 // Asked per file, so that a snooze that starts in the loop counts
                 // at once. The debounce callback checks it again.
-                if (document.languageId === "verse" && autoImportEnabled && !statusBarHandler.isSnoozeActive()) {
+                if (document.languageId === "verse" && !statusBarHandler.isSnoozeActive()) {
                     await diagnosticsHandler.handle(document);
                 }
             } catch (error) {
@@ -189,7 +191,7 @@ export function activate(context: vscode.ExtensionContext) {
             }
         }
     };
-    // For files that come into scope after their diagnostics arrived. The
+    // For files that auto-import starts to cover after their diagnostics arrived. The
     // compiler need not report them again: VS Code sends no open event for a
     // document that is already loaded.
     const importReported = async (uris: readonly vscode.Uri[], scope: string): Promise<void> => {
@@ -197,6 +199,8 @@ export function activate(context: vscode.ExtensionContext) {
         await scheduleImports(reported, scope, DiagnosticsHandler.openFiles());
     };
     const readScope = () => settingsFor().get<string>("general.autoImportScope", "openFiles");
+    const reportedUris = () => vscode.languages.getDiagnostics().map(([uri]) => uri);
+    let lastScope = readScope();
 
     context.subscriptions.push(
         vscode.languages.onDidChangeDiagnostics(async (e) => {
@@ -222,6 +226,19 @@ export function activate(context: vscode.ExtensionContext) {
             if (editor && scope === "activeFile") {
                 await importReported([editor.document.uri], scope);
             }
+        }),
+        statusBarHandler.onDidEndSnooze(() => importReported(reportedUris(), readScope())),
+        vscode.workspace.onDidChangeConfiguration(async (event) => {
+            if (!event.affectsConfiguration("verseAutoImports.general")) {
+                return;
+            }
+            const previousScope = lastScope;
+            const scope = (lastScope = readScope());
+            const visibility = DiagnosticsHandler.openFiles();
+            // Only the files that the change can add, so that a setting that
+            // goes off or a narrower scope starts no import elsewhere.
+            const added = reportedUris().filter((uri) => event.affectsConfiguration("verseAutoImports.general.autoImport", uri) || !DiagnosticsHandler.isUriInScope(uri, previousScope, visibility));
+            await importReported(added, scope);
         }),
     );
 

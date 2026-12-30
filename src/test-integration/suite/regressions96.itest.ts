@@ -161,6 +161,44 @@ describe("auto-import scope (issue #96)", () => {
         assert.ok(!(await textAfterTheFact(document.uri)).includes(IMPORT), "a closed file must not be edited");
     });
 
+    // Nothing reports again here, so only the event can start the import.
+    for (const { name, fileName, holdBack, bringBack } of [
+        {
+            name: "auto-import comes on",
+            fileName: "r608_auto_import.verse",
+            holdBack: () => settings.set("general.autoImport", false),
+            bringBack: () => settings.set("general.autoImport", true),
+        },
+        {
+            name: "a snooze is cancelled",
+            fileName: "r608_snooze.verse",
+            holdBack: () => vscode.commands.executeCommand("verseAutoImports.snoozeAutoImport"),
+            bringBack: () => vscode.commands.executeCommand("verseAutoImports.cancelSnooze"),
+        },
+        {
+            name: "the scope becomes wider",
+            fileName: "r608_scope.verse",
+            holdBack: () => settings.set("general.autoImportScope", "activeFile"),
+            bringBack: () => settings.set("general.autoImportScope", "openFiles"),
+        },
+    ]) {
+        it(`imports what is already reported when ${name} (#608)`, async () => {
+            const document = await openFixture(fileName);
+            // Opened second, so that activeFile leaves the document out.
+            await openFixture("r96_foreground.verse");
+            await holdBack();
+            try {
+                await sleep(300);
+                injector.inject(document, [corpusMessage("unknown-with-suggestion-class-context")], "button_device");
+                await assertNoDocumentChange(document, PAST_DEBOUNCE_MS);
+            } finally {
+                await bringBack();
+            }
+
+            await waitForDocumentChange(document, (text) => text.includes(IMPORT), `auto-import when ${name}`);
+        });
+    }
+
     it("Add Missing Imports in Project imports into open and unopened files (#536)", async () => {
         // Off, so that only the command can make the edits.
         await settings.set("general.autoImport", false);
