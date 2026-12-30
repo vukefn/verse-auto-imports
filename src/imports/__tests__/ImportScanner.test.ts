@@ -1140,11 +1140,7 @@ describe("scanModuleImports", () => {
     });
 
     it("keeps a path whose quoted segment suffix holds a `#`", () => {
-        // `IsIdentifierQuotable` (VerseGrammar.h:377) excludes `#` only before
-        // a `>`, so a bare one inside a suffix is part of the identifier. Split
-        // at it the entry is still rewritable, and a rebuild from the truncated
-        // path writes a different module with the rest of the real one left
-        // behind as an unterminated comment.
+        // Only a `#` before a `>` ends a quoted suffix; any other one is part of the name.
         expect(scanModuleImports(["using { /mygame@fortnite.com/mygame/Mod'a#b' }"])).toEqual([
             { path: "/mygame@fortnite.com/mygame/Mod'a#b'", startLine: 0, endLine: 0, anchorsCommentBelow: false, rebuildLosesText: false, trailingComment: "" },
         ]);
