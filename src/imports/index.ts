@@ -2,6 +2,7 @@
 // and ImportDocumentEditor belong to ImportHandler alone.
 export { ImportHandler } from "./ImportHandler";
 export { editFailureReason, type EditFailure } from "./EditOutcome";
+export { PastedCode } from "./PastedCode";
 export { SymbolLookup } from "./SymbolLookup";
 export { readUnchanged } from "./readUnchanged";
 export { isAskingCompiler } from "./compilerAnswers";

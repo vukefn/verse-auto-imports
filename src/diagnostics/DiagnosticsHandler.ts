@@ -22,7 +22,8 @@ export interface ImportPassResult {
 /**
  * Turns the Verse compiler's diagnostics into imports, with one debounce timer per
  * document. It writes only the suggestions that need no choice of the user: a lone
- * one with high confidence, or the one that `behavior.ambiguousImports` names.
+ * one with high confidence, the one that `behavior.ambiguousImports` names, or the
+ * one that the source file of pasted code imports.
  */
 export class DiagnosticsHandler {
     private importHandler: ImportHandler;
@@ -258,15 +259,15 @@ export class DiagnosticsHandler {
                 continue;
             }
 
-            const configured = suggestions.find(({ isConfigured }) => isConfigured);
-            if (suggestions.length > 1 && !configured) {
+            const settled = suggestions.find(({ isConfigured, isFromPasteSource }) => isConfigured || isFromPasteSource);
+            if (suggestions.length > 1 && !settled) {
                 // ImportCodeActionProvider offers the options instead.
                 needsChoice = true;
                 logger.debug("DiagnosticsHandler", `Multi-option diagnostic found with ${suggestions.length} suggestions - will use quick fixes`);
                 continue;
             }
 
-            const suggestion = configured ?? suggestions[0];
+            const suggestion = settled ?? suggestions[0];
             if (mayImport && suggestion.confidence === "high") {
                 logger.debug("DiagnosticsHandler", `Adding high-confidence import: ${suggestion.importStatement}`);
                 recordSuggestion(suggestion, diagnostic);
@@ -320,7 +321,7 @@ export class DiagnosticsHandler {
                 // Caught here so that one diagnostic that fails does not
                 // cost the file the imports of the others.
                 try {
-                    return [diagnostic, await this.importHandler.extractImportSuggestions(diagnostic.message, document, symbols)];
+                    return [diagnostic, await this.importHandler.suggestImportsFor(diagnostic, document, symbols)];
                 } catch (error) {
                     logger.error("DiagnosticsHandler", `Error extracting imports from diagnostic: ${diagnostic.message}`, error);
                     return [diagnostic, []];

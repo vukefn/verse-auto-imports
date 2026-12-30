@@ -1,7 +1,7 @@
 import * as vscode from "vscode";
 import { logger, collectEnvironment, formatHostSummary, readSessionState, settingsFor } from "./utils";
 import { DiagnosticsHandler } from "./diagnostics";
-import { ImportHandler, ImportPathConverter, ImportCodeActionProvider, ImportOrganizeCodeActionProvider, ImportCodeLensProvider, ImportFormatter, isAskingCompiler } from "./imports";
+import { ImportHandler, PastedCode, ImportPathConverter, ImportCodeActionProvider, ImportOrganizeCodeActionProvider, ImportCodeLensProvider, ImportFormatter, isAskingCompiler } from "./imports";
 import { CommandsHandler, CommandsDependencies } from "./commands";
 import { StatusBarHandler } from "./ui";
 import { ProjectPathHandler } from "./project";
@@ -32,10 +32,11 @@ export function activate(context: vscode.ExtensionContext) {
 
     logger.debug("Extension", "Creating handlers");
     const projectPathHandler = new ProjectPathHandler();
-    const importHandler = new ImportHandler();
     const statusBarHandler = new StatusBarHandler();
     const importPathConverter = new ImportPathConverter(projectPathHandler);
-    context.subscriptions.push(importPathConverter);
+    const pastedCode = new PastedCode((document) => importPathConverter.resolveRelativeImports(document));
+    context.subscriptions.push(importPathConverter, pastedCode);
+    const importHandler = new ImportHandler(pastedCode);
     const diagnosticsHandler = new DiagnosticsHandler(importHandler, (uri) => statusBarHandler.isSnoozeActive() || !DiagnosticsHandler.isStillEditable(uri));
     const importCodeLensProvider = new ImportCodeLensProvider(importPathConverter);
     const moduleVisibilityWriter = new ModuleVisibilityWriter(projectPathHandler);

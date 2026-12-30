@@ -4,9 +4,14 @@ import { DiagnosticPosition, ImportSuggestion, QualifiedNameReplacement } from "
 import { ImportHandler } from "./ImportHandler";
 import { SymbolLookup } from "./SymbolLookup";
 
-/** A copy of the suggestions with the configured ones first, because the first is the preferred fix. */
-function configuredFirst<T extends { isConfigured?: boolean }>(suggestions: readonly T[]): T[] {
-    return [...suggestions].sort((a, b) => Number(b.isConfigured ?? false) - Number(a.isConfigured ?? false));
+/** Whether something other than the user settles the choice for this suggestion. */
+function isSettled({ isConfigured, isFromPasteSource }: { isConfigured?: boolean; isFromPasteSource?: boolean }): boolean {
+    return Boolean(isConfigured || isFromPasteSource);
+}
+
+/** A copy of the suggestions with the settled ones first, because the first is the preferred fix. */
+function settledFirst<T extends { isConfigured?: boolean; isFromPasteSource?: boolean }>(suggestions: readonly T[]): T[] {
+    return [...suggestions].sort((a, b) => Number(isSettled(b)) - Number(isSettled(a)));
 }
 
 /**
@@ -29,8 +34,8 @@ export class ImportCodeActionProvider implements vscode.CodeActionProvider {
     /**
      * A quick fix for everything the diagnostics at this range suggest, or
      * undefined when they suggest nothing. The first import of each diagnostic is
-     * preferred, except when several modules fit the compiler's text and no mapping
-     * names one.
+     * preferred, except when several modules fit the compiler's text and neither a
+     * mapping nor the source of pasted code names one.
      */
     async provideCodeActions(document: vscode.TextDocument, range: vscode.Range, context: vscode.CodeActionContext, token: vscode.CancellationToken): Promise<vscode.CodeAction[] | undefined> {
         const codeActions: vscode.CodeAction[] = [];
@@ -52,7 +57,7 @@ export class ImportCodeActionProvider implements vscode.CodeActionProvider {
                 let suggestions: ImportSuggestion[] = [];
                 try {
                     qualifiedNameActions = this.createQualifiedNameActions(diagnostic, document);
-                    suggestions = await this.importHandler.extractImportSuggestions(diagnostic.message, document, symbols);
+                    suggestions = await this.importHandler.suggestImportsFor(diagnostic, document, symbols);
                 } catch (error) {
                     logger.error("ImportCodeActionProvider", `Error creating quick fixes for diagnostic: ${diagnostic.message}`, error);
                 }
@@ -67,11 +72,11 @@ export class ImportCodeActionProvider implements vscode.CodeActionProvider {
                 continue;
             }
 
-            const sortedSuggestions = configuredFirst(suggestions);
+            const sortedSuggestions = settledFirst(suggestions);
 
             logger.debug("ImportCodeActionProvider", `Creating ${sortedSuggestions.length} quick fix action(s) for diagnostic`);
 
-            const hasPreferred = sortedSuggestions[0].isConfigured || !sortedSuggestions.some(({ isOneOfSeveralOwners }) => isOneOfSeveralOwners);
+            const hasPreferred = isSettled(sortedSuggestions[0]) || !sortedSuggestions.some(({ isOneOfSeveralOwners }) => isOneOfSeveralOwners);
             sortedSuggestions.forEach((suggestion, index) => {
                 const action = this.createQuickFixAction(
                     suggestion,
@@ -103,7 +108,7 @@ export class ImportCodeActionProvider implements vscode.CodeActionProvider {
         const position: DiagnosticPosition = { line: diagnostic.range.start.line, character: diagnostic.range.start.character };
         const lineText = document.lineAt(position.line).text;
 
-        return configuredFirst(suggestions).map(({ identifier, qualifiedName, isConfigured }) => {
+        return settledFirst(suggestions).map(({ identifier, qualifiedName, isConfigured }) => {
             const replacement: QualifiedNameReplacement = { identifier, qualifiedName, position, lineText };
             const action = new vscode.CodeAction(`Replace with ${qualifiedName}`, vscode.CodeActionKind.QuickFix);
             action.isPreferred = isConfigured;

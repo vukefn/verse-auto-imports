@@ -30,6 +30,7 @@ Stop manually managing imports in your Verse code. This extension automatically 
 
 - **Automatic Import Detection** - Detects missing imports in real-time as you code
 - **Multi-Option Quick Fixes** - Choose from multiple import options when VS Code finds ambiguous identifiers
+- **Paste Between Files** - Pasted Verse code gets the modules that it used in its source file (needs VS Code 1.97 or newer)
 - **Path Conversion** - Switch an import between its absolute and relative path with CodeLens (needs Epic's Verse extension)
 - **Smart Error Recognition** - Enhanced pattern matching for various Verse compiler errors
 - **Zero Configuration** - Works perfectly out of the box with sensible defaults

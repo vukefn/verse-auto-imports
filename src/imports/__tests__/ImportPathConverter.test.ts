@@ -408,7 +408,7 @@ describe("ImportPathConverter with the compiler's answers", () => {
     });
 
     /** Runs a conversion to its end, with the time that its waits need. */
-    async function settle(conversion: Promise<ConversionReport>): Promise<ConversionReport> {
+    async function settle<T>(conversion: Promise<T>): Promise<T> {
         await jest.advanceTimersByTimeAsync(60_000);
         return conversion;
     }
@@ -418,6 +418,32 @@ describe("ImportPathConverter with the compiler's answers", () => {
         converter.inTurn(document, () => converter.convertToRelativePath(document, imports));
     const toAbsolute = (live: LiveDocument) => settle(startAbsolute(converterFor(PROJECT), live));
     const toRelative = (live: LiveDocument, projectVersePath: string | null = PROJECT) => settle(startRelative(converterFor(projectVersePath), live));
+
+    describe("resolveRelativeImports", () => {
+        const resolve = () => {
+            const live = new LiveDocument(
+                ["using { /Verse.org }", "using { SpatialMath }", "using { UI.Shop }"],
+                {
+                    SpatialMath: { path: "/Verse.org/SpatialMath" },
+                    "UI.Shop": { errors: [ambiguity("UI", `${PROJECT}/UI`, `${PROJECT}/Systems/UI`)] },
+                },
+                { owners: { SpatialMath: ["/Verse.org"] } },
+            );
+            return settle(converterFor(PROJECT).resolveRelativeImports(live.document));
+        };
+
+        afterEach(() => (vscode.extensions.getExtension as jest.Mock).mockReset());
+
+        it("gives the module of each relative import that has only one meaning", async () => {
+            (vscode.extensions.getExtension as jest.Mock).mockReturnValue({});
+
+            expect(await resolve()).toEqual(["/Verse.org/SpatialMath"]);
+        });
+
+        it("asks nothing without Epic's extension", async () => {
+            expect(await resolve()).toEqual([]);
+        });
+    });
 
     describe("convertToFullPath", () => {
         it("takes the module that the compiler resolved, not a namesake", async () => {

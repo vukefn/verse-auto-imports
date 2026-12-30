@@ -16,8 +16,14 @@ export interface ImportSuggestion {
     /** The path alone, or undefined where it could not be extracted from `importStatement`. */
     modulePath?: string;
 
+    /** The absolute path of the module, or undefined when the message gives a relative one and no lookup resolved it. */
+    absolutePath?: string;
+
     /** Set when `behavior.ambiguousImports` names this import for the identifier, which settles the choice between several. */
     isConfigured?: boolean;
+
+    /** Set when the name is in pasted code and the file that the code came from imports this module, which settles the choice when no mapping does. */
+    isFromPasteSource?: boolean;
 
     /** Set when several modules fit the one path in the compiler's text, or define the member that it is for. Only the user can choose then. */
     isOneOfSeveralOwners?: boolean;

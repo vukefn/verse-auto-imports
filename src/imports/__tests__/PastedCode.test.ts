@@ -1,0 +1,205 @@
+import * as vscode from "vscode";
+import { ImportSuggestion } from "../../types";
+import { ImportCodeActionProvider } from "../ImportCodeActionProvider";
+import { ImportHandler } from "../ImportHandler";
+import { COPY_MIME_TYPE, PastedCode, spanAfter } from "../PastedCode";
+
+const EPIC = "/UnrealEngine.com/Temporary/SpatialMath";
+const VERSE = "/Verse.org/SpatialMath";
+const MESSAGE = `Unknown identifier \`vector3\`. Did you forget to specify one of:\nusing { ${VERSE} }\nusing { ${EPIC} }`;
+const COPIED = "    Place:vector3 = vector3{}\n";
+
+/** A document whose edits reach the listeners of the extension, as in VS Code. */
+class FakeDocument {
+    readonly uri: vscode.Uri;
+    constructor(
+        name: string,
+        private text: string,
+    ) {
+        this.uri = vscode.Uri.file(`/Project/Content/${name}`);
+    }
+    getText = (): string => this.text;
+    offsetAt = ({ line, character }: { line: number; character: number }): number =>
+        this.text
+            .split("\n")
+            .slice(0, line)
+            .reduce((sum, { length }) => sum + length + 1, character);
+
+    replace(rangeOffset: number, rangeLength: number, text: string): void {
+        this.text = this.text.slice(0, rangeOffset) + text + this.text.slice(rangeOffset + rangeLength);
+        const event = { document: this, contentChanges: [{ rangeOffset, rangeLength, text }] };
+        jest.mocked(vscode.workspace.onDidChangeTextDocument).mock.calls.forEach(([listener]) => listener(event as unknown as vscode.TextDocumentChangeEvent));
+    }
+
+    get asDocument(): vscode.TextDocument {
+        return this as unknown as vscode.TextDocument;
+    }
+}
+
+class FakeDataTransfer {
+    private readonly items = new Map<string, vscode.DataTransferItem>();
+    get = (type: string) => this.items.get(type);
+    set = (type: string, item: vscode.DataTransferItem) => void this.items.set(type, item);
+
+    get asDataTransfer(): vscode.DataTransfer {
+        return this as unknown as vscode.DataTransfer;
+    }
+}
+
+function copy(pastedCode: PastedCode, source: FakeDocument, text = COPIED): FakeDataTransfer {
+    const clipboard = new FakeDataTransfer();
+    clipboard.set("text/plain", new vscode.DataTransferItem(text));
+    pastedCode.prepareDocumentPaste(source.asDocument, [], clipboard.asDataTransfer);
+    return clipboard;
+}
+
+/** Pastes at the end of the document. */
+async function paste(pastedCode: PastedCode, target: FakeDocument, clipboard: FakeDataTransfer, text = COPIED): Promise<void> {
+    const token = { isCancellationRequested: false } as vscode.CancellationToken;
+    if (clipboard.get(COPY_MIME_TYPE)) {
+        expect(await pastedCode.provideDocumentPasteEdits(target.asDocument, [], clipboard.asDataTransfer, undefined, token)).toBeUndefined();
+    }
+    target.replace(target.getText().length, 0, text);
+}
+
+function diagnosticAt(document: FakeDocument, offset: number, message = MESSAGE): vscode.Diagnostic {
+    const before = document.getText().slice(0, offset).split("\n");
+    const start = new vscode.Position(before.length - 1, before[before.length - 1].length);
+    return { message, range: new vscode.Range(start, start) } as vscode.Diagnostic;
+}
+
+describe("PastedCode", () => {
+    let relativeImports: jest.Mock<Promise<string[]>, [vscode.TextDocument]>;
+    let pastedCode: PastedCode;
+    let handler: ImportHandler;
+    let target: FakeDocument;
+
+    beforeEach(() => {
+        jest.mocked(vscode.workspace.onDidChangeTextDocument).mockClear();
+        relativeImports = jest.fn().mockResolvedValue([]);
+        pastedCode = new PastedCode(relativeImports);
+        handler = new ImportHandler(pastedCode);
+        target = new FakeDocument("target.verse", "Before:vector3 = vector3{}\n");
+    });
+
+    afterEach(() => {
+        jest.restoreAllMocks();
+        pastedCode.dispose();
+    });
+
+    const marked = async (offset = target.getText().lastIndexOf("vector3"), message = MESSAGE): Promise<(string | undefined)[]> => {
+        const suggestions = await handler.suggestImportsFor(diagnosticAt(target, offset, message), target.asDocument);
+        return suggestions.filter(({ isFromPasteSource }) => isFromPasteSource).map(({ absolutePath }) => absolutePath);
+    };
+
+    it.each([
+        ["the import that settles the name", `using { ${EPIC} }\n`, [EPIC]],
+        ["another import too", `using { /Verse.org/Random }\nusing. ${VERSE}\n`, [VERSE]],
+        ["both modules", `using { ${EPIC} }\nusing { ${VERSE} }\n`, []],
+        ["neither module", "using { /Verse.org/Random }\n", []],
+        ["no import", "", []],
+    ])("settles a name from a file with %s", async (_case, imports, expected) => {
+        await paste(pastedCode, target, copy(pastedCode, new FakeDocument("source.verse", imports + COPIED)));
+
+        expect(await marked()).toEqual(expected);
+    });
+
+    it("puts no mark on a copy from a file without imports", () => {
+        expect(copy(pastedCode, new FakeDocument("source.verse", COPIED)).get(COPY_MIME_TYPE)).toBeUndefined();
+    });
+
+    it("leaves a name outside the pasted code to the user, also after an edit above it", async () => {
+        await paste(pastedCode, target, copy(pastedCode, new FakeDocument("source.verse", `using { ${EPIC} }\n`)));
+        target.replace(0, 0, "# A comment\n");
+
+        expect(await marked(target.getText().indexOf("vector3"))).toEqual([]);
+        expect(await marked()).toEqual([EPIC]);
+    });
+
+    it("forgets pasted code that is removed, and does not take the next text for a paste", async () => {
+        const clipboard = copy(pastedCode, new FakeDocument("source.verse", `using { ${EPIC} }\n`));
+        const start = target.getText().length;
+        await paste(pastedCode, target, clipboard);
+        target.replace(start, COPIED.length, "");
+        target.replace(start, 0, COPIED);
+
+        expect(await marked()).toEqual([]);
+    });
+
+    it("takes no other text than the copied one for the paste", async () => {
+        await paste(pastedCode, target, copy(pastedCode, new FakeDocument("source.verse", `using { ${EPIC} }\n`)), "Typed:vector3 = vector3{}\n");
+
+        expect(await marked()).toEqual([]);
+    });
+
+    it("knows the paste when VS Code changed its indentation", async () => {
+        await paste(pastedCode, target, copy(pastedCode, new FakeDocument("source.verse", `using { ${EPIC} }\n`)), COPIED.trimStart());
+
+        expect(await marked()).toEqual([EPIC]);
+    });
+
+    it("compares the module of a relative import and not its text", async () => {
+        const project = "/vukefn@fortnite.com/MyGame";
+        const message = `Unknown identifier \`vector3\`. Did you forget to specify one of:\nusing { ${project}/A/Math }\nusing { ${project}/B/Math }`;
+        relativeImports.mockResolvedValue(["/VukeFN@fortnite.com/mygame/B/Math"]);
+        await paste(pastedCode, target, copy(pastedCode, new FakeDocument("source.verse", "using { Math }\n")));
+
+        expect(await marked(undefined, message)).toEqual([`${project}/B/Math`]);
+    });
+
+    it("still uses the absolute imports when the relative ones cannot be resolved", async () => {
+        relativeImports.mockRejectedValue(new Error("no server"));
+        await paste(pastedCode, target, copy(pastedCode, new FakeDocument("source.verse", `using { ${EPIC} }\nusing { Math }\n`)));
+
+        expect(await marked()).toEqual([EPIC]);
+    });
+
+    it("lets a configured mapping decide", async () => {
+        await paste(pastedCode, target, copy(pastedCode, new FakeDocument("source.verse", `using { ${EPIC} }\n`)));
+        const suggestions = [{ isConfigured: true, absolutePath: VERSE }, { absolutePath: EPIC }] as ImportSuggestion[];
+
+        expect(await pastedCode.markSourceModule(suggestions, target.uri, target.getText().lastIndexOf("vector3"))).toBe(suggestions);
+    });
+
+    it("offers the module of the source file as the first and preferred quick fix", async () => {
+        await paste(pastedCode, target, copy(pastedCode, new FakeDocument("source.verse", `using { ${EPIC} }\n`)));
+        const diagnostic = diagnosticAt(target, target.getText().lastIndexOf("vector3"));
+        const context = { diagnostics: [diagnostic] } as unknown as vscode.CodeActionContext;
+
+        const actions = await new ImportCodeActionProvider(handler).provideCodeActions(target.asDocument, diagnostic.range, context, {} as vscode.CancellationToken);
+
+        expect(actions?.map(({ title, isPreferred }) => [title, isPreferred])).toEqual([
+            [`Add import: using { ${EPIC} }`, true],
+            [`Add import: using { ${VERSE} }`, false],
+        ]);
+    });
+
+    it("works without a paste API, and with one that throws", () => {
+        const languages = vscode.languages as unknown as Record<string, unknown>;
+        expect(languages.registerDocumentPasteEditProvider).toBeUndefined();
+        languages.registerDocumentPasteEditProvider = () => {
+            throw new Error("Extension CANNOT use API proposal: documentPaste.");
+        };
+        try {
+            expect(() => new PastedCode(relativeImports).dispose()).not.toThrow();
+        } finally {
+            delete languages.registerDocumentPasteEditProvider;
+        }
+    });
+});
+
+describe("spanAfter", () => {
+    const span = { start: 10, end: 20 };
+
+    it.each([
+        ["above it", { rangeOffset: 2, rangeLength: 3, text: "a" }, { start: 8, end: 18 }],
+        ["at its start", { rangeOffset: 10, rangeLength: 0, text: "ab" }, { start: 12, end: 22 }],
+        ["inside it", { rangeOffset: 12, rangeLength: 2, text: "abcd" }, { start: 10, end: 22 }],
+        ["at its end", { rangeOffset: 20, rangeLength: 0, text: "ab" }, { start: 10, end: 20 }],
+        ["over its start", { rangeOffset: 8, rangeLength: 4, text: "a" }, { start: 9, end: 17 }],
+        ["over its end", { rangeOffset: 18, rangeLength: 5, text: "abc" }, { start: 10, end: 18 }],
+        ["over all of it", { rangeOffset: 10, rangeLength: 10, text: "abc" }, undefined],
+    ])("follows an edit %s", (_case, change, expected) => {
+        expect(spanAfter(span, change)).toEqual(expected);
+    });
+});

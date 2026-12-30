@@ -14,6 +14,7 @@ import { ImportFormatter } from "./ImportFormatter";
 import { ImportSuggestionExtractor } from "./ImportSuggestionExtractor";
 import { ImportDocumentEditor } from "./ImportDocumentEditor";
 import { MessageDocument } from "./ModuleOwnerResolver";
+import { PastedCode } from "./PastedCode";
 import { SymbolLookup } from "./SymbolLookup";
 
 /**
@@ -26,7 +27,8 @@ export class ImportHandler {
     private suggestionExtractor: ImportSuggestionExtractor;
     private documentEditor: ImportDocumentEditor;
 
-    constructor() {
+    /** @param pastedCode Settles names in pasted code. Without it such a name stays a choice of the user. */
+    constructor(private readonly pastedCode?: PastedCode) {
         this.formatter = new ImportFormatter();
         this.suggestionExtractor = new ImportSuggestionExtractor(this.formatter);
         this.documentEditor = new ImportDocumentEditor(this.formatter);
@@ -39,6 +41,18 @@ export class ImportHandler {
      */
     async extractImportSuggestions(errorMessage: string, document?: MessageDocument, symbols?: SymbolLookup): Promise<ImportSuggestion[]> {
         return this.suggestionExtractor.extractImportSuggestions(errorMessage, document, symbols);
+    }
+
+    /**
+     * The suggestions for a diagnostic of the document. A name in pasted code that
+     * several modules define has the module of its source file marked with
+     * `isFromPasteSource`.
+     *
+     * @param symbols Pass one instance for all the diagnostics of a pass.
+     */
+    async suggestImportsFor({ message, range }: vscode.Diagnostic, document: vscode.TextDocument, symbols?: SymbolLookup): Promise<ImportSuggestion[]> {
+        const suggestions = await this.extractImportSuggestions(message, document, symbols);
+        return this.pastedCode && suggestions.length > 1 ? this.pastedCode.markSourceModule(suggestions, document.uri, document.offsetAt(range.start)) : suggestions;
     }
 
     /** @param resource The document the message was reported on. */

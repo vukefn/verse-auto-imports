@@ -638,6 +638,14 @@ class CodeActionKind {
     }
 }
 
+class DataTransferItem {
+    constructor(public readonly value: unknown) {}
+
+    asString(): Promise<string> {
+        return Promise.resolve(String(this.value));
+    }
+}
+
 class CodeAction {
     isPreferred?: boolean;
     diagnostics?: unknown[];
@@ -688,5 +696,6 @@ export {
     CodeLens,
     CodeAction,
     CodeActionKind,
+    DataTransferItem,
     EventEmitter,
 };

@@ -275,6 +275,13 @@ export class ImportPathConverter implements vscode.Disposable {
         return report;
     }
 
+    /** The absolute paths of the document's relative imports, without those that are ambiguous or have no answer. */
+    async resolveRelativeImports(document: vscode.TextDocument): Promise<string[]> {
+        if (!this.isAvailable()) return [];
+        const { conversions } = await this.inTurn(document, () => this.convertToFullPath(document));
+        return conversions.filter(({ isAmbiguous }) => !isAmbiguous).map(({ convertedImport }) => this.extractPathFromImport(convertedImport));
+    }
+
     /** What relative imports mean in the present files, each undefined when that cannot be told. */
     private async meaningsNow(document: vscode.TextDocument, imports: readonly ConvertibleImport[], place: Place | string): Promise<(PresentMeanings | undefined)[]> {
         if (typeof place === "string") return imports.map(() => undefined);

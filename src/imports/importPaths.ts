@@ -6,6 +6,9 @@ const CONTENT_FOLDER = "Content";
 /** The directory UEFN nests a project's plugins under, `<project>/Plugins/<Name>/Content`. */
 const PLUGINS_FOLDER = "Plugins";
 
+/** A project's own Verse path is its account and its name, as in `/vukefn@fortnite.com/MyGame`. */
+export const PROJECT_PATH_LENGTH = 2;
+
 const EPIC_ROOTS = ["Fortnite.com", "UnrealEngine.com", "Verse.org"];
 
 /** An identifier, with the quoted suffix that lets a name hold spaces and punctuation; VerseGrammar.h's Ident. */
@@ -109,6 +112,12 @@ export function namesSameModule(pathA: string, pathB: string, projectVersePath: 
     const a = pathSegments(pathA);
     const b = pathSegments(pathB);
     return a.length === b.length && sharedSegmentCount(a, b, pathSegments(projectVersePath).length) === a.length;
+}
+
+/** Whether two absolute import paths name one module, of Epic or of any project. */
+export function namesSameImportedModule(pathA: string, pathB: string): boolean {
+    const projectPath = isEpicPath(pathB) ? "/" : `/${pathSegments(pathB).slice(0, PROJECT_PATH_LENGTH).join("/")}`;
+    return namesSameModule(pathA, pathB, projectPath);
 }
 
 /** Whether an import path is an absolute one into Epic's modules, which live outside every project. */
