@@ -236,7 +236,7 @@ export class DiagnosticsHandler {
 
         const autoImportSuggestions = new Set<string>();
         // Placement needs the position to tell an import that failed to resolve
-        // from one that only looks like it (ImportDocumentEditor.isDiagnosed). The
+        // from one that only looks like it (see highestDiagnosed). The
         // set and the map are filled in one function, because a statement without a
         // position counts as one that no diagnostic asked for.
         const diagnosticPositionsByStatement = new Map<string, DiagnosticPosition[]>();

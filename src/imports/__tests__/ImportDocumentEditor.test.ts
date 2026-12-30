@@ -1,7 +1,9 @@
 import * as fs from "fs";
 import * as path from "path";
-import { detectEol, ImportDocumentEditor, minimalSplice, spliceLines } from "../ImportDocumentEditor";
+import { ImportDocumentEditor } from "../ImportDocumentEditor";
 import { ImportFormatter } from "../ImportFormatter";
+import { detectEol } from "../lineEndings";
+import { minimalSplice, spliceLines } from "../textSplices";
 import * as vscode from "vscode";
 
 describe("detectEol", () => {
@@ -201,8 +203,6 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
         expect(editor.buildOrganizedContent(input, ["/New"], curlySorted)).toBe("# note\n# more\n\nusing { /New }\n");
     });
 
-    // The last line's own break survives the hoist that removes the line, so
-    // a file that ended on its import ends on a break once the import moves.
     it("keeps the break a hoisted last line carried into it", () => {
         const input = "code()\nusing { /A }";
         expect(editor.buildOrganizedContent(input, [], curlySorted)).toBe("using { /A }\n\ncode()\n");
@@ -218,25 +218,18 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
         expect(editor.buildOrganizedContent(input, [], curlyNoSort)).toBe("using { /A }\n\ncode()");
     });
 
-    // A path read out of string text counted as a pinned import of that path,
-    // and a pinned path is withheld from the block on the grounds that the line
-    // holding it already makes the import. No line did, so organizing deleted
-    // the file's only real `using { /A }` and left it importing one path fewer.
+    // A path in string text is no import, so it does not make the real one redundant.
     it("keeps an import whose path a string literal elsewhere in the file names", () => {
         const input = 'using { /A }\nusing { /B }\nHint := "using { /A }"\ncode()';
         expect(editor.buildOrganizedContent(input, [], curlyNoSort)).toBe('using { /A }\nusing { /B }\n\nHint := "using { /A }"\ncode()');
     });
 
-    // The same loss reachable through a line that is itself an import, which is
-    // the shape that could hit it before a `using` after a definition counted.
     it("keeps an import a literal on another import's line names", () => {
         const input = 'using { /A }\nusing { /B }; Hint := "using { /A }"\ncode()';
         expect(editor.buildOrganizedContent(input, [], curlyNoSort)).toContain("using { /A }");
     });
 
-    // Reading a path's quoted suffix as a char literal truncated it to the
-    // module named before the `'`, which the file does import - so organizing
-    // withheld that import as already made and deleted the line making it.
+    // `Foo'Bar'` is one name, and names another module than `Foo`.
     it("keeps an import a quoted path suffix on another line truncates to", () => {
         const input = "using { /Verse.org/Random }\nX := 1; using. /Verse.org/Random'Loc'\ncode()";
         expect(editor.buildOrganizedContent(input, [], curlyNoSort)).toContain("using { /Verse.org/Random }");
@@ -252,9 +245,7 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
         expect(editor.buildOrganizedContent(input, [], curlyNoSort)).toBe("using { /Zebra }\nusing { /Apple }\n\ncode()");
     });
 
-    // The commented-out import stays inert. It also stays where it was
-    // written: it opens the file, so it is the file's header comment, and a
-    // header belongs above the import block rather than pushed under it.
+    // The commented-out import opens the file, so it is the header and stays on top.
     it("leaves a commented-out import in the body instead of resurrecting it", () => {
         const input = "<#\nusing { /Old/Path }\n#>\nusing { /Verse.org/Simulation }\n\ncode()";
         expect(editor.buildOrganizedContent(input, [], curlySorted)).toBe(input);
@@ -269,10 +260,8 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
         expect(editor.buildOrganizedContent("<#\nusing { /Old/Path }\n#>\n\ncode()", [], curlyNoSort)).toBeNull();
     });
 
-    // Rebuilding an import line from its path alone drops everything trailing
-    // on it. Where that trailing text is a `<#` opening the block below, the
-    // drop turns a deliberately disabled import back into live code and leaves
-    // its `#>` orphaned, so the line has to be left alone and organized around.
+    // The `<#` opens the comment below, so a move of the line would turn that comment
+    // into code.
     it("leaves an import whose line opens a block comment where it is", () => {
         const input = ["using { /A } <# disabled below", "using { /Old/Path }", "#>", "using { /B }", "", "code()"].join("\n");
         expect(editor.buildOrganizedContent(input, [], curlySorted)).toBe(["using { /B }", "", "using { /A } <# disabled below", "using { /Old/Path }", "#>", "", "code()"].join("\n"));
@@ -293,11 +282,8 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
         expect(editor.buildOrganizedContent(input, ["/A"], curlySorted)).toBeNull();
     });
 
-    // An anchored import is a real import, and module imports have file scope,
-    // so the path it names is in scope for the whole file however far down the
-    // anchored line sits. A live import of that same path is therefore
-    // redundant: hoisting it into the block leaves the file importing the path
-    // twice, which is what these cover.
+    // Module imports have file scope, so an anchored one makes a live import of the same
+    // path redundant.
     it("drops a live import of a path an anchored <#> import already provides", () => {
         const input = ["using { /A } <#> why this is here", "    it brings the module into scope", "using { /A }", "code()"].join("\n");
         expect(editor.buildOrganizedContent(input, [], curlySorted)).toBe(["using { /A } <#> why this is here", "    it brings the module into scope", "code()"].join("\n"));
@@ -313,13 +299,7 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
         expect(editor.buildOrganizedContent(input, [], curlySorted)).toBe(["using { /B }", "", "using { /A } <#> why this is here", "    it brings the module into scope", "code()"].join("\n"));
     });
 
-    // A `using:` opening an indented pair after a `;` carries two paths across
-    // two lines, which no rebuild from a single path can reproduce. The line
-    // used to read as the path before the `;` alone, so organizing rewrote it as
-    // `using { /X }` - deleting the `; using:` that opened the pair and leaving
-    // Economy.Shop below as a bare indented expression that imports nothing.
-    // Null is what leaves the document untouched: organizeImports skips the edit
-    // entirely (#219).
+    // One path cannot rebuild a line that holds two. Null leaves the document untouched.
     it("leaves a using: pair opened after a semicolon alone", () => {
         const input = ["using { /X }; using:", "    Economy.Shop", "", "code()"].join("\n");
         expect(editor.buildOrganizedContent(input, [], curlySorted)).toBeNull();
@@ -336,80 +316,50 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
         expect(editor.buildOrganizedContent(input, ["Economy.Shop"], curlySorted)).toBeNull();
     });
 
-    // Counting the pair after a definition as present is what makes this
-    // reachable: the movable copy is withheld rather than re-emitted, since the
-    // pinned pair below it already imports that path. The same answer the pair
-    // opened after a `using` gives for the same file.
     it("withholds a movable duplicate of a path a pair after a definition provides", () => {
         const input = ["using { /Verse.org/Random }", "X := 1; using:", "    /Verse.org/Random", "code()"].join("\n");
         expect(editor.buildOrganizedContent(input, [], curlySorted)).toBe(["X := 1; using:", "    /Verse.org/Random", "code()"].join("\n"));
     });
 
-    // A comment after the `using:` defeats a `$` anchored on the raw line, which
-    // put the line straight back on the mangling path: rebuilt as
-    // `using { /X } # note`, with Economy.Shop stranded below it.
     it("leaves a using: pair alone when a comment trails the opener", () => {
         const input = ["using { /X }; using: # note", "    Economy.Shop", "", "code()"].join("\n");
         expect(editor.buildOrganizedContent(input, [], curlySorted)).toBeNull();
     });
 
-    // The end of the pinning rule, asserted where it can be seen: a pair whose
-    // path a comment separates from its opener is pinned, so the block is
-    // rebuilt above it and the comment inside it survives. Were such a pair
-    // ever rewritable, this rebuild would emit the path alone and the note
-    // would be gone.
     it("keeps a comment written inside an indented pair", () => {
         const input = ["using { /B }", "using:", "    # note", "    /A", "", "code()"].join("\n");
         expect(editor.buildOrganizedContent(input, [], curlySorted)).toBe(["using { /B }", "", "using:", "    # note", "    /A", "", "code()"].join("\n"));
     });
 
-    // The `using:` opens nothing here, so there is no pair to read - but the
-    // line is still not reproducible from the path before the `;`, and
-    // rebuilding it deletes the `; using:` the author wrote.
     it("leaves the line alone when such a using: opens no indented path", () => {
         const input = ["using { /X }; using:", "", "code()"].join("\n");
         expect(editor.buildOrganizedContent(input, [], curlySorted)).toBeNull();
     });
 
-    // A pair's two lines have to stay adjacent to compile, and the entry
-    // spanning both is the only thing holding a new import out from between
-    // them: the statement before the `;` is recorded against the opener line
-    // alone. So the pair is recorded even where its path is content the
-    // classification declines - the path counts for nothing, the span for
-    // everything. See ImportScanner's pairPathBelow.
+    // The two lines of a pair must stay adjacent, also where the path is not one that
+    // isModuleImport knows.
     it("writes a new relative import below a pair whose path the content rule declines", () => {
         const input = ["using { /A }; using:", "    Foo'Loc'", "code()"].join("\n");
         expect(editor.buildOrganizedContent(input, ["Gadgets.Tools"], curlyNoSort)).toBe(["using { /A }; using:", "    Foo'Loc'", "using { Gadgets.Tools }", "code()"].join("\n"));
     });
 
-    // Where the opener line is definition-headed the pair is declined on
-    // content, so no entry spans the path line at all and the span above cannot
-    // be what holds the import out. The statement before the `;` is pinned to
-    // the opener line alone, and a line taken from its own end leaves the path
-    // line free.
     it("writes a new relative import below a pair a definition-headed line opens", () => {
         const input = ["X := 1; using { /A }; using:", "    Foo'Loc'", "code()"].join("\n");
         expect(editor.buildOrganizedContent(input, ["Gadgets.Tools"], curlyNoSort)).toBe(["X := 1; using { /A }; using:", "    Foo'Loc'", "using { Gadgets.Tools }", "code()"].join("\n"));
     });
 
-    // The compiler takes the pair's path from the first line of code below the
-    // opener, so a blank line between the two is inside the pair and not a gap
-    // after it.
+    // The compiler takes the path from the first line of code below the opener.
     it("writes a new relative import below a pair holding a blank line", () => {
         const input = ["X := 1; using { /A }; using:", "", "    Foo'Loc'", "code()"].join("\n");
         expect(editor.buildOrganizedContent(input, ["Gadgets.Tools"], curlyNoSort)).toBe(["X := 1; using { /A }; using:", "", "    Foo'Loc'", "using { Gadgets.Tools }", "code()"].join("\n"));
     });
 
-    // A comment does not end an indented block at any indentation, so one
-    // written back at column 0 is inside the pair rather than after it.
+    // A comment does not end an indented block at any indentation.
     it("writes a new relative import below a pair holding a comment at column 0", () => {
         const input = ["X := 1; using { /A }; using:", "# note", "    Foo'Loc'", "code()"].join("\n");
         expect(editor.buildOrganizedContent(input, ["Gadgets.Tools"], curlyNoSort)).toBe(["X := 1; using { /A }; using:", "# note", "    Foo'Loc'", "using { Gadgets.Tools }", "code()"].join("\n"));
     });
 
-    // The opener opens a comment as well as a pair, so the rule that spans
-    // comments would carry the span past the only line carrying the `using:`.
-    // Asked in the other order the pair is never found and the import splits it.
     it("writes a new relative import below a pair whose opener also opens a comment", () => {
         const input = ["using { /A }; using: <#", "note #>", "    /B", "code()"].join("\n");
         expect(editor.buildOrganizedContent(input, ["Gadgets.Tools"], curlyNoSort)).toBe(["using { /A }; using: <#", "note #>", "    /B", "using { Gadgets.Tools }", "code()"].join("\n"));
@@ -420,8 +370,6 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
         expect(editor.buildOrganizedContent(input, ["Gadgets.Tools"], curlyNoSort)).toBe(["X := 1; using { /A }; using: <#", "note", "#>", "    /B", "using { Gadgets.Tools }", "code()"].join("\n"));
     });
 
-    // Both halves of the span reach here: the pair carries it to the path line,
-    // and the comment that line opens carries it to the end of the comment.
     it("writes a new relative import below a comment the pair's path line opens", () => {
         const input = ["X := 1; using { /A }; using:", "    Foo'Loc' <#", "note", "#>", "code()"].join("\n");
         expect(editor.buildOrganizedContent(input, ["Gadgets.Tools"], curlyNoSort)).toBe(
@@ -429,18 +377,12 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
         );
     });
 
-    // A new import is written below the pinned line, and a pinned line that
-    // also opens a block owns the lines indented under it. Writing at
-    // column 0 on the first of them ended the block before its body and left
-    // that body indented under nothing.
+    // A statement at column 0 above the body would cut it off from its opener.
     it("writes a new relative import below the body a pinned line opens, not into it", () => {
         const input = ["using { /A }; M := module:", "    Body<public>():int = 1", "code()"].join("\n");
         expect(editor.buildOrganizedContent(input, ["Gadgets.Tools"], curlyNoSort)).toBe(["using { /A }; M := module:", "    Body<public>():int = 1", "using { Gadgets.Tools }", "code()"].join("\n"));
     });
 
-    // The body's own trailing comment is part of it. A column-0 statement above
-    // an indented comment leaves that comment opening an indented block at file
-    // scope, which is not a shape the compiler is asked to accept anywhere.
     it("writes it below a comment trailing that body rather than between the two", () => {
         const input = ["using { /A }; M := module:", "    Body<public>():int = 1", "    # what the module is for", "code()"].join("\n");
         expect(editor.buildOrganizedContent(input, ["Gadgets.Tools"], curlyNoSort)).toBe(
@@ -448,8 +390,6 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
         );
     });
 
-    // Each hop re-anchors, so a pair inside the body is found from the body
-    // line the first hop reached rather than from the pinned line itself.
     it("writes it below a body holding a pair of its own", () => {
         const input = ["using { /A }; M := module:", "    using:", "        Features", "    Body<public>():int = 1", "code()"].join("\n");
         expect(editor.buildOrganizedContent(input, ["Gadgets.Tools"], curlyNoSort)).toBe(
@@ -457,15 +397,13 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
         );
     });
 
-    // Written below the import, the new one would be inside the comment, where
-    // the scan skips it and the next compile adds it again.
+    // In the comment, the scan would not see the new import, and the next compile would
+    // add it again.
     it("does not write a newly added relative import into an unclosed opener that ends the buffer", () => {
         const input = ["code()", "using { /A } <#"].join("\n");
         expect(editor.buildOrganizedContent(input, ["Gadgets.Tools"], curlySorted)).toBe(["using { Gadgets.Tools }", "", "code()", "using { /A } <#"].join("\n"));
     });
 
-    // A blank line ends no block, so a comment written below one is as far
-    // inside the body as one written directly under the last statement.
     it("writes it below a body's trailing comment even where a blank line separates the two", () => {
         const input = ["using { /A }; M := module:", "    Body<public>():int = 1", "", "    # what the module is for", "code()"].join("\n");
         expect(editor.buildOrganizedContent(input, ["Gadgets.Tools"], curlyNoSort)).toBe(
@@ -473,8 +411,6 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
         );
     });
 
-    // A comment at column 0 is prose about what follows rather than the body's
-    // own, so the span stops above it and the import is written there.
     it("stops the span at a column-0 comment below the body", () => {
         const input = ["using { /A }; M := module:", "    Body<public>():int = 1", "# what the code below does", "code()"].join("\n");
         expect(editor.buildOrganizedContent(input, ["Gadgets.Tools"], curlyNoSort)).toBe(
@@ -487,17 +423,11 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
         expect(editor.buildOrganizedContent(input, ["Gadgets.Tools"], curlySorted)).toBe(["using { Gadgets.Tools }", "", "code()", "using { /A } <# note", "more note"].join("\n"));
     });
 
-    // An import with no writable line below it is passed over. The provider
-    // pinned above it still holds the new path below itself.
     it("writes below a pinned provider when the lowest pinned import opens an unclosed comment", () => {
         const input = ["using { Features }; X := 1", "code()", "using { /B } <# note"].join("\n");
         expect(editor.buildOrganizedContent(input, ["Features.Shop"], curlySorted)).toBe(["using { Features }; X := 1", "using { Features.Shop }", "code()", "using { /B } <# note"].join("\n"));
     });
 
-    // A line writing two complete statements read as its first path alone, so
-    // organizing rebuilt it as `using { /X }` and Economy.Shop was simply gone.
-    // The output was a well-formed import block, which is what made the loss
-    // silent - nothing was left stranded to signal it (#223).
     it("leaves a line carrying two statements alone", () => {
         const input = ["using { /X }; using { Economy.Shop }", "", "code()"].join("\n");
         expect(editor.buildOrganizedContent(input, [], curlySorted)).toBeNull();
@@ -514,10 +444,6 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
         expect(editor.buildOrganizedContent(input, ["Economy.Shop"], curlySorted)).toBeNull();
     });
 
-    // A `;` separates definitions exactly as a newline does, so what follows the
-    // import need not be an import. Counting `using` statements says one, and
-    // organizing rebuilt the line from `/X` alone - MyVal simply gone, with a
-    // well-formed import block left in its place.
     it("leaves a line that writes a definition after its import alone", () => {
         const input = ["using { /X }; MyVal := 5", "", "code()"].join("\n");
         expect(editor.buildOrganizedContent(input, [], curlySorted)).toBeNull();
@@ -533,10 +459,7 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
         expect(editor.buildOrganizedContent(input, ["/X"], curlySorted)).toBeNull();
     });
 
-    // The dotted style closes with nothing, so the definition after the `;` was
-    // captured into the path and the line still read as one plain statement.
-    // Organizing rebuilt it as `using { /X; MyVal := 5 }` - MyVal not deleted
-    // this time but folded inside the braces, and the file stopped compiling.
+    // The dotted style has no closing character, so only the `;` ends the path.
     it("leaves a line that writes a definition after its dotted import alone", () => {
         const input = ["using. /X; MyVal := 5", "", "code()"].join("\n");
         expect(editor.buildOrganizedContent(input, [], curlySorted)).toBeNull();
@@ -547,19 +470,12 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
         expect(editor.buildOrganizedContent(input, [], curlySorted)).toBe(["using { /B }", "", "using. /X; MyVal := 5", "", "code()"].join("\n"));
     });
 
-    // Under the swallowed path the line provided `/X; using { Economy.Shop }`
-    // and no `/X`, so a writer asked for `/X` wrote a second copy of an import
-    // the line was already making.
     it("does not write a second copy of a path a dotted statement provides beside another", () => {
         const input = ["using. /X; using { Economy.Shop }", "", "code()"].join("\n");
         expect(editor.buildOrganizedContent(input, ["/X"], curlySorted)).toBeNull();
         expect(editor.buildOrganizedContent(input, ["Economy.Shop"], curlySorted)).toBeNull();
     });
 
-    // A bare folder-module name is the one dotted content the swallowed
-    // definition stopped classifying as an import, so the line was skipped and
-    // the path went unrecorded - and a writer asked for Features added a second
-    // copy of an import the line was already making.
     it("does not write a second copy of a bare path a dotted statement provides beside a definition", () => {
         const input = ["using. Features; MyVal := 5", "", "code()"].join("\n");
         expect(editor.buildOrganizedContent(input, ["Features"], curlySorted)).toBeNull();
@@ -570,21 +486,14 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
         expect(editor.buildOrganizedContent(input, [], curlySorted)).toBeNull();
     });
 
-    // A module whose name merely ends in those five letters writes one
-    // statement, and organizing has to keep treating it as one. Counted by
-    // every occurrence of `using`, this line reads as two, and the file stops
-    // being organized at all - the import is left where it sits, splitting the
-    // block in two.
     it("organizes an import whose path holds the word using", () => {
         const input = ["using { /Verse.org/Simulation }", "using { Housing.Data }", "", "code()"].join("\n");
         expect(editor.buildOrganizedContent(input, [], curlySorted)).toBe(["using { /Verse.org/Simulation }", "using { Housing.Data }", "", "code()"].join("\n"));
     });
 
-    // The anchored line ends up below the rebuilt block, so dropping the copy
-    // above it can leave a `using` without the import that brings its first
-    // segment into scope - the ordering #91 and #129 fixed. Only an absolute
-    // path needs nothing above it, so the duplicate is kept in any file that
-    // holds a bare or dotted import anywhere.
+    // The anchored line stays below the block, and a relative `using` resolves only
+    // through the ones above it. So a duplicate goes only from a file whose paths are all
+    // absolute.
     it("keeps a duplicate when a dotted import could resolve against it", () => {
         const input = ["using { /A } <#> note", "    body", "using { /A }", "using { Economy.Shop }", "code()"].join("\n");
         expect(editor.buildOrganizedContent(input, [], curlySorted)).toBe(["using { /A }", "", "using { /A } <#> note", "    body", "using { Economy.Shop }", "code()"].join("\n"));
@@ -602,25 +511,19 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
         );
     });
 
-    // A `using` sharing a line with comment trivia is invisible to the whole
-    // scanner, so the file is outside its contract either way - but the drop
-    // must not be what turns that into a deleted provider.
     it("keeps a duplicate when a using behind comment trivia could resolve against it", () => {
         const input = ["<# note #> using { Economy.Shop }", "using { /A }", "using { /A } <#> anchor", "    body", "code()"].join("\n");
         expect(editor.buildOrganizedContent(input, [], curlySorted)).toBe(["<# note #> using { Economy.Shop }", "using { /A }", "using { /A } <#> anchor", "    body", "code()"].join("\n"));
     });
 
-    // The same miss, made by a string literal rather than by comment trivia: a
-    // bare `#` inside one is content, so the `using` after it is live code the
-    // guard has to see.
+    // A `#` in a string literal opens no comment, so the `using` after it is code.
     it("keeps a duplicate when a using behind a string literal could resolve against it", () => {
         const input = ['X := "a#b"; using { Economy.Shop }', "using { /A }", "using { /A } <#> anchor", "    body", "code()"].join("\n");
         expect(editor.buildOrganizedContent(input, [], curlySorted)).toBe(['X := "a#b"; using { Economy.Shop }', "using { /A }", "using { /A } <#> anchor", "    body", "code()"].join("\n"));
     });
 
-    // scanModuleImports skips indented lines, so a module-body `using` is
-    // invisible to it - a guard reading only the scanned imports would drop the
-    // provider and leave this file with its consumer above it.
+    // scanModuleImports does not report an indented `using`, so the check reads the whole
+    // file.
     it("keeps a duplicate when only a module-body dotted import could resolve against it", () => {
         const input = ["using { /A }", "MyModule := module:", "    using { Economy.Shop }", "using { /A } <#> note", "    body", "code()"].join("\n");
         expect(editor.buildOrganizedContent(input, [], curlySorted)).toBe(
@@ -628,9 +531,6 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
         );
     });
 
-    // A bare `using` in a module body is a module import too, and only the
-    // enclosing construct says so. Classifying it by indentation read this file
-    // as import-free above the anchored line and deleted the provider.
     it("keeps a duplicate when only a module-body bare import could resolve against it", () => {
         const input = ["using { /A }", "MyModule := module:", "    using { Features }", "using { /A } <#> note", "    body", "code()"].join("\n");
         expect(editor.buildOrganizedContent(input, [], curlySorted)).toBe(
@@ -645,29 +545,23 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
         );
     });
 
-    // A bare path is not absolute either, so it is never the one withheld.
     it("keeps a duplicate of a bare anchored path even when every other import is absolute", () => {
         const input = ["using { Features } <#> note", "    body", "using { Features }", "using { /A }", "code()"].join("\n");
         expect(editor.buildOrganizedContent(input, [], curlySorted)).toBe(["using { Features }", "", "using { Features } <#> note", "    body", "using { /A }", "code()"].join("\n"));
     });
 
-    // Telling a module body from a function body needs the enclosing construct,
-    // and guessing wrong deletes a provider, so a local-scope using counts
-    // against withholding too rather than being classified.
+    // Only the enclosing construct tells a module body from a function body, so a
+    // local-scope `using` counts as relative too.
     it("keeps a duplicate when a function body holds a local-scope using", () => {
         const input = ["using { /A } <#> note", "    body", "using { /A }", "F():void =", "    using { LocalVar }", "    code()"].join("\n");
         expect(editor.buildOrganizedContent(input, [], curlySorted)).toBe(["using { /A }", "", "using { /A } <#> note", "    body", "F():void =", "    using { LocalVar }", "    code()"].join("\n"));
     });
 
-    // A commented-out import is not in scope, so it does not block withholding.
     it("drops a duplicate when the only non-absolute import is commented out", () => {
         const input = ["using { /A } <#> note", "    using { Economy.Shop }", "using { /A }", "code()"].join("\n");
         expect(editor.buildOrganizedContent(input, [], curlySorted)).toBe(["using { /A } <#> note", "    using { Economy.Shop }", "code()"].join("\n"));
     });
 
-    // The dropped statement's own comments go with it. They annotate a
-    // statement that no longer exists, and leaving them behind would strand
-    // them above whatever code now follows.
     it("drops the comments written for a duplicate along with the duplicate", () => {
         const input = ["using { /A } <#> why this is here", "    it brings the module into scope", "# needed for the timer", "using { /A } # and here too", "code()"].join("\n");
         expect(editor.buildOrganizedContent(input, [], curlySorted)).toBe(["using { /A } <#> why this is here", "    it brings the module into scope", "code()"].join("\n"));
@@ -683,10 +577,8 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
         expect(editor.buildOrganizedContent(input, [], curlySorted)).toBe(["using { /B }", "", "using:", "    /A <# disabled below", "using { /Old/Path }", "#>", "", "code()"].join("\n"));
     });
 
-    // A `<#>` marker is the same hazard with a different marker: its body is
-    // the lines below it indented past it, so a rebuild that moves the line
-    // strands that body as indented lines at file scope, where the file stops
-    // parsing.
+    // The body of a `<#>` comment is the lines indented below it, so a move of the marker
+    // would strand them.
     it("leaves an import whose line carries an indented comment marker where it is", () => {
         const input = ["using { /A } <#> why this is here", "    it brings the module into scope", "using { /B }", "code()"].join("\n");
         expect(editor.buildOrganizedContent(input, [], curlySorted)).toBe(["using { /B }", "", "using { /A } <#> why this is here", "    it brings the module into scope", "code()"].join("\n"));
@@ -770,52 +662,36 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
         });
     });
 
-    // The block is rebuilt above every pinned line, so hoisting an import across
-    // one changes their order. Both pin reasons reach it, so both are covered.
     describe("hoisting past an import pinned to its line", () => {
         it("leaves a dotted consumer below the pinned import opening a block comment over it", () => {
             const input = ["using { Features } <# note", "using { Old }", "#>", "using { Economy.Other }", "", "code()"].join("\n");
             expect(editor.buildOrganizedContent(input, [], curlySorted)).toBe(input);
         });
 
-        // An absolute import exposes the public member modules of what it
-        // imports under their bare names, so a bare reference below one can be
-        // resolving through it.
+        // An absolute import brings the modules inside its module into scope, so a bare
+        // path can resolve through it.
         it("leaves a bare consumer below the pinned import carrying an indented comment marker", () => {
             const input = ["using { /A } <#> pinned", "    note", "using { Features }", "code()"].join("\n");
             expect(editor.buildOrganizedContent(input, [], curlySorted)).toBe(input);
         });
 
-        // The other pin reason: a `;` puts two statements on one span, so the
-        // line may not be rebuilt from any one path.
         it("leaves a dotted consumer below the pinned import sharing its span with another statement", () => {
             const input = ["using { Features }; using:", "    Economy.Shop", "using { Economy.Other }", "code()"].join("\n");
             expect(editor.buildOrganizedContent(input, [], curlySorted)).toBe(input);
         });
 
-        // An added path has no line of its own to keep, so it is written below
-        // the statement that constrains it - past the body of the comment that
-        // pins it, which is where the marker's own body ends.
         it("writes an added consumer below the pinned provider instead of into the block", () => {
             const input = ["using { Features } <#> note", "    body", "code()"].join("\n");
             expect(editor.buildOrganizedContent(input, ["Economy.Other"], curlySorted)).toBe(["using { Features } <#> note", "    body", "using { Economy.Other }", "code()"].join("\n"));
         });
 
-        // A pinned dotted import is a possible provider like any other: it can
-        // bring the added path's first segment into scope. This call names no
-        // diagnostic, so nothing shows it is the consumer instead, and the
-        // added path stays below it.
+        // No diagnostic shows that the pinned import is the consumer, so it can be the
+        // provider.
         it("writes an added bare consumer below a pinned dotted import", () => {
             const input = ["using { Economy.Shop } <#> note", "    body", "code()"].join("\n");
             expect(editor.buildOrganizedContent(input, ["Features"], curlySorted)).toBe(["using { Economy.Shop } <#> note", "    body", "using { Features }", "code()"].join("\n"));
         });
 
-        // The same file and the same added path as the test above, differing
-        // only in the compiler having reported the failure on the pinned line -
-        // which is the whole rule. Organizing is fed the paths the compiler
-        // currently reports as missing, so it can be told which pinned import
-        // is the consumer, and the provider a consumer needs goes above it.
-        // Written below, the diagnostic that asked for it survives the edit.
         it("writes an added bare provider above a pinned dotted import the diagnostic reports on", () => {
             const input = ["using { Economy.Shop } <#> note", "    body", "code()"].join("\n");
 
@@ -824,10 +700,6 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
             );
         });
 
-        // The evidence is read against the pinned import's own span, so a
-        // diagnostic elsewhere in the file leaves the written order alone. A
-        // pinned dotted import that already resolves is the common case - the
-        // file compiled before the edit.
         it("leaves an added bare consumer below a pinned dotted import when the diagnostic points elsewhere", () => {
             const input = ["using { Economy.Shop } <#> note", "    body", "code()"].join("\n");
 
@@ -836,11 +708,7 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
             );
         });
 
-        // The diagnostic is on the pinned line but at column 24, inside
-        // `MyVal := 5` - the compiler reporting on the definition sharing the
-        // line, not on the clause. Read line-wide, that evidence hoisted the
-        // provider above the import that may bring its first segment into
-        // scope, and a compiling file stopped compiling.
+        // Column 24 is in `MyVal := 5`.
         it("leaves an added bare consumer below a pinned import when the diagnostic is about the statement beside it", () => {
             const input = ["using { Economy.Shop }; MyVal := 5", "code()"].join("\n");
 
@@ -849,8 +717,6 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
             );
         });
 
-        // The same line with the diagnostic inside the clause itself - the
-        // narrowing must not cost the exception its reach on a shared line.
         it("still writes the provider above a shared-line consumer the diagnostic reports inside", () => {
             const input = ["using { Economy.Shop }; MyVal := 5", "code()"].join("\n");
 
@@ -859,11 +725,7 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
             );
         });
 
-        // The diagnostic is on the pinned pair's opener line but at column 0,
-        // inside `X := 1` - the compiler reporting on the definition, not on
-        // the pair whose `using:` starts at column 8. Read span-wide, that
-        // evidence hoisted the provider above the import that may bring its
-        // first segment into scope, and a compiling file stopped compiling.
+        // Column 0 is in `X := 1`, and the `using:` starts at column 8.
         it("leaves an added bare consumer below a pinned pair when the diagnostic is about the statement beside its opener", () => {
             const input = ["X := 1; using:", "    Economy.Shop", "code()"].join("\n");
 
@@ -872,8 +734,6 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
             );
         });
 
-        // The same file with the diagnostic inside the `using:` opener itself -
-        // the narrowing must not cost the exception its reach on a pair.
         it("still writes the provider above a pinned pair the diagnostic reports on its opener", () => {
             const input = ["X := 1; using:", "    Economy.Shop", "code()"].join("\n");
 
@@ -882,8 +742,7 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
             );
         });
 
-        // The path ends at column 16 and the span is half-open, so evidence
-        // starting exactly there is past the pair, not inside it.
+        // The path ends at column 16, exclusive.
         it("is not drawn above an import by a diagnostic starting exactly at the end of a pair's path", () => {
             const input = ["X := 1; using:", "    Economy.Shop", "code()"].join("\n");
 
@@ -892,8 +751,6 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
             );
         });
 
-        // A comment line inside the pair counts whole: it belongs to the
-        // clause and holds no other statement for the evidence to be about.
         it("still writes the provider above a pair the diagnostic reports on a comment line inside it", () => {
             const input = ["X := 1; using:", "    # note", "    Economy.Shop", "code()"].join("\n");
 
@@ -902,8 +759,8 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
             );
         });
 
-        // The block is written above the pinned line, so the two absolute imports
-        // cannot join it, and an import that keeps its line is not sorted either.
+        // The block goes above the pinned line, so the absolute imports cannot join it.
+        // An import that keeps its line is not sorted either.
         it("leaves the absolute imports below a relative one on their side of it", () => {
             const input = ["using { Features } <#> note", "    body", "using { Economy.Other }", "using { /Zebra }", "using { /Apple }", "code()"].join("\n");
             expect(editor.buildOrganizedContent(input, [], curlySorted)).toBe(input);
@@ -914,9 +771,7 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
             expect(editor.buildOrganizedContent(input, [], curlySorted)).toBe(["using { Features }", "using { /Zebra }", "", "using { /A }; X := 1", "code()"].join("\n"));
         });
 
-        // A stale diagnostic naming a path the buffer already imports is the
-        // ordinary case, and what lands below a pinned line is compared against
-        // nothing once it is out of the block.
+        // A diagnostic can be older than the import that fixes it.
         it("does not write an additional path the file already imports below a pinned line", () => {
             const input = ["using { Features }", "using { /A }; X := 1", "code()"].join("\n");
             expect(editor.buildOrganizedContent(input, ["Features"], curlySorted)).toBe(["using { Features }", "", "using { /A }; X := 1", "code()"].join("\n"));
@@ -929,17 +784,12 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
             );
         });
 
-        // The control for the cases above: written order survives because the
-        // sort never moves a relative import, not because a pinned line held anything back.
         it("keeps a dotted import above the bare one below it when no import is pinned", () => {
             const input = ["using { Economy.Other }", "using { Features }", "code()"].join("\n");
             expect(editor.buildOrganizedContent(input, [], curlySorted)).toBe(["using { Economy.Other }", "using { Features }", "", "code()"].join("\n"));
         });
     });
 
-    // Excluding an import with an ordinary trailing comment from rewriting
-    // would stop it being sorted at all, so the comment travels through the
-    // rebuild instead.
     it("keeps the comment trailing an import when the block is rebuilt around it", () => {
         const input = ["using { /Zebra } # network only", "using { /Apple }", "code()"].join("\n");
         expect(editor.buildOrganizedContent(input, [], curlySorted)).toBe(["using { /Apple }", "using { /Zebra } # network only", "", "code()"].join("\n"));
@@ -967,16 +817,12 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
     });
 
     it("keeps both comments when a duplicated path is deduplicated to one statement", () => {
-        // Dropping either would delete text the author wrote, and a `#` comment
-        // runs to the end of the line, so the pair still reads as one comment.
+        // A `#` comment runs to the end of the line, so the two still read as one
+        // comment.
         const input = ["using { /A } # first", "using { /A } # second", "code()"].join("\n");
         expect(editor.buildOrganizedContent(input, [], curlySorted)).toBe(["using { /A } # first # second", "", "code()"].join("\n"));
     });
 
-    // Restoring trailing text is what makes an unbalanced opener dangerous
-    // wherever it sits. On the last line of a buffer it swallowed nothing while
-    // a rebuild discarded it; carried through the rebuild and sorted upward, it
-    // swallows every import written below it.
     it("does not sort an unclosed block opener up over the imports it would swallow", () => {
         const input = ["using { /Zebra }", "using { /Apple } <#"].join("\n");
         expect(editor.buildOrganizedContent(input, [], curlySorted)).toBe(["using { /Zebra }", "", "using { /Apple } <#"].join("\n"));
@@ -987,10 +833,6 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
         expect(editor.buildOrganizedContent(input, ["/B"], curlySorted)).toBe(["using { /B }", "", "code()", "using { /A } <#"].join("\n"));
     });
 
-    // A rebuild that emits the import block at line 0 and everything else
-    // under it moves the file's header into the middle of the file and tears
-    // an explanatory comment off the import it explains. Both are text the
-    // author placed deliberately, and organize is not asked to move either.
     it("keeps a file header comment above the rebuilt import block", () => {
         const input = "# Copyright 2026 MyGame\n# Licensed MIT\n\nusing { /Verse.org/Simulation }\n\ncode()";
         expect(editor.buildOrganizedContent(input, [], curlySorted)).toBe(input);
@@ -1026,19 +868,13 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
         expect(editor.buildOrganizedContent(input, [], curlySorted)).toBe(["using { /A }", "using { /B }", "", "# loose note about what follows", "", "code()"].join("\n"));
     });
 
-    // Moving part of a `<# ... #>` region would leave its opener behind to
-    // swallow whatever followed it, so an attached block comment travels whole
-    // or not at all.
     it("moves a whole block comment with the import below it", () => {
         const input = ["using { /B }", "<# why /A is needed", "the long version #>", "using { /A }", "", "code()"].join("\n");
         expect(editor.buildOrganizedContent(input, [], curlySorted)).toBe(["<# why /A is needed", "the long version #>", "using { /A }", "using { /B }", "", "code()"].join("\n"));
     });
 
-    // Line 0 is ambiguous: a file header and an annotation of the first import
-    // are written identically. It is read as a header, which leaves the
-    // comment exactly where the author put it. Reading it as an annotation
-    // instead would carry a licence down into the middle of the block when the
-    // import under it sorts away, which is the defect being fixed here.
+    // A header and a comment on the first import look the same. Read as a header, a
+    // licence cannot move into the block.
     it("treats a comment on line 0 as the header, not as the first import's annotation", () => {
         const input = ["# devices for the shop", "using { /Fortnite.com/Devices }", "using { /Fortnite.com/Characters }", "code()"].join("\n");
         expect(editor.buildOrganizedContent(input, [], curlySorted)).toBe(["# devices for the shop", "using { /Fortnite.com/Characters }", "using { /Fortnite.com/Devices }", "", "code()"].join("\n"));
@@ -1049,9 +885,6 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
         expect(editor.buildOrganizedContent(input, [], curlySorted)).toBe(input);
     });
 
-    // The body of a `<#>` marker is every line below it indented past it, so
-    // rebuilding the block between the marker and its body would empty the
-    // comment and strand its text as indented lines at file scope.
     it("never splits an indented comment from its marker", () => {
         const input = ["<#> Copyright 2026 MyGame", "    all rights reserved", "using { /B }", "using { /A }", "code()"].join("\n");
         expect(editor.buildOrganizedContent(input, [], curlySorted)).toBe(["<#> Copyright 2026 MyGame", "    all rights reserved", "using { /A }", "using { /B }", "", "code()"].join("\n"));
@@ -1082,10 +915,6 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
         expect(editor.buildOrganizedContent(input, ["/Added"], curlySorted)).toBe("# Copyright 2026 MyGame\n\nusing { /Added }\nusing { /Existing }\n\ncode()");
     });
 
-    // A file opening with an opener that never closes is comment to its last
-    // line, so the header ran to the end of the buffer and the added import was
-    // written past it - inside the comment, where the scan cannot see it and
-    // the next compile adds it again.
     it("writes an added path above an unclosed opener that opens the file", () => {
         const input = ["<# note", "still note"].join("\n");
         expect(editor.buildOrganizedContent(input, ["/B"], curlySorted)).toBe(["using { /B }", "", "<# note", "still note"].join("\n"));
@@ -1096,9 +925,6 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
         expect(editor.buildOrganizedContent(input, ["Gadgets.Tools"], curlySorted)).toBe(["using { Gadgets.Tools }", "", "<# note", "still note"].join("\n"));
     });
 
-    // Only the run the opener swallowed stops being header. A licence closed
-    // above it is still one, and starting from line 0 instead would write the
-    // import above it.
     it("keeps a closed header above the import when an unclosed opener follows it", () => {
         const input = ["# Copyright 2026 MyGame", "<# unclosed", "more"].join("\n");
         expect(editor.buildOrganizedContent(input, ["/B"], curlySorted)).toBe(["# Copyright 2026 MyGame", "using { /B }", "", "<# unclosed", "more"].join("\n"));
@@ -1109,17 +935,11 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
         expect(editor.buildOrganizedContent(input, ["/B"], curlySorted)).toBe(["<# a", "b #>", "using { /B }", "", "<# unclosed"].join("\n"));
     });
 
-    // Reaching the end of the buffer is not itself the fault - a closed comment
-    // leaves a writable line below it. The guard keys on the comment still
-    // being open, so neither of these moves.
     it("still writes below a header of entirely closed comment", () => {
         const input = ["<# note #>", "# more"].join("\n");
         expect(editor.buildOrganizedContent(input, ["/B"], curlySorted)).toBe(["<# note #>", "# more", "using { /B }"].join("\n"));
     });
 
-    // A `<#>` marker raises no block-comment depth, and a column-0 line ends
-    // the indented block its body sits in, so the line below the body is real
-    // code and the import belongs there.
     it("still writes below an indented comment whose body ends the buffer", () => {
         const input = ["<#> note", "    body"].join("\n");
         expect(editor.buildOrganizedContent(input, ["/B"], curlySorted)).toBe(["<#> note", "    body", "using { /B }"].join("\n"));
@@ -1155,8 +975,6 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
     });
 
     it("hoists a bare column-0 using into the block as a module import", () => {
-        // A bare `using { X }` at column 0 can only be a module import, so it
-        // is collected like any other rather than left in the body.
         const input = "using { /A }\nusing { Features }\ncode()";
         expect(editor.buildOrganizedContent(input, [], curlyNoSort)).toBe("using { /A }\nusing { Features }\n\ncode()");
     });
@@ -1186,9 +1004,7 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
         expect(editor.buildOrganizedContent(input, [], curlySorted)).toBe(["using { Economy.Shop }", "using { Zeta }", "using { Alpha }", "", "code()"].join("\n"));
     });
 
-    // An added path has no written position of its own, and every import the
-    // file already holds may be bringing its first segment into scope, so it
-    // goes below all of them rather than wherever a name would put it.
+    // Each import of the file can provide the first segment of the new path.
     it("writes an additional relative path below the relative imports the file already holds", () => {
         const input = ["using { Economy.Shop }", "using { Zeta }", "code()"].join("\n");
         expect(editor.buildOrganizedContent(input, ["Features"], curlySorted)).toBe(["using { Economy.Shop }", "using { Zeta }", "using { Features }", "", "code()"].join("\n"));
@@ -1201,8 +1017,6 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
         );
     });
 
-    // A CRLF document must come back CRLF throughout: joining with LF left the
-    // body lines carrying their original "\r" and produced a mixed buffer.
     it("keeps CRLF endings when reorganizing a CRLF document", () => {
         const input = "using { /B }\r\nusing { /A }\r\ncode()\r\n";
         expect(editor.buildOrganizedContent(input, [], curlySorted)).toBe("using { /A }\r\nusing { /B }\r\n\r\ncode()\r\n");
@@ -1230,9 +1044,6 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
         expect(editor.buildOrganizedContent("using { /A }\ncode()", [], { ...curlyNoSort, fallbackEol: "\r\n" })).toBe("using { /A }\n\ncode()");
     });
 
-    // A `Name := import(/Path)` alias is a definition, not an import, so it
-    // belongs to the body and the block is rebuilt around it. Which is where it
-    // ends up regardless - these pin it as a decision rather than an accident.
     describe("a file declaring module aliases", () => {
         it("leaves an alias between two imports in the body, written as it was", () => {
             const input = ["using { /Verse.org/Simulation }", "Utils := import(/MyGame/Utilities)", "using { /Fortnite.com/Devices }", "code()"].join("\n");
@@ -1246,20 +1057,15 @@ describe("ImportDocumentEditor.buildOrganizedContent", () => {
             expect(editor.buildOrganizedContent(input, [], curlySorted)).toBe(["using { /A }", "using { /B }", "", "# what Utils is for", "Utils := import(/MyGame/Utilities)", "code()"].join("\n"));
         });
 
-        // An alias binds one name to one module and brings none of its members
-        // into scope, so the file still needs the `using` and a diagnostic
-        // asking for one is right to. Reading the alias as evidence the path is
-        // imported is what would decline it.
+        // An alias brings no member of its module into scope, so the file still needs the
+        // `using`.
         it("adds an import of a path the file only aliases", () => {
             const input = ["Utils := import(/MyGame/Utilities)", "code()"].join("\n");
             expect(editor.buildOrganizedContent(input, ["/MyGame/Utilities"], curlySorted)).toBe(["using { /MyGame/Utilities }", "", "Utils := import(/MyGame/Utilities)", "code()"].join("\n"));
         });
 
-        // The combined form the book writes: the alias for qualified access,
-        // the `using` for unqualified. Hoisting the `using` above the alias is
-        // safe - the compiler binds every alias in its own deferred stage,
-        // ahead of the one that resolves module `using` statements - so the
-        // only requirement is that both survive.
+        // The compiler binds every alias before it resolves a `using`, so the order of
+        // the two does not matter.
         it("hoists a using of an alias above the alias without touching either", () => {
             const input = ["Graphics := import(/MyGame/Systems/Graphics)", "using { Graphics }", "code()"].join("\n");
             expect(editor.buildOrganizedContent(input, [], curlySorted)).toBe(["using { Graphics }", "", "Graphics := import(/MyGame/Systems/Graphics)", "code()"].join("\n"));
@@ -1292,11 +1098,8 @@ function appliedOperations(call: number): RecordedOperation[] {
 }
 
 /**
- * The document text the recorded edit produces: every operation of one
- * applyEdit call replayed onto `input`. Ranges are coordinates in `input`, as
- * a WorkspaceEdit's are, so ops apply back-to-front; ties keep recorded order,
- * with an insertion at the start of a replaced range landing first, as VS Code
- * applies them.
+ * The document text that one applyEdit call gives. As in a WorkspaceEdit, ranges are
+ * coordinates in `input`, and an insertion at the start of a replaced range goes first.
  */
 const appliedText = (input: string, call = 0): string => {
     const lineStarts = [0];
@@ -1306,9 +1109,7 @@ const appliedText = (input: string, call = 0): string => {
         }
     }
     const offsetAt = (position: { line: number; character: number }): number => {
-        // A line past the last clamps to the end of the document, as VS Code's
-        // validatePosition clamps it - not to the last line's start, which
-        // would leave that line's text out of a range meant to cover it.
+        // VS Code clamps a line past the last to the end of the document.
         if (position.line >= lineStarts.length) {
             return input.length;
         }
@@ -1334,15 +1135,8 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
     const applyEditMock = () => vscode.workspace.applyEdit as unknown as jest.Mock;
 
     /**
-     * The diagnostic-position argument addImportsToDocument takes, for one
-     * statement the compiler reported at one position.
-     *
-     * A pinned import is read as the consumer of a new import only where a
-     * diagnostic lands inside its own statement, so a call that omits this is
-     * exercising the no-evidence path and expects the written order to hold.
-     *
-     * Character 0 is the head of the line: inside a clause that heads its
-     * line, outside one written after a `;`.
+     * The positions argument of addImportsToDocument for one diagnostic. Character 0 is
+     * in a clause that starts its line, and outside one written after a `;`.
      */
     const reportedOn = (statement: string, line: number, character = 0): ReadonlyMap<string, readonly { line: number; character: number }[]> => new Map([[statement, [{ line, character }]]]);
 
@@ -1386,10 +1180,6 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         expect(written).toBe(1);
     });
 
-    // The pair's path is the first line of code below the opener, so a blank
-    // line inside the pair does not end it. Scanned as the line directly below
-    // the opener the import was invisible, and the file ended up importing the
-    // same path twice.
     it("recognizes an import an indented pair provides across a blank line", async () => {
         const input = ["using:", "", "    /Verse.org/Simulation", "", "hello := 1"].join("\n");
 
@@ -1408,9 +1198,6 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         expect(applyEditMock()).not.toHaveBeenCalled();
     });
 
-    // The reported symptom. The braced classification needs the closing brace on
-    // the line it reads, so the scan saw no import here at all: the path counted
-    // as absent and the file ended up importing the same module twice.
     it("recognizes an import a braced clause provides across lines", async () => {
         const input = ["using{", "    /Verse.org/Simulation", "}", "", "hello := 1"].join("\n");
 
@@ -1429,10 +1216,7 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         expect(applyEditMock()).not.toHaveBeenCalled();
     });
 
-    // The commented-out copy stays inert and the live one is added anyway. It
-    // goes below the comment rather than above it: the comment opens the file,
-    // so it is the header, which is the same reading buildOrganizedContent
-    // makes of this shape.
+    // The comment opens the file, so it is the header.
     it("adds an import that exists only inside a block comment, below the comment", async () => {
         const input = ["<#", "using { /Fortnite.com/Devices }", "#>", "", "my_device := class(creative_device):", "    Button : button_device = button_device{}"].join("\n");
 
@@ -1445,8 +1229,6 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
     });
 
     it("adds a new import without rebuilding an import line that opens a block comment", async () => {
-        // Below the comment the line opens, not under the import itself: a line
-        // there is inside the comment and imports nothing.
         const input = ["using { /A } <# disabled below", "using { /Old/Path }", "#>", "", "code()"].join("\n");
 
         const written = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Devices }"]);
@@ -1473,8 +1255,6 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         expect(applyEditMock()).not.toHaveBeenCalled();
     });
 
-    // The scan rejected the line for not opening with `using`, so the path read
-    // as absent and this wrote a second copy of an import the file already made.
     it("counts a using written after a definition on its line as already present", async () => {
         const input = ["X := 1; using { /Verse.org/Random }", "", "code()"].join("\n");
 
@@ -1484,8 +1264,6 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         expect(applyEditMock()).not.toHaveBeenCalled();
     });
 
-    // The same rejection, reaching the path through the pair the line opens
-    // rather than through a complete statement on it.
     it("counts the path below a using: opened after a definition as already present", async () => {
         const input = ["X := 1; using:", "    /Verse.org/Random", "", "code()"].join("\n");
 
@@ -1513,7 +1291,6 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         expect(appliedText(input)).toBe("using { /Fortnite.com/Devices }\nusing { /Top }\n\nUtilities := module:\n    using { /Verse.org/Random }\n\n    GenerateId<public>():int = 1");
     });
 
-    // The auto-import path, which users reach without a command.
     it("leaves an existing import and its trailing comment as they are when a new one is added", async () => {
         const input = ["using { /Zebra } # network only", "", "hello := 1"].join("\n");
 
@@ -1542,19 +1319,16 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
     });
 
     it("does not add an import under an unclosed opener that ends the buffer", async () => {
-        // The opener is anchored, so the new import is written above it rather
-        // than into the comment it would otherwise open over that import.
         const input = ["hello := 1", "using { /A } <#"].join("\n");
 
         const written = await editor.addImportsToDocument(fakeDocument(input), ["using { /B }"]);
 
         expect(written).toBe(1);
-        // Pinned to the whole document rather than to "no `<#` above the new
-        // import": that reading holds vacuously of an edit writing nothing.
+        // The whole text, because "no `<#` above the new import" is also true of an edit
+        // that writes nothing.
         expect(appliedText(input)).toBe("using { /B }\nhello := 1\nusing { /A } <#");
     });
 
-    // The same shapes through the auto-import path.
     it("does not add a relative import into the body a pinned line opens", async () => {
         const input = ["using { /A }; M := module:", "    Body<public>():int = 1", "code()"].join("\n");
 
@@ -1588,8 +1362,6 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Features.Shop }"]);
 
         expect(written).toBe(1);
-        // Nothing can be written below the unclosed comment, so the import above
-        // it is the last one that counts.
         expect(appliedText(input)).toBe("using { Features }; X := 1\nusing { Features.Shop }\ncode()\nusing { /B } <# note");
     });
 
@@ -1651,8 +1423,7 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         expect(appliedText(input)).toBe("# Header comment line 1\n# Header comment line 2\n\nusing { /Verse.org/Simulation }\nusing { Economy.Shop }\nusing { Features }\n\nhello := 1");
     });
 
-    // The absolute import could be placed in the upper block, but above a
-    // relative import it can make the first segment of that one ambiguous.
+    // Above a relative import, an absolute one can make its first segment ambiguous.
     it("preserve + localFirst: every new import goes below the last block, absolute ones first", async () => {
         mockConfig({
             "behavior.preserveImportLocations": true,
@@ -1707,13 +1478,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"]);
 
         expect(written).toBe(1);
-        // Appending after the block and merging into it write the same text
-        // here, and the text is the observable contract.
         expect(appliedText(input)).toBe("using { Economy.Shop }\nusing { Features }\n\nhello := 1");
     });
 
-    // A blank line between imports starts a second block. The new import goes
-    // below the last one, so below every import that can provide for it.
     it("preserve + grouping none + sort on: a new dotted consumer joins the block holding its bare provider, not the first block", async () => {
         mockConfig({
             "behavior.preserveImportLocations": true,
@@ -1728,9 +1495,7 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         expect(appliedText(input)).toBe("using { /Verse.org/Simulation }\n\nusing { Features }\nusing { Economy.Shop }\n\nhello := 1");
     });
 
-    // The dotted import in the earlier block can be what brings the new import's
-    // own name into scope, so the new one has no claim to be written above it.
-    // Joining the earlier block would put it there.
+    // The dotted import can bring the first segment of the new one into scope.
     it("preserve + grouping none + sort on: a new bare import joins the last block, not the earlier one holding a dotted import", async () => {
         mockConfig({
             "behavior.preserveImportLocations": true,
@@ -1770,8 +1535,7 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         const written = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Random }", "using { Economy.Shop }"]);
 
         expect(written).toBe(2);
-        // The absolute one is written first, because the relative one can resolve
-        // through it.
+        // The relative one can resolve through the absolute one.
         expect(appliedText(input)).toBe("using { /Verse.org/Simulation }\n\nusing { Features }\nusing { /Fortnite.com/Random }\nusing { Economy.Shop }\n\nhello := 1");
     });
 
@@ -1789,9 +1553,6 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         expect(appliedText(input)).toBe("using { /Verse.org/Simulation }\n\nusing { Features }\nusing { Economy.Shop }\n\nhello := 1");
     });
 
-    // Line 0 is the top of the file, not the top of the import block. Inserting
-    // there because the block starts lower put the new import above the header
-    // comment and left the file with two import regions that never merge.
     it("preserve + grouping none + sort OFF: appends after a block that opens below a header comment", async () => {
         mockConfig({
             "behavior.preserveImportLocations": true,
@@ -1806,9 +1567,6 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         expect(appliedText(input)).toBe("# Copyright 2026 MyGame\n\nusing { /Verse.org/Simulation }\nusing { Economy.Shop }\n\nhello := 1");
     });
 
-    // A document with no trailing newline has no line below its last import for
-    // the new one to occupy, so the new statement has to arrive carrying its own
-    // line break - or the two of them end up spliced onto one unreadable line.
     it("preserve + grouping none + sort OFF: appends onto a block that ends the document", async () => {
         mockConfig({
             "behavior.preserveImportLocations": true,
@@ -1860,9 +1618,6 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         expect(appliedText(input)).toBe("using { /Fortnite.com/Devices }\r\nusing { /Verse.org/Simulation }\r\n\r\nhello := 1\r\n");
     });
 
-    // Auto-import fires on every compile diagnostic, so a line it was never
-    // asked about must come back byte for byte - a mixed-ending file included,
-    // where rejoining with one dominant ending would rewrite it.
     it("leaves the stray endings of a mixed-ending document alone", async () => {
         const input = "using { /M }\nusing { /Z }\n\ncode()\r\nmore()\nlast()\n";
 
@@ -1885,11 +1640,6 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         expect(appliedText(input)).toBe("using { /Fortnite.com/Random }\n\nhello := 1\nworld := 2");
     });
 
-    // The rule that a header stays above the block was held by the organize
-    // path alone, so every add-path branch that writes at the top of a file
-    // wrote at line 0. A file with a header and no import block reaches one of
-    // these on every configuration, and the licence ended up in the middle of
-    // the file.
     describe("adding to a headered file with no import block", () => {
         it("preserve + grouping none: writes the new import below the header", async () => {
             mockConfig({
@@ -1929,9 +1679,6 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             expect(appliedText(input)).toBe("# Copyright 2026 MyGame\n\nusing { /Fortnite.com/Devices }\nusing { /Verse.org/Simulation }\n\nhello := 1");
         });
 
-        // Every case above has code below the header. Where the header is an
-        // opener that never closes it runs to the last line instead, and the
-        // import was appended past that line - inside the comment.
         it("writes above an opener that never closes, not past the last line", async () => {
             mockConfig({ "behavior.preserveImportLocations": true });
             const input = ["<# note", "still note"].join("\n");
@@ -1953,11 +1700,6 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         });
     });
 
-    // An import anchored by a comment marker belongs to no import block, so
-    // every placement decision - all of which read the blocks - was blind to
-    // it, and a new import could be written above the anchored import that
-    // brings its first segment into scope. Verse resolves `using` sequentially,
-    // so the "Unknown identifier" the import was added to fix survived it.
     describe("placement against an import anchored by a comment marker", () => {
         it("writes a new consumer below an anchored provider, past the indented comment it opens", async () => {
             mockConfig({
@@ -1970,9 +1712,6 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Economy.Shop }"]);
 
             expect(written).toBe(1);
-            // Below the comment body, not between the marker and it: an import
-            // at column 0 there both lands inside the comment and truncates the
-            // rest of what the author wrote.
             expect(appliedText(input)).toBe("using { Features } <#> why this is here\n    it brings Economy into scope\nusing { Economy.Shop }\ncode()");
         });
 
@@ -2029,8 +1768,6 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"], reportedOn("using { Features }", 0));
 
             expect(written).toBe(1);
-            // Below the last import the provider would be under the import that needs
-            // it, and the error would stay.
             expect(appliedText(input)).toBe("using { Features }\nusing { Economy.Shop } <#> note\n    body\n\nusing { /Verse.org/Simulation }\ncode()");
         });
 
@@ -2076,11 +1813,6 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             expect(appliedText(input)).toBe("using { Features }\nusing { Economy.Shop } <#> note\n    body\nusing { /A } <#> note\n    body\ncode()");
         });
 
-        // Directly above the statement that needs it, which is not the same
-        // line as the top of the file - and only a fixture with something above
-        // the anchored import can tell the two apart. Everything higher is
-        // equally legal and strictly worse: it opens a third import region, and
-        // at line 0 it puts the import above the file header.
         it("writes a new provider directly above the anchored consumer, not above the file header", async () => {
             mockConfig({
                 "behavior.preserveImportLocations": true,
@@ -2119,7 +1851,6 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Economy.Shop }"]);
 
             expect(written).toBe(1);
-            // The local group at line 2 would have taken it, above the provider.
             expect(appliedText(input)).toBe("using { /Verse.org/Simulation }\n\nusing { Other }\n\nusing { Features } <#> note\n    body\nusing { Economy.Shop }\ncode()");
         });
 
@@ -2133,14 +1864,9 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             const written = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Devices }", "using { Zone.Area }"]);
 
             expect(written).toBe(2);
-            // No diagnostic is on either anchored import, so neither draws a new
-            // import above it.
             expect(appliedText(input)).toBe("using { Economy.Shop } <#> note\n    body\nusing { Features } <#> why\n    body\nusing { /Fortnite.com/Devices }\nusing { Zone.Area }\ncode()");
         });
 
-        // The one branch that rewrites a block in place and inserts on its own
-        // line in the same edit: the group is rebuilt where it stands, and the
-        // path the anchored import keeps out of it is written separately.
         it("digestFirst: writes a displaced path on its own line while rebuilding the group in place", async () => {
             mockConfig({
                 "behavior.preserveImportLocations": true,
@@ -2151,9 +1877,6 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"], reportedOn("using { Features }", 0));
 
             expect(written).toBe(1);
-            // The existing block is rebuilt where it stands, without the
-            // displaced path in it, and the provider goes above the anchored
-            // consumer that needs it.
             expect(appliedText(input)).toBe("using { Features }\nusing { Economy.Shop } <#> note\n    body\nusing { /Verse.org/Simulation }\ncode()");
         });
 
@@ -2171,10 +1894,6 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         });
     });
 
-    // The grouped writer chooses its block by group identity, and a mixed block
-    // counts as neither group, so the pure block it settles on can have one
-    // below it holding a relative import the new import may be resolving
-    // through.
     describe("grouped placement against a relative import written in a later block", () => {
         it("digestFirst: keeps a new relative import out of the local group above a later relative import", async () => {
             mockConfig({
@@ -2186,7 +1905,6 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Delta }"]);
 
             expect(written).toBe(1);
-            // The local group at line 0 would have taken it, above Beta.Gamma.
             expect(appliedText(input)).toBe("using { Alpha }\n\nusing { /Verse.org/Simulation }\nusing { Beta.Gamma }\nusing { Delta }\n\ncode()");
         });
 
@@ -2213,7 +1931,6 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Delta }"]);
 
             expect(written).toBe(1);
-            // The relative import higher up does not draw it into its own block.
             expect(appliedText(input)).toBe("using { Alpha }\n\nusing { /Verse.org/Simulation }\nusing { Delta }\n\ncode()");
         });
 
@@ -2227,19 +1944,12 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             const written = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Devices }"]);
 
             expect(written).toBe(1);
-            // Written into the group above, it would come into scope before the
-            // relative imports resolve and could make their first segment ambiguous.
+            // Above the relative import, the new one could make its first segment
+            // ambiguous.
             expect(appliedText(input)).toBe("using { /Verse.org/Simulation }\n\nusing { Alpha }\nusing { Beta.Gamma }\nusing { /Fortnite.com/Devices }\n\ncode()");
         });
     });
 
-    // The other reason an import stays on its line: another statement shares
-    // the span, so rebuilding the line from the path alone would delete what
-    // the author wrote beside it. It is out of every block for the same reason
-    // an anchored import is, and it bounds placement the same way - but the
-    // bounds were collected from the anchored ones alone, so a new import could
-    // be written above the pinned line that brings its first segment into
-    // scope.
     describe("placement against an import pinned by the statements sharing its span", () => {
         it("keeps a new consumer out of a block that sits above the pinned provider it needs", async () => {
             mockConfig({
@@ -2280,18 +1990,11 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"], reportedOn("using { Features }", 0));
 
             expect(written).toBe(1);
-            // Below the last import the provider would be under the import that needs
-            // it, and the error would stay.
             expect(appliedText(input)).toBe("using { Features }\nusing { Economy.Shop }; MyVal := 5\nusing { /Verse.org/Simulation }\ncode()");
         });
 
-        // The same file and the same new import as the test above, differing
-        // only in where the compiler reported the problem - which is the whole
-        // rule. A pinned dotted import that already resolves is the common case,
-        // since the file compiled before this edit, and there it may be what
-        // brings the new import's own first segment into scope. Reading it as
-        // the consumer on the strength of its path form puts the new import
-        // above the provider it needs.
+        // No diagnostic shows that the pinned import is the consumer, so it can be the
+        // provider.
         it("writes a new import below a pinned dotted import when the diagnostic points elsewhere", async () => {
             mockConfig({
                 "behavior.preserveImportLocations": true,
@@ -2306,13 +2009,7 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             expect(appliedText(input)).toBe("using { Economy.Shop }; MyVal := 5\nusing { /Verse.org/Simulation }\nusing { Features }\ncode()");
         });
 
-        // Regression for the diagnostic landing on the pinned line but inside
-        // the statement beside the clause. The pinned import's own text ends at
-        // column 22, and column 24 is `MyVal := 5` - the compiler reporting on
-        // the definition, not on the import. Read line-wide, that evidence took
-        // the exception and the provider was written above the import that may
-        // bring its first segment into scope, and a compiling file stopped
-        // compiling.
+        // The clause ends at column 22, and column 24 is in `MyVal := 5`.
         it("leaves a new import below a pinned consumer when the diagnostic is about the statement beside it", async () => {
             mockConfig({
                 "behavior.preserveImportLocations": true,
@@ -2327,8 +2024,7 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             expect(appliedText(input)).toBe("using { Economy.Shop }; MyVal := 5\nusing { /Verse.org/Simulation }\nusing { Features }\ncode()");
         });
 
-        // The same line, the diagnostic now inside the clause itself - column 8 is
-        // the `E` of Economy.
+        // Column 8 is the `E` of Economy.
         it("still writes the provider above a shared-line consumer the diagnostic reports inside", async () => {
             mockConfig({
                 "behavior.preserveImportLocations": true,
@@ -2343,10 +2039,7 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             expect(appliedText(input)).toBe("using { Features }\nusing { Economy.Shop }; MyVal := 5\nusing { /Verse.org/Simulation }\ncode()");
         });
 
-        // A clause written after a definition starts at column 8, so the head
-        // of its line is outside it. Both directions on one fixture: evidence
-        // inside the clause takes the exception, evidence on the definition at
-        // the head of the line does not.
+        // The clause starts at column 8.
         it("reads the columns of a clause written after a definition", async () => {
             mockConfig({
                 "behavior.preserveImportLocations": true,
@@ -2375,9 +2068,8 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             expect(appliedText(input)).toBe("X := 1; using { Economy.Shop }\nusing { /Verse.org/Simulation }\nusing { Features }\ncode()");
         });
 
-        // A braced clause over several lines, with a statement after its closing
-        // brace and one before its opener. Only what lies inside the clause is
-        // about the import.
+        // Only what is inside the clause is about the import, not the statements before
+        // and after it.
         it.each([
             { where: "in the statement after the closing brace", line: 2, character: 8, above: false },
             { where: "in the statement before the opener", line: 0, character: 0, above: false },
@@ -2399,8 +2091,7 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             expect(appliedText(input)).toBe(above ? `using { Features }\n${clause}code()` : `${clause}using { Features }\ncode()`);
         });
 
-        // The new import goes below the whole definition: inside the braces it
-        // would be a statement of the class body.
+        // Inside the braces the import would be a statement of the class body.
         it.each([
             { name: "after a multi-line clause", head: ["using {", "    Economy.Shop", "}; thing := class(base) {"], line: 2, character: 18 },
             { name: "after a one-line clause", head: ["using { Economy.Shop }; thing := class(base) {"], line: 0, character: 39 },
@@ -2420,8 +2111,7 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             expect(appliedText(input)).toBe(`${definition}\nusing { Features }\ncode()`);
         });
 
-        // The compiler reports an unresolved path on the path line, so an import
-        // is diagnosed over its whole span and not only on its first line.
+        // The compiler reports an unresolved path on the path line.
         it("writes above the pair when the diagnostic is on its second line", async () => {
             mockConfig({
                 "behavior.preserveImportLocations": true,
@@ -2436,12 +2126,7 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             expect(appliedText(input)).toBe("using { Features }\nusing { Other }; using:\n    Economy.Shop\nusing { /Verse.org/Simulation }\ncode()");
         });
 
-        // Regression for the diagnostic landing on the opener line of a pinned
-        // pair but inside the definition beside the clause. The `using:` starts
-        // at column 8, and column 0 is `X := 1` - the compiler reporting on the
-        // definition, not on the pair. Read span-wide, that evidence
-        // would write the provider above the import that may bring its first
-        // segment into scope, and a compiling file would stop compiling.
+        // Column 0 is in `X := 1`, and the `using:` starts at column 8.
         it("leaves a new import below a pinned pair when the diagnostic is about the statement beside its opener", async () => {
             mockConfig({
                 "behavior.preserveImportLocations": true,
@@ -2456,9 +2141,7 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             expect(appliedText(input)).toBe("X := 1; using:\n    Economy.Shop\nusing { /Verse.org/Simulation }\nusing { Features }\ncode()");
         });
 
-        // The same file with the diagnostic inside the `using:` opener itself -
-        // column 8 is its `u`. The narrowing must not cost the exception its
-        // reach on the opener line.
+        // Column 8 is the `u` of `using:`.
         it("still writes the provider above a pinned pair the diagnostic reports on its opener", async () => {
             mockConfig({
                 "behavior.preserveImportLocations": true,
@@ -2473,10 +2156,7 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             expect(appliedText(input)).toBe("using { Features }\nX := 1; using:\n    Economy.Shop\nusing { /Verse.org/Simulation }\ncode()");
         });
 
-        // The path text ends at column 16 and column 17 is inside the trailing
-        // comment - evidence about nothing the pair imports. Refusing it is the
-        // safe direction the whole predicate leans: a wrong exception breaks a
-        // compiling file.
+        // The path ends at column 16, and column 17 is in the comment.
         it("is not drawn above an import by a diagnostic past the path of a pinned pair", async () => {
             mockConfig({
                 "behavior.preserveImportLocations": true,
@@ -2491,9 +2171,6 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             expect(appliedText(input)).toBe("X := 1; using:\n    Economy.Shop # note\nusing { /Verse.org/Simulation }\nusing { Features }\ncode()");
         });
 
-        // The `using:` at the end of the line owns the line below it, and no entry
-        // of its own spans that line. Written directly below the first line, the
-        // import would go between the opener and the path it opens.
         it("writes a new import below the pair a pinned definition-headed line opens", async () => {
             mockConfig({
                 "behavior.preserveImportLocations": true,
@@ -2508,9 +2185,6 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             expect(appliedText(input)).toBe("X := 1; using { /A }; using:\n    Foo'Loc'\nusing { Features }\ncode()");
         });
 
-        // A caller that names no diagnostic has to be read as evidence of
-        // nothing, not as evidence for the exception: the exception is what
-        // breaks a compiling file when it is wrong.
         it("writes a new import below a pinned dotted import when no diagnostic is named", async () => {
             mockConfig({
                 "behavior.preserveImportLocations": true,
@@ -2540,12 +2214,8 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
         });
     });
 
-    // Consolidation writes its block above every pinned line, so it carried an
-    // import across the pinned one that may bring its first segment into scope -
-    // the hoist buildOrganizedContent already refuses. Verse resolves `using`
-    // top-down, so the file stopped compiling.
-    // Consolidating runs the same rebuilder as Optimize Imports, so the block
-    // it writes carries that rebuild's blank separator before the body.
+    // The block goes above every pinned line, and a pinned import can provide for the
+    // ones below it.
     describe("consolidating past an import pinned to its line", () => {
         const consolidating = {
             "behavior.preserveImportLocations": false,
@@ -2583,11 +2253,6 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             expect(appliedText(input)).toBe("using { Features }; MyVal := 5\nusing { /Verse.org/Simulation }\nusing { Economy.Shop }\ncode()");
         });
 
-        // The same shape as the test below, with no diagnostic naming the
-        // pinned line. Nothing then shows the pinned dotted import is the
-        // consumer, and it may be what brings the new path's first segment into
-        // scope, so the new import is written below it rather than carried into
-        // the block that consolidates above it.
         it("keeps a new import below the pinned dotted line when no diagnostic names it", async () => {
             mockConfig(consolidating);
             const input = ["using { /A }", "code()", "using { Economy.Shop }; X := 1", "more()"].join("\n");
@@ -2625,8 +2290,8 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             const written = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Devices }"]);
 
             expect(written).toBe(1);
-            // The copy above the pinned line can provide for it, and the copy below
-            // can need it, so neither stands in for the other.
+            // The copy above can provide for the pinned line, and the copy below can need
+            // it.
             expect(appliedText(input)).toBe("using { Economy.Shop }\nusing { Features }; X := 1\nusing { Economy.Shop }\nusing { /Fortnite.com/Devices }\ncode()");
         });
 
@@ -2637,8 +2302,6 @@ describe("ImportDocumentEditor.addImportsToDocument", () => {
             const written = await editor.addImportsToDocument(fakeDocument(input), ["using { /Fortnite.com/Devices }"]);
 
             expect(written).toBe(1);
-            // One block, two runs: deleting it whole would take the grounded
-            // line with it while nothing re-emits that path, losing the import.
             expect(appliedText(input)).toBe("using { Features }; MyVal := 5\nusing { /A }\nusing { Economy.Shop }\nusing { /Fortnite.com/Devices }\nusing { /B }\ncode()");
         });
 
@@ -2740,9 +2403,8 @@ describe("import order in a file with absolute and relative imports", () => {
 });
 
 /**
- * A new import goes above the import its diagnostic is on, even when another
- * pinned import would hold it lower: a `using` resolves through the `using`
- * set above it, so a provider below its consumer cannot fix the error.
+ * A `using` resolves through the ones above it, so a provider goes above its consumer
+ * even when a pinned import would hold it lower.
  */
 describe("one conflict rule across both entry points", () => {
     let editor: ImportDocumentEditor;
@@ -2778,19 +2440,11 @@ describe("one conflict rule across both entry points", () => {
         const written = await editor.addImportsToDocument(fakeDocument(input), ["using { Features }"], new Map([["using { Features }", [{ line: 0, character: 8 }]]]));
 
         expect(written).toBe(1);
-        // The same placement; only the blank line after a fresh run differs.
         expect(appliedText(input)).toBe("using { Features }\nusing { Economy.Shop } <#> note\n    the marker body\nusing { Features2 }; X := 1\ncode()");
     });
 });
 
-/**
- * Both writers read their own output back before applying it, so a composition
- * bug reaches the user as a refused edit rather than as text silently missing
- * from the file.
- *
- * The bug has to be injected: the point of the check is the bug nobody has
- * written yet, and a writer that is currently correct cannot demonstrate it.
- */
+/** The guard catches a bug in a rebuild, so each test puts one in. */
 describe("ImportDocumentEditor rewrite verification", () => {
     let editor: ImportDocumentEditor;
     const applyEditMock = () => vscode.workspace.applyEdit as unknown as jest.Mock;
@@ -2829,8 +2483,6 @@ describe("ImportDocumentEditor rewrite verification", () => {
         expect(appliedText(input)).toBe("using { /A }\nusing { /B }\n\ncode()");
     });
 
-    // The add path reads its guard off the same rebuilt text as organize, so
-    // an injected composition bug in its builder must be refused the same way.
     it("refuses to add imports when the rebuilt text loses a line of code", async () => {
         const input = "using { /A }\ncode()\nmore()";
         jest.spyOn(editor, "buildPreservedContent").mockReturnValue("using { /A }\nusing { /B }\ncode()");
@@ -2851,8 +2503,7 @@ describe("ImportDocumentEditor rewrite verification", () => {
         expect(applyEditMock()).not.toHaveBeenCalled();
     });
 
-    // A null from the builder with paths still to add is its splices refusing
-    // to compose, and nothing may reach the document on it.
+    // Null means that the splices collided.
     it("refuses to add imports when the rebuilt text could not be composed", async () => {
         jest.spyOn(editor, "buildPreservedContent").mockReturnValue(null);
 
@@ -2882,10 +2533,8 @@ describe("ImportDocumentEditor rewrite verification", () => {
     });
 
     /**
-     * The guard refuses edits, so a false positive is the extension silently
-     * ceasing to import. This is the net for that: every document shape the
-     * writers treat differently, against every setting combination that picks a
-     * different branch, all of which must still reach applyEdit.
+     * A guard that refuses a correct rewrite stops all imports, so this runs each
+     * document shape with each setting that picks another branch.
      */
     describe("does not refuse a correct rewrite", () => {
         const documents: Array<[string, string]> = [
@@ -2915,7 +2564,6 @@ describe("ImportDocumentEditor rewrite verification", () => {
             ["dot syntax, consolidating", { "behavior.importSyntax": "dot", "behavior.preserveImportLocations": false }],
         ];
 
-        /** Answers `overrides`, and the declared default for everything else. */
         function useSettings(overrides: Record<string, unknown>): void {
             (vscode.workspace.getConfiguration as jest.Mock).mockReturnValueOnce({
                 get: jest.fn().mockImplementation((key: string, defaultValue?: unknown) => (key in overrides ? overrides[key] : defaultValue)),
@@ -2972,12 +2620,6 @@ describe("ImportDocumentEditor.buildPreservedContent", () => {
     });
 });
 
-/**
- * Regression for #385: the diagnostic evidence has to survive every hop from
- * the command to the rebuild. Dropped at any one of them, Optimize Imports
- * writes the provider below the consumer that needed it, saves the file, and
- * reports success on a diagnostic that still stands.
- */
 describe("ImportDocumentEditor.organizeImports carries the diagnostic evidence", () => {
     let editor: ImportDocumentEditor;
 
@@ -3014,7 +2656,7 @@ describe("ImportDocumentEditor.organizeImports carries the diagnostic evidence",
     });
 });
 
-describe("ImportDocumentEditor.ensureEmptyLinesAfterImports", () => {
+describe("ImportDocumentEditor spacing edits, applied", () => {
     let editor: ImportDocumentEditor;
     const applyEditMock = () => vscode.workspace.applyEdit as unknown as jest.Mock;
 
@@ -3023,60 +2665,57 @@ describe("ImportDocumentEditor.ensureEmptyLinesAfterImports", () => {
         applyEditMock().mockClear();
     });
 
+    /** Applies the spacing edits, if there are any, as VS Code does on a save. */
+    async function applySpacing(document: vscode.TextDocument): Promise<void> {
+        const edits = editor.computeEmptyLinesAfterImportsEdits(document);
+        if (edits.length > 0) {
+            const edit = new vscode.WorkspaceEdit();
+            edit.set(document.uri, edits);
+            await vscode.workspace.applyEdit(edit);
+        }
+    }
+
     it("does not enforce spacing after a module-scoped using", async () => {
         const input = ["using { /Top }", "", "M := module:", "    using { /Verse.org/Random }", "    F():void = {}", ""].join("\n");
 
-        const success = await editor.ensureEmptyLinesAfterImports(fakeDocument(input));
+        await applySpacing(fakeDocument(input));
 
-        expect(success).toBe(true);
         expect(applyEditMock()).not.toHaveBeenCalled();
     });
 
     it("does not enforce spacing after an import inside a block comment", async () => {
         const input = ["<#", "using { /Fortnite.com/Devices }", "#>", "", "code()"].join("\n");
 
-        const success = await editor.ensureEmptyLinesAfterImports(fakeDocument(input));
+        await applySpacing(fakeDocument(input));
 
-        expect(success).toBe(true);
         expect(applyEditMock()).not.toHaveBeenCalled();
     });
 
     it("still enforces spacing after the file-level import block", async () => {
         const input = ["using { /Top }", "code()"].join("\n");
 
-        const success = await editor.ensureEmptyLinesAfterImports(fakeDocument(input));
+        await applySpacing(fakeDocument(input));
 
-        expect(success).toBe(true);
         expect(appliedText(input)).toBe("using { /Top }\n\ncode()");
     });
 
-    // This runs right after both writers, so an LF blank line here would put
-    // back the mixed endings they now avoid.
     it("inserts a CRLF blank line in a CRLF document", async () => {
         const input = "using { /Top }\r\ncode()\r\n";
 
-        const success = await editor.ensureEmptyLinesAfterImports(fakeDocument(input, vscode.EndOfLine.CRLF));
+        await applySpacing(fakeDocument(input, vscode.EndOfLine.CRLF));
 
-        expect(success).toBe(true);
         expect(appliedText(input)).toBe("using { /Top }\r\n\r\ncode()\r\n");
     });
 });
 
-/**
- * The save participant asks for the edits and hands them to VS Code instead of
- * applying them itself (#144), so the spacing decisions have to be answerable
- * without touching the document.
- */
 describe("ImportDocumentEditor.computeEmptyLinesAfterImportsEdits", () => {
     let editor: ImportDocumentEditor;
 
-    /** The setting as the manifest declares it, which is what the settings UI enforces. */
     function emptyLinesSetting(): { type: string; minimum: number; description: string } {
         const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "..", "package.json"), "utf8"));
         return manifest.contributes.configuration.properties["verseAutoImports.behavior.emptyLinesAfterImports"];
     }
 
-    /** Answers emptyLinesAfterImports with `value`, defaults for everything else. */
     function mockEmptyLines(value: number): void {
         (vscode.workspace.getConfiguration as jest.Mock).mockReturnValueOnce({
             get: jest.fn().mockImplementation((key: string, defaultValue?: unknown) => (key === "behavior.emptyLinesAfterImports" ? value : defaultValue)),
@@ -3129,9 +2768,6 @@ describe("ImportDocumentEditor.computeEmptyLinesAfterImportsEdits", () => {
         expect(edits[0].newText).toBe("\r\n");
     });
 
-    // -1 is the opt-out: the file keeps whatever spacing it has. Both
-    // directions matter - it must not take the blank lines the author wrote,
-    // and it must not take the line of code below an import block with none.
     it("deletes nothing when the setting is negative", () => {
         mockEmptyLines(-1);
 
@@ -3149,15 +2785,11 @@ describe("ImportDocumentEditor.computeEmptyLinesAfterImportsEdits", () => {
     it("honours -1 only because package.json admits it, so the settings UI can offer it", () => {
         const setting = emptyLinesSetting();
 
-        // Declared below the minimum, the opt-out is unreachable however well
-        // the code above honours it: the settings UI refuses to store it.
+        // The settings UI refuses a value below the declared minimum.
         expect(setting.minimum).toBeLessThanOrEqual(-1);
         expect(setting.description).toContain("-1");
     });
 
-    // A blank-line count is whole. Declared "number" the settings UI offered
-    // 1.5, and the pass then asked for an edit that changed nothing on every
-    // save (#242).
     it("declares the setting an integer, so the settings UI cannot offer a fraction", () => {
         expect(emptyLinesSetting().type).toBe("integer");
     });
@@ -3170,9 +2802,6 @@ describe("ImportDocumentEditor.computeEmptyLinesAfterImportsEdits", () => {
         expect(editor.computeEmptyLinesAfterImportsEdits(fakeDocument(input))).toEqual([]);
     });
 
-    // The convergence itself: the first pass has to reach a state the second
-    // pass leaves alone. 1.5 used to give a difference of 0.5 forever, since
-    // the count of real blank lines can never equal it.
     it("converges on a fractional setting instead of editing on every pass", () => {
         mockEmptyLines(1.5);
         const edits = editor.computeEmptyLinesAfterImportsEdits(fakeDocument(["using { /Top }", "", "code()"].join("\n")));
@@ -3362,27 +2991,21 @@ describe("ImportDocumentEditor.addImportToModule", () => {
 });
 
 /**
- * Two writes on one document, overlapping - a quick fix arriving while a
- * debounced auto-import is in flight. Each writer reads, computes and applies
- * as three separate steps, so what these pin is that the second writer does
- * not read while the first is still applying.
+ * A quick fix can arrive while an auto-import is in flight, and must not read the
+ * document before that write is applied.
  */
 describe("ImportDocumentEditor write serialization", () => {
     let editor: ImportDocumentEditor;
     const applyEditMock = () => vscode.workspace.applyEdit as unknown as jest.Mock;
 
-    /**
-     * Every read and every apply, in the order they happened. A read is
-     * getText, which is the snapshot a writer computes its coordinates from.
-     */
+    /** Every read (getText) and every apply, in order. */
     let trace: string[];
 
-    /** The applyEdit calls not yet let through, in the order they were made. */
+    /** The applyEdit calls that wait for their release, in order. */
     let pendingApplies: Array<() => void>;
 
     const input = ["using { /Verse.org/Simulation }", "", "hello := 1"].join("\n");
 
-    /** A document that records its reads. */
     const tracedDocument = (uri: string): vscode.TextDocument =>
         ({
             ...fakeDocument(input),
@@ -3393,7 +3016,7 @@ describe("ImportDocumentEditor write serialization", () => {
             },
         }) as unknown as vscode.TextDocument;
 
-    /** Lets the queued microtasks run without releasing any applyEdit. */
+    /** Runs the queued microtasks and releases no applyEdit. */
     const settle = async (): Promise<void> => {
         for (let i = 0; i < 20; i++) {
             await Promise.resolve();
@@ -3418,8 +3041,7 @@ describe("ImportDocumentEditor write serialization", () => {
         });
     });
 
-    // The mock is shared across this file, and every other test here expects
-    // an apply that resolves true on its own.
+    // The other tests of this file share the mock.
     afterEach(() => {
         applyEditMock().mockReset();
         applyEditMock().mockResolvedValue(true);
@@ -3433,8 +3055,6 @@ describe("ImportDocumentEditor write serialization", () => {
 
         await settle();
 
-        // Unserialized, the second writer runs on to its own applyEdit here,
-        // off text the first one has not finished writing over.
         expect(trace).toEqual(["read", "apply"]);
 
         await releaseApplies();
