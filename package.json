@@ -360,7 +360,7 @@
   },
   "scripts": {
     "vscode:prepublish": "npm run build",
-    "build": "node -e \"fs.rmSync('out', { recursive: true, force: true })\" && tsc -p tsconfig.build.json",
+    "build": "node -e \"fs.rmSync('out', { recursive: true, force: true })\" && tsc -p tsconfig.build.json && esbuild src/extension.ts --bundle --platform=node --target=node18 --external:vscode --outfile=out/extension.js",
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
     "test": "jest --verbose",
@@ -377,6 +377,7 @@
     "@types/vscode": "1.85.0",
     "@vscode/test-electron": "^4.0.0",
     "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.2",
     "jest": "^30.5.2",
     "mocha": "^11.8.2",
     "prettier": "^3.10.3",

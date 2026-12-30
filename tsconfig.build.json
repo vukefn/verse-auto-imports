@@ -1,8 +1,10 @@
 {
     "extends": "./tsconfig.json",
-    // The package build. tsconfig.json also compiles the unit tests, so that
-    // "npm run compile" type-checks them.
+    // The type check of the package build; esbuild writes its one file.
+    // tsconfig.json also compiles the unit tests, so that "npm run compile"
+    // type-checks them.
     "compilerOptions": {
+        "noEmit": true,
         "types": ["node"]
     },
     "exclude": ["node_modules", "src/test-integration", "src/test-compile", "**/__tests__", "**/__mocks__"]
