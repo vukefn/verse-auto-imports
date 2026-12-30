@@ -60,7 +60,7 @@ Create the branch `chore/release-vX.Y.Z` from `main`, then edit `CHANGELOG.md`:
 3. Write each fragment as one `- <prose>` bullet under its category. When the key is a number, end the bullet with ` ([#N])`. A slug key gets no tag.
 4. Move the inline `[Unreleased]` entries into the same categories, word for word. They already have their tag and definition.
 5. Leave only the line that points to `changelog.d/` under `[Unreleased]`.
-6. In the issue references at the bottom, make sure that each `[#N]` has a definition. Without one, the tag shows as literal text. Keep the capitals of the owner name as they are in that block:
+6. In the issue references at the bottom, make sure that each `[#N]` has a definition. `release-draft.yml` takes the links of the release notes from there, and without one it fails and creates no draft. Keep the capitals of the owner name as they are in that block:
 
     ```markdown
     [#N]: https://github.com/VukeFN/verse-auto-imports/issues/N
