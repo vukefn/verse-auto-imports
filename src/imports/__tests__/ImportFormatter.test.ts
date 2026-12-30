@@ -166,8 +166,6 @@ describe("ImportFormatter trailing comments on import statements", () => {
         expect(formatter.extractPathFromImport("using. /mygame@fortnite.com/mygame/Economy/Shop # see using { Vendor }")).toBe("/mygame@fortnite.com/mygame/Economy/Shop");
     });
 
-    // isDigestImport passes a bare path to this when it contains "using", as
-    // "Housing" does. The path itself must then stay.
     it("a bare path whose segment ends in `using` is not read as a dotted statement", () => {
         expect(formatter.extractPathFromImport("/mygame@fortnite.com/mygame/Housing.Shop")).toBeNull();
     });

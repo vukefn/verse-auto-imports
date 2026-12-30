@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { settingsFor } from "../utils";
+import { isEpicPath } from "./importPaths";
 import { lexVerseLine } from "../utils/verseLexer";
 
 /** Options controlling `ImportFormatter.isModuleImport`'s classification. */
@@ -186,24 +186,6 @@ export class ImportFormatter {
     }
 
     /**
-     * Whether an import comes from a digest source, as the
-     * `behavior.digestImportPrefixes` setting lists them.
-     *
-     * @param importPath A bare path or a whole `using` statement
-     */
-    isDigestImport(importPath: string): boolean {
-        let path = importPath;
-        if (importPath.includes("using")) {
-            path = this.extractPathFromImport(importPath) || importPath;
-        }
-
-        const config = settingsFor();
-        const digestPrefixes = config.get<string[]>("behavior.digestImportPrefixes", ["/Verse.org/", "/Fortnite.com/", "/UnrealEngine.com/"]);
-
-        return digestPrefixes.some((prefix) => path.startsWith(prefix));
-    }
-
-    /**
      * Whether `path` is relative (bare or dotted), so that its first segment
      * resolves against what the `using` statements above it brought into scope.
      */
@@ -231,7 +213,7 @@ export class ImportFormatter {
         const statements: string[] = [];
         let previousIsDigest: boolean | undefined;
         for (const path of this.arrangeAbsoluteRuns(importPaths, sortAlphabetically, importGrouping)) {
-            const isDigest = this.isDigestImport(path);
+            const isDigest = isEpicPath(path);
             if (isGrouped && previousIsDigest !== undefined && isDigest !== previousIsDigest) {
                 statements.push("");
             }
@@ -263,8 +245,8 @@ export class ImportFormatter {
     }
 
     private splitByGrouping(paths: string[], importGrouping: string): string[][] {
-        const digest = paths.filter((path) => this.isDigestImport(path));
-        const local = paths.filter((path) => !this.isDigestImport(path));
+        const digest = paths.filter((path) => isEpicPath(path));
+        const local = paths.filter((path) => !isEpicPath(path));
         switch (importGrouping) {
             case "digestFirst":
                 return [digest, local];

@@ -28,27 +28,18 @@ const provideFor = async (suggestions: ImportSuggestion[], message = "Unknown id
     return actions ?? [];
 };
 
-/**
- * The vscode mock returns the passed fallback, and VS Code the registered default,
- * so the two must be the same.
- */
 describe("ImportCodeActionProvider quick fix titles", () => {
     const suggestion = (overrides: Partial<ImportSuggestion> = {}): ImportSuggestion => ({
         importStatement: "using { /Fortnite.com/Devices }",
         source: "error_message",
         confidence: "high",
-        description: "class from /Fortnite.com/Devices",
         ...overrides,
     });
 
     const titlesFor = async (suggestions: ImportSuggestion[]): Promise<string[]> => (await provideFor(suggestions)).map((action) => action.title);
 
-    it("omits the description, matching the default package.json registers", async () => {
+    it("shows the import line and nothing else", async () => {
         expect(await titlesFor([suggestion()])).toEqual(["Add import: using { /Fortnite.com/Devices }"]);
-    });
-
-    it("omits the confidence indicator too", async () => {
-        expect(await titlesFor([suggestion({ confidence: "low" })])).toEqual(["Add import: using { /Fortnite.com/Devices }"]);
     });
 
     // The writer reads behavior.importSyntax scoped to the document's folder,
@@ -98,24 +89,6 @@ describe("ImportCodeActionProvider quick fix titles", () => {
             }
         }
     });
-
-    it("shows both once the user turns descriptions on", async () => {
-        const getConfiguration = vscode.workspace.getConfiguration as unknown as jest.Mock;
-        const original = getConfiguration.getMockImplementation();
-        getConfiguration.mockReturnValue({
-            get: jest.fn().mockImplementation((key: string, defaultValue?: unknown) => (key === "quickFix.showDescriptions" ? true : defaultValue)),
-            update: jest.fn().mockResolvedValue(undefined),
-        });
-
-        try {
-            expect(await titlesFor([suggestion({ confidence: "medium" })])).toEqual(["[medium confidence] Add import: using { /Fortnite.com/Devices } (class from /Fortnite.com/Devices)"]);
-        } finally {
-            getConfiguration.mockReset();
-            if (original) {
-                getConfiguration.mockImplementation(original);
-            }
-        }
-    });
 });
 
 /**
@@ -129,7 +102,6 @@ describe("ImportCodeActionProvider preferred action", () => {
         importStatement,
         source: "error_message",
         confidence: "high",
-        description: `class from ${importStatement}`,
     });
 
     it("prefers the leading suggestion and no other", async () => {
@@ -218,7 +190,7 @@ describe("ImportCodeActionProvider for a type that several imported modules decl
     };
 
     it("prefers the mapped import and keeps the others in the menu", async () => {
-        configure({ "behavior.ambiguousImports": { vector3: "/Verse.org/SpatialMath" }, "quickFix.sortAlphabetically": true });
+        configure({ "behavior.ambiguousImports": { vector3: "/Verse.org/SpatialMath" } });
 
         const actions = await actionsFor(["Unknown identifier `vector3`.\n Did you forget to specify one of:\nusing { /UnrealEngine.com/Temporary/SpatialMath }\nusing { /Verse.org/SpatialMath }"]);
 
@@ -229,8 +201,6 @@ describe("ImportCodeActionProvider for a type that several imported modules decl
     });
 
     it("replaces the identifier with a qualified name and offers no import", async () => {
-        configure({ "quickFix.sortAlphabetically": false });
-
         const actions = await actionsFor([MESSAGE]);
 
         expect(actions.map(({ title }) => title)).toEqual([`Replace with ${VERSE}`, `Replace with ${TEMPORARY}`]);
@@ -244,7 +214,7 @@ describe("ImportCodeActionProvider for a type that several imported modules decl
         ["/Verse.org/SpatialMath", [VERSE, TEMPORARY]],
         ["/UnrealEngine.com/Temporary/SpatialMath", [TEMPORARY, VERSE]],
     ])("puts the type mapped to %s first and prefers it", async (path, order) => {
-        configure({ "behavior.ambiguousImports": { vector3: path }, "quickFix.sortAlphabetically": true });
+        configure({ "behavior.ambiguousImports": { vector3: path } });
 
         const actions = await actionsFor([MESSAGE]);
 

@@ -24,10 +24,9 @@ describe("configuration resolution regressions (issues #76/#77)", () => {
 
     afterEach(async () => {
         injector.dispose();
-        // Restore the fixture debounce explicitly (plain undefined would drop
-        // the fixture's own workspace value) and clear any legacy override.
+        // Restore the fixture debounce explicitly: plain undefined would drop
+        // the fixture's own workspace value.
         await setWorkspaceSetting("general.autoImportDebounceDelay", FIXTURE_DEBOUNCE_MS);
-        await setWorkspaceSetting("general.diagnosticDelay", undefined);
         await setWorkspaceSetting("behavior.ambiguousImports", undefined);
     });
 
@@ -42,30 +41,15 @@ describe("configuration resolution regressions (issues #76/#77)", () => {
         assert.strictEqual(countOccurrences(docText(document), "using { /UnrealEngine.com/Temporary/SpatialMath }"), 1, "mapped import must be inserted exactly once");
     });
 
-    it("#76: autoImportDebounceDelay governs the debounce when diagnosticDelay is unset", async () => {
+    it("#76: autoImportDebounceDelay governs the debounce", async () => {
         await setWorkspaceSetting("general.autoImportDebounceDelay", 3000);
         const document = await openFixture("r76_debounce.verse");
         injector.inject(document, [corpusMessage("unknown-with-suggestion-class-context")], "button_device");
 
-        // The effective debounce is 3000ms. An import this early means that the
-        // registered default of the deprecated key (1000ms) won.
+        // An import this early means that another delay won.
         await assertNoDocumentChange(document, 1500);
 
         // The import must still land once the configured debounce elapses.
         await waitForDocumentChange(document, (text) => text.includes("using { /Fortnite.com/Devices }"), "auto-import after the 3000ms debounce", 4000);
-    });
-
-    it("#76: an explicit legacy diagnosticDelay is honored while the new key is unset", async () => {
-        await setWorkspaceSetting("general.autoImportDebounceDelay", undefined);
-        await setWorkspaceSetting("general.diagnosticDelay", FIXTURE_DEBOUNCE_MS);
-        const document = await openFixture("r76_legacy_delay.verse");
-        injector.inject(document, [corpusMessage("unknown-with-suggestion-module-context")], "editable");
-
-        // Without legacy support the effective debounce would fall back to the
-        // registered 3000ms default and this wait would time out.
-        await waitForDocumentChange(document, (text) => text.includes("using { /Verse.org/Simulation }"), "auto-import under the legacy delay", 2000);
-        await sleep(500);
-
-        assert.strictEqual(countOccurrences(docText(document), "using { /Verse.org/Simulation }"), 1, "import must be inserted exactly once");
     });
 });

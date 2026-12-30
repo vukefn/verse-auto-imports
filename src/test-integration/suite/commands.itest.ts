@@ -1,6 +1,6 @@
 import * as assert from "assert";
 import * as vscode from "vscode";
-import { openFixture, restoreSetting, sleep, snapshotSetting } from "./helpers";
+import { EXTENSION_ID, openFixture, restoreSetting, sleep, snapshotSetting } from "./helpers";
 
 const AUTO_IMPORT = "general.autoImport";
 
@@ -12,27 +12,9 @@ describe("commands and snooze (playbook T8)", () => {
 
     it("registers every contributed command", async () => {
         const registered = await vscode.commands.getCommands(true);
-        const expected = [
-            "verseAutoImports.showStatusMenu",
-            "verseAutoImports.addMissingImportsInProject",
-            "verseAutoImports.optimizeImports",
-            "verseAutoImports.addSingleImport",
-            "verseAutoImports.moveImportUp",
-            "verseAutoImports.replaceWithQualifiedName",
-            "verseAutoImports.toggleAutoImport",
-            "verseAutoImports.togglePreserveLocations",
-            "verseAutoImports.toggleImportSyntax",
-            "verseAutoImports.toggleFullPathCodeLens",
-            "verseAutoImports.snoozeAutoImport",
-            "verseAutoImports.cancelSnooze",
-            "verseAutoImports.convertToFullPath",
-            "verseAutoImports.convertAllToFullPath",
-            "verseAutoImports.convertToRelativePath",
-            "verseAutoImports.convertAllToRelativePath",
-            "verseAutoImports.exportDebugLogs",
-            "verseAutoImports.captureDiagnosticsCorpus",
-        ];
-        for (const commandId of expected) {
+        const { contributes } = vscode.extensions.getExtension(EXTENSION_ID)?.packageJSON as { contributes: { commands: { command: string }[] } };
+        assert.ok(contributes.commands.length > 0, "the manifest contributes no command");
+        for (const { command: commandId } of contributes.commands) {
             assert.ok(registered.includes(commandId), `command ${commandId} is not registered`);
         }
     });

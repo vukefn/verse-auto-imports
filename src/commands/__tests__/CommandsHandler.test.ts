@@ -75,7 +75,7 @@ function registeredCommands(): Array<[string, string]> {
 // from one of registerAll's group tables, or bound to the wrong method.
 describe("CommandsHandler.registerAll", () => {
     it("registers every command id once, in group order", () => {
-        const context = { subscriptions: [] } as unknown as vscode.ExtensionContext;
+        const context = { subscriptions: [], extensionMode: vscode.ExtensionMode.Development } as unknown as vscode.ExtensionContext;
 
         makeHandler({}).registerAll(context);
 
@@ -83,7 +83,7 @@ describe("CommandsHandler.registerAll", () => {
     });
 
     it("binds each id to its own method", () => {
-        const context = { subscriptions: [] } as unknown as vscode.ExtensionContext;
+        const context = { subscriptions: [], extensionMode: vscode.ExtensionMode.Development } as unknown as vscode.ExtensionContext;
 
         makeHandler({}).registerAll(context);
 
@@ -93,11 +93,23 @@ describe("CommandsHandler.registerAll", () => {
     });
 
     it("hands every registration to the context for disposal", () => {
-        const context = { subscriptions: [] } as unknown as vscode.ExtensionContext;
+        const context = { subscriptions: [], extensionMode: vscode.ExtensionMode.Development } as unknown as vscode.ExtensionContext;
 
         makeHandler({}).registerAll(context);
 
         expect(context.subscriptions).toHaveLength(REGISTERED_COMMANDS.length);
+    });
+});
+
+describe("CommandsHandler.registerAll outside development", () => {
+    it("leaves out the command for maintainers and keeps the palette from showing it", () => {
+        const context = { subscriptions: [], extensionMode: vscode.ExtensionMode.Production } as unknown as vscode.ExtensionContext;
+
+        makeHandler({}).registerAll(context);
+
+        const expected = REGISTERED_COMMANDS.map(([commandId]) => commandId).filter((commandId) => commandId !== "verseAutoImports.captureDiagnosticsCorpus");
+        expect(registeredCommands().map(([commandId]) => commandId)).toEqual(expected);
+        expect(vscode.commands.executeCommand).toHaveBeenCalledWith("setContext", "verseAutoImports.isDevelopment", false);
     });
 });
 

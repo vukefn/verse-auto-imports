@@ -1,8 +1,13 @@
 import * as vscode from "vscode";
-import { logger, settingsFor } from "../utils";
-import { DiagnosticPosition, ImportSuggestion, QualifiedNameReplacement, QualifiedNameSuggestion } from "../types";
+import { logger } from "../utils";
+import { DiagnosticPosition, ImportSuggestion, QualifiedNameReplacement } from "../types";
 import { ImportHandler } from "./ImportHandler";
 import { SymbolLookup } from "./SymbolLookup";
+
+/** A copy of the suggestions with the configured ones first, because the first is the preferred fix. */
+function configuredFirst<T extends { isConfigured?: boolean }>(suggestions: readonly T[]): T[] {
+    return [...suggestions].sort((a, b) => Number(b.isConfigured ?? false) - Number(a.isConfigured ?? false));
+}
 
 /**
  * Turns the imports a Verse diagnostic suggests into quick fixes, and the types it
@@ -29,9 +34,6 @@ export class ImportCodeActionProvider implements vscode.CodeActionProvider {
      */
     async provideCodeActions(document: vscode.TextDocument, range: vscode.Range, context: vscode.CodeActionContext, token: vscode.CancellationToken): Promise<vscode.CodeAction[] | undefined> {
         const codeActions: vscode.CodeAction[] = [];
-        const config = settingsFor(document.uri);
-        const sortAlphabetically = config.get<boolean>("quickFix.sortAlphabetically", false);
-        const showDescriptions = config.get<boolean>("quickFix.showDescriptions", false);
 
         // Every cursor move near a diagnostic asks again, and the editor drops the
         // older results.
@@ -49,7 +51,7 @@ export class ImportCodeActionProvider implements vscode.CodeActionProvider {
                 let qualifiedNameActions: vscode.CodeAction[] = [];
                 let suggestions: ImportSuggestion[] = [];
                 try {
-                    qualifiedNameActions = this.createQualifiedNameActions(diagnostic, document, sortAlphabetically);
+                    qualifiedNameActions = this.createQualifiedNameActions(diagnostic, document);
                     suggestions = await this.importHandler.extractImportSuggestions(diagnostic.message, document, symbols);
                 } catch (error) {
                     logger.error("ImportCodeActionProvider", `Error creating quick fixes for diagnostic: ${diagnostic.message}`, error);
@@ -65,7 +67,7 @@ export class ImportCodeActionProvider implements vscode.CodeActionProvider {
                 continue;
             }
 
-            const sortedSuggestions = this.sortSuggestions(suggestions, sortAlphabetically);
+            const sortedSuggestions = configuredFirst(suggestions);
 
             logger.debug("ImportCodeActionProvider", `Creating ${sortedSuggestions.length} quick fix action(s) for diagnostic`);
 
@@ -76,22 +78,12 @@ export class ImportCodeActionProvider implements vscode.CodeActionProvider {
                     diagnostic,
                     document,
                     index === 0 && hasPreferred, // isPreferred
-                    showDescriptions,
                 );
                 codeActions.push(action);
             });
         }
 
         return codeActions.length > 0 ? codeActions : undefined;
-    }
-
-    /**
-     * A sorted copy of the suggestions, with a configured one always first because
-     * the first is the preferred fix.
-     */
-    private sortSuggestions(suggestions: ImportSuggestion[], sortAlphabetically: boolean): ImportSuggestion[] {
-        const byStatement = (a: ImportSuggestion, b: ImportSuggestion): number => (sortAlphabetically ? a.importStatement.localeCompare(b.importStatement) : 0);
-        return [...suggestions].sort((a, b) => Number(b.isConfigured ?? false) - Number(a.isConfigured ?? false) || byStatement(a, b));
     }
 
     /**
@@ -102,19 +94,16 @@ export class ImportCodeActionProvider implements vscode.CodeActionProvider {
      * Empty when the text at the diagnostic is no longer the identifier, since
      * a diagnostic outlives the edit that moved or fixed its code.
      */
-    private createQualifiedNameActions(diagnostic: vscode.Diagnostic, document: vscode.TextDocument, sortAlphabetically: boolean): vscode.CodeAction[] {
+    private createQualifiedNameActions(diagnostic: vscode.Diagnostic, document: vscode.TextDocument): vscode.CodeAction[] {
         const suggestions = this.importHandler.extractQualifiedNameSuggestions(diagnostic.message, document.uri);
         if (suggestions.length === 0 || document.getText(diagnostic.range) !== suggestions[0].identifier) {
             return [];
         }
 
-        const byName = (a: QualifiedNameSuggestion, b: QualifiedNameSuggestion): number => (sortAlphabetically ? a.qualifiedName.localeCompare(b.qualifiedName) : 0);
-        const sorted = [...suggestions].sort((a, b) => Number(b.isConfigured) - Number(a.isConfigured) || byName(a, b));
-
         const position: DiagnosticPosition = { line: diagnostic.range.start.line, character: diagnostic.range.start.character };
         const lineText = document.lineAt(position.line).text;
 
-        return sorted.map(({ identifier, qualifiedName, isConfigured }) => {
+        return configuredFirst(suggestions).map(({ identifier, qualifiedName, isConfigured }) => {
             const replacement: QualifiedNameReplacement = { identifier, qualifiedName, position, lineText };
             const action = new vscode.CodeAction(`Replace with ${qualifiedName}`, vscode.CodeActionKind.QuickFix);
             action.isPreferred = isConfigured;
@@ -128,21 +117,12 @@ export class ImportCodeActionProvider implements vscode.CodeActionProvider {
         });
     }
 
-    private createQuickFixAction(suggestion: ImportSuggestion, diagnostic: vscode.Diagnostic, document: vscode.TextDocument, isPreferred: boolean, showDescriptions: boolean): vscode.CodeAction {
+    private createQuickFixAction(suggestion: ImportSuggestion, diagnostic: vscode.Diagnostic, document: vscode.TextDocument, isPreferred: boolean): vscode.CodeAction {
         const position = { line: diagnostic.range.start.line, character: diagnostic.range.start.character };
         const { moduleChain } = suggestion;
         const isMove = !moduleChain && this.importHandler.canMoveImportUp(document, suggestion.importStatement, position);
 
-        let title = `${isMove ? "Move import up" : "Add import"}: ${suggestion.importStatement}`;
-        if (showDescriptions && suggestion.description) {
-            title += ` (${suggestion.description})`;
-        }
-
-        if (showDescriptions && suggestion.confidence !== "high") {
-            const indicator = suggestion.confidence === "medium" ? "[medium confidence]" : "[low confidence]";
-            title = `${indicator} ${title}`;
-        }
-
+        const title = `${isMove ? "Move import up" : "Add import"}: ${suggestion.importStatement}`;
         const action = new vscode.CodeAction(title, vscode.CodeActionKind.QuickFix);
 
         action.isPreferred = isPreferred;

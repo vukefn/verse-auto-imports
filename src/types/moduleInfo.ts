@@ -2,8 +2,8 @@
 export type ImportSuggestionSource = "error_message" | "inference";
 
 /**
- * How far a suggestion can be trusted. Anything below "high" is labelled in
- * the quick-fix title when descriptions are on; it does not affect ordering.
+ * How far a suggestion can be trusted. Only "high" is imported without a
+ * choice of the user.
  */
 export type ImportConfidence = "high" | "medium" | "low";
 
@@ -12,7 +12,6 @@ export interface ImportSuggestion {
     importStatement: string;
     source: ImportSuggestionSource;
     confidence: ImportConfidence;
-    description?: string;
 
     /** The path alone, or undefined where it could not be extracted from `importStatement`. */
     modulePath?: string;
@@ -20,7 +19,7 @@ export interface ImportSuggestion {
     /** Set when `behavior.ambiguousImports` names this import for the identifier, which settles the choice between several. */
     isConfigured?: boolean;
 
-    /** Set when several modules fit the one path in the compiler's text, or define the member that it is for. Only the user can choose then, whatever the settings say. */
+    /** Set when several modules fit the one path in the compiler's text, or define the member that it is for. Only the user can choose then. */
     isOneOfSeveralOwners?: boolean;
 
     /** See ModuleImport.moduleChain. Absent for an import at the top of the file. */

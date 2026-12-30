@@ -590,6 +590,12 @@ const StatusBarAlignment = {
     Right: 2,
 };
 
+const ExtensionMode = {
+    Production: 1,
+    Development: 2,
+    Test: 3,
+};
+
 const ConfigurationTarget = {
     Global: 1,
     Workspace: 2,
@@ -663,6 +669,7 @@ export {
     SymbolKind,
     StatusBarAlignment,
     ConfigurationTarget,
+    ExtensionMode,
     QuickPickItemKind,
     QuickInputButtons,
     FakeQuickPick,

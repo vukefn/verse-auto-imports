@@ -5,7 +5,7 @@ import { askCompiler, CompilerAnswer, CompilerError, compilerErrors, isCompilerA
 import { CompileTracker } from "./CompileTracker";
 import { editFailureReason } from "./EditOutcome";
 import { ImportFormatter } from "./ImportFormatter";
-import { contentPlace, definitionPathsIn, firstUnlexableSegment, isInProject, nameInPath, namesSameModule, pathSegments, referenceSegments } from "./importPaths";
+import { contentPlace, definitionPathsIn, firstUnlexableSegment, isEpicPath, isInProject, nameInPath, namesSameModule, pathSegments, referenceSegments } from "./importPaths";
 import { ConvertibleImport, scanConvertibleImports } from "./ImportScanner";
 import { LINE_SPLIT } from "./lineClassification";
 import { scanModuleAliases } from "./moduleAliases";
@@ -67,9 +67,6 @@ interface LineReplacement {
     to: string;
     line?: number;
 }
-
-/** Epic's modules, which live outside every project. */
-const EPIC_ROOTS = ["Fortnite.com", "UnrealEngine.com", "Verse.org"];
 
 /** The compiler's codes for the errors that a conversion reads. */
 const ERROR_AMBIGUOUS = "3588";
@@ -179,12 +176,10 @@ export class ImportPathConverter implements vscode.Disposable {
 
     /**
      * Whether an import comes from Fortnite.com, UnrealEngine.com or Verse.org,
-     * which have no relative form. The prefixes in `behavior.digestImportPrefixes`
-     * do not count: they are for grouping, and can name modules of a project.
+     * which have no relative form.
      */
     isBuiltinModule(importStatement: string): boolean {
-        const path = this.extractPathFromImport(importStatement);
-        return path.startsWith("/") && isEpicPath(path);
+        return isEpicPath(this.extractPathFromImport(importStatement));
     }
 
     /**
@@ -544,10 +539,6 @@ function isOfOtherPlugin(form: AbsolutePaths, meanings: PresentMeanings, place: 
 
 function isInOtherPlugin(versePath: string, { project }: Place): boolean {
     return !isInProject(versePath, project.versePath) && !isEpicPath(versePath);
-}
-
-function isEpicPath(path: string): boolean {
-    return EPIC_ROOTS.includes(pathSegments(path)[0]);
 }
 
 function isWritable({ path }: { path: string }): boolean {
