@@ -13,7 +13,7 @@ jobs:
     steps:
       - name: Fetch Dependabot metadata
         id: metadata
-        uses: dependabot/fetch-metadata@v3
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
@@ -26,12 +26,14 @@ jobs:
           steps.metadata.outputs.update-type != 'version-update:semver-major' &&
           !contains(steps.metadata.outputs.dependency-names, '@vscode/vsce')
         run: |
-          # An assignment of its own, so that a failed call stops the step.
+          # Each gh call that reads has an assignment of its own, so that a failed
+          # call stops the step.
           files=$(gh pr diff "$PR_URL" --name-only)
           if grep -qE '^\.github/(publish/|workflows/publish\.yml$)' <<< "$files"; then
             echo "This update changes what the publish job runs, so a person merges it."
             # An earlier push of this pull request can have turned it on.
-            if [ "$(gh pr view "$PR_URL" --json autoMergeRequest --jq '.autoMergeRequest != null')" = true ]; then
+            enabled=$(gh pr view "$PR_URL" --json autoMergeRequest --jq '.autoMergeRequest != null')
+            if [ "$enabled" = true ]; then
               gh pr merge --disable-auto "$PR_URL"
             fi
             exit 0
