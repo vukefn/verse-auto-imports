@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { activeResource, logger, settingsFor, writeSetting } from "../utils";
+import { activeResource, logger, readSetting, settingsFor, writeSetting } from "../utils";
 import { ACTION_LABELS, AutoImportState, describeState, ICONS, SETTINGS_COMMAND, SETTINGS_QUERY } from "./autoImportState";
 import { MenuPage, MenuRow } from "./QuickMenu";
 
@@ -32,12 +32,12 @@ const IMPORT_GROUPING: Choice = {
     ],
 };
 
-const CODELENS_VISIBILITY: Choice = {
-    title: "CodeLens Visibility",
-    setting: "pathConversion.codeLensVisibility",
-    fallback: "hover",
+const HINT_VISIBILITY: Choice = {
+    title: "Hint Visibility",
+    setting: "pathConversion.inlayHintVisibility",
+    fallback: "currentLine",
     options: [
-        { value: "hover", label: "On Hover" },
+        { value: "currentLine", label: "Current Line" },
         { value: "always", label: "Always" },
     ],
 };
@@ -61,8 +61,10 @@ export function statusMenu(snooze: SnoozeControl): MenuPage {
                 choiceRow("$(list-unordered)", IMPORT_GROUPING),
 
                 separator("Path Conversion"),
-                toggleRow("Path Conversion Helper", config.get<boolean>("pathConversion.enableCodeLens", true), command("verseAutoImports.toggleFullPathCodeLens")),
-                choiceRow("$(eye)", CODELENS_VISIBILITY),
+                toggleRow("Path Conversion Hints", readSetting("pathConversion.enableInlayHints", true, activeResource()), command("verseAutoImports.togglePathConversionHints")),
+                choiceRow("$(eye)", HINT_VISIBILITY),
+                closingRow("$(arrow-swap)", "Use Absolute Paths for All", command("verseAutoImports.convertAllToAbsolutePath")),
+                closingRow("$(arrow-swap)", "Use Relative Paths for All", command("verseAutoImports.convertAllToRelativePath")),
 
                 separator("Utilities"),
                 closingRow("$(output)", "View Output Logs", () => logger.showUserChannel()),
@@ -165,5 +167,5 @@ function choicePage(choice: Choice): MenuPage {
 }
 
 function currentValue(choice: Choice): string {
-    return settingsFor(activeResource()).get<string>(choice.setting, choice.fallback);
+    return readSetting(choice.setting, choice.fallback, activeResource());
 }

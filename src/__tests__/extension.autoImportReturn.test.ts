@@ -83,6 +83,7 @@ beforeEach(() => {
     getConfiguration.mockImplementation((_section: string, uri?: vscode.Uri) => ({
         get: (key: string, fallback?: unknown) => (key === AUTO_IMPORT ? autoImportFor(uri) : (windowValues[key] ?? fallback)),
         update: jest.fn().mockResolvedValue(undefined),
+        inspect: () => undefined,
     }));
     (vscode.workspace.onDidChangeConfiguration as jest.Mock).mockImplementation((listener) => {
         configurationListeners.push(listener);

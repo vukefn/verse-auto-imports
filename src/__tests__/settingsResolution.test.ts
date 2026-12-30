@@ -4,7 +4,7 @@ import * as vscode from "vscode";
 import { CommandsHandler, CommandsDependencies } from "../commands";
 import { StatusBarHandler } from "../ui";
 import { DiagnosticsHandler } from "../diagnostics";
-import { ImportHandler, ImportCodeActionProvider, ImportCodeLensProvider, ImportFormatter, ImportPathConverter } from "../imports";
+import { ImportHandler, ImportCodeActionProvider, ImportFormatter, ImportPathConverter, ImportPathInlayHintsProvider } from "../imports";
 import { ImportDocumentEditor } from "../imports/ImportDocumentEditor";
 import type { ProjectPathHandler } from "../project";
 import { RESOURCE_SCOPED } from "../utils";
@@ -82,10 +82,10 @@ describe("reads are scoped to the document they decide about", () => {
         expect(scopesAskedFor()).toContainEqual(vscode.Uri.file(DOCUMENT_PATH));
     });
 
-    it("provideCodeLenses asks for the lensed document's configuration", async () => {
-        const provider = new ImportCodeLensProvider(new ImportPathConverter({} as ProjectPathHandler));
+    it("provideInlayHints asks for the hinted document's configuration", () => {
+        const provider = new ImportPathInlayHintsProvider(new ImportPathConverter({} as ProjectPathHandler));
 
-        await provider.provideCodeLenses(makeDocument(), {} as vscode.CancellationToken);
+        provider.provideInlayHints(makeDocument(), new vscode.Range(new vscode.Position(0, 0), new vscode.Position(1, 0)));
 
         expect(scopesAskedFor()).toContainEqual(vscode.Uri.file(DOCUMENT_PATH));
     });
@@ -223,7 +223,7 @@ describe("the status menu drives its toggles through the registered commands", (
         ["Auto Import", "verseAutoImports.toggleAutoImport"],
         ["Preserve Import Locations", "verseAutoImports.togglePreserveLocations"],
         ["Dot Syntax", "verseAutoImports.toggleImportSyntax"],
-        ["Path Conversion Helper", "verseAutoImports.toggleFullPathCodeLens"],
+        ["Path Conversion Hints", "verseAutoImports.togglePathConversionHints"],
     ];
 
     it.each(DELEGATED_ROWS)("the %s row invokes its command and writes nothing itself", async (label, command) => {

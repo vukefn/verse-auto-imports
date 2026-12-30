@@ -36,6 +36,7 @@ function stubConfiguration(): void {
     (vscode.workspace.getConfiguration as jest.Mock).mockReturnValue({
         get: jest.fn().mockImplementation((_key: string, defaultValue?: unknown) => defaultValue),
         update: jest.fn().mockResolvedValue(undefined),
+        inspect: () => undefined,
     });
 }
 
@@ -48,6 +49,7 @@ function stubEmptyLines(value: number): void {
     (vscode.workspace.getConfiguration as jest.Mock).mockReturnValue({
         get: jest.fn().mockImplementation((key: string, defaultValue?: unknown) => (key === "behavior.emptyLinesAfterImports" ? value : defaultValue)),
         update: jest.fn().mockResolvedValue(undefined),
+        inspect: () => undefined,
     });
 }
 

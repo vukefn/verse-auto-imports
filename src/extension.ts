@@ -1,7 +1,7 @@
 import * as vscode from "vscode";
-import { logger, collectEnvironment, formatHostSummary, readSessionState, settingsFor } from "./utils";
+import { logger, collectEnvironment, formatHostSummary, readSessionState, settingsFor, watchReplacedSettings } from "./utils";
 import { DiagnosticsHandler } from "./diagnostics";
-import { ImportHandler, ImportPathConverter, ImportCodeActionProvider, ImportOrganizeCodeActionProvider, ImportCodeLensProvider, ImportFormatter, isAskingCompiler } from "./imports";
+import { ImportHandler, ImportPathConverter, ImportCodeActionProvider, ImportOrganizeCodeActionProvider, ImportPathCodeActionProvider, ImportPathInlayHintsProvider } from "./imports";
 import { CommandsHandler, CommandsDependencies } from "./commands";
 import { StatusBarHandler } from "./ui";
 import { ProjectPathHandler } from "./project";
@@ -37,7 +37,7 @@ export function activate(context: vscode.ExtensionContext) {
     const importPathConverter = new ImportPathConverter(projectPathHandler);
     context.subscriptions.push(importPathConverter);
     const diagnosticsHandler = new DiagnosticsHandler(importHandler, (uri) => statusBarHandler.isSnoozeActive() || !DiagnosticsHandler.isStillEditable(uri));
-    const importCodeLensProvider = new ImportCodeLensProvider(importPathConverter);
+    const importPathInlayHintsProvider = new ImportPathInlayHintsProvider(importPathConverter);
     const moduleVisibilityWriter = new ModuleVisibilityWriter(projectPathHandler);
 
     const commandsDeps: CommandsDependencies = {
@@ -45,7 +45,6 @@ export function activate(context: vscode.ExtensionContext) {
         diagnosticsHandler,
         statusBarHandler,
         importPathConverter,
-        importCodeLensProvider,
         moduleVisibilityWriter,
     };
     const commandsHandler = new CommandsHandler(commandsDeps);
@@ -60,7 +59,7 @@ export function activate(context: vscode.ExtensionContext) {
     diagnosticsHandler.setDelay(delayMs);
     logger.info("Extension", `Initial debounce delay set to ${delayMs}ms`);
 
-    // registerCodeLensProvider disposes only the registration, so the provider
+    // registerInlayHintsProvider disposes only the registration, so the provider
     // itself is pushed too.
     context.subscriptions.push(
         vscode.languages.registerCodeActionsProvider({ language: "verse" }, new ImportCodeActionProvider(importHandler), {
@@ -74,8 +73,11 @@ export function activate(context: vscode.ExtensionContext) {
         vscode.languages.registerCodeActionsProvider({ language: "verse" }, new ImportOrganizeCodeActionProvider(), {
             providedCodeActionKinds: ImportOrganizeCodeActionProvider.providedCodeActionKinds,
         }),
-        vscode.languages.registerCodeLensProvider({ language: "verse" }, importCodeLensProvider),
-        importCodeLensProvider,
+        vscode.languages.registerCodeActionsProvider({ language: "verse" }, new ImportPathCodeActionProvider(importPathConverter), {
+            providedCodeActionKinds: ImportPathCodeActionProvider.providedCodeActionKinds,
+        }),
+        vscode.languages.registerInlayHintsProvider({ language: "verse" }, importPathInlayHintsProvider),
+        importPathInlayHintsProvider,
     );
 
     // Cancels any armed debounce timer on deactivation, so a pending
@@ -86,38 +88,7 @@ export function activate(context: vscode.ExtensionContext) {
 
     commandsHandler.registerAll(context);
 
-    // Only here to show and hide the CodeLens. It always returns null.
-    context.subscriptions.push(
-        vscode.languages.registerHoverProvider(
-            { language: "verse" },
-            {
-                provideHover(document, position) {
-                    // A conversion asks for hovers itself, and must not hide the lenses it runs from.
-                    if (isAskingCompiler()) {
-                        return null;
-                    }
-
-                    const config = settingsFor(document.uri);
-                    if (!config.get<boolean>("pathConversion.enableCodeLens", true)) {
-                        return null;
-                    }
-
-                    const line = document.lineAt(position.line);
-                    const text = line.text.trim();
-                    const nextLineText = position.line + 1 < document.lineCount ? document.lineAt(position.line + 1).text : undefined;
-
-                    if (ImportFormatter.isModuleImport(text, nextLineText)) {
-                        importCodeLensProvider.setHoverState(document.uri.toString(), true, position.line);
-                    } else {
-                        importCodeLensProvider.setHoverState(document.uri.toString(), false);
-                    }
-                    return null;
-                },
-            },
-        ),
-    );
-
-    context.subscriptions.push(statusBarHandler);
+    context.subscriptions.push(statusBarHandler, watchReplacedSettings());
 
     context.subscriptions.push(
         vscode.workspace.onDidChangeConfiguration((event) => {

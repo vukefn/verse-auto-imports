@@ -1339,7 +1339,7 @@ describe("scanConvertibleImports", () => {
     });
 
     it("strips the carriage return of a CRLF file split on newlines alone", () => {
-        // The CodeLens provider and the converter both split on "\n", so a CRLF
+        // The converter splits on "\n", so a CRLF
         // document leaves "\r" on every line. The statement text has to match
         // what a conversion looks for, which is the trimmed line.
         expect(scanConvertibleImports(["using { /A }\r", "code()\r"])).toEqual([{ statement: "using { /A }", line: 0 }]);
