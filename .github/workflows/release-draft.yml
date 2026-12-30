@@ -31,12 +31,31 @@ jobs:
             exit 0
           fi
 
-          # Extract this version's section from CHANGELOG.md
+          # Extract this version's section from CHANGELOG.md. The definitions of
+          # its [#N] references are at the bottom of that file, so write the
+          # address into each reference. The first pass reads the definitions.
           NOTES=$(awk -v ver="$VERSION" '
+            NR == FNR {
+              if ($0 ~ /^\[#[0-9]+\]: /) url[substr($1, 1, length($1) - 1)] = $2
+              next
+            }
             $0 ~ "^## \\[" ver "\\]" { flag=1; next }
-            /^## \[/ { flag=0 }
-            flag { print }
-          ' CHANGELOG.md)
+            /^## \[/ || /^\[[^]]+\]: / { flag=0 }
+            flag {
+              line = ""
+              while (match($0, /\[#[0-9]+\]/)) {
+                ref = substr($0, RSTART, RLENGTH)
+                if (!(ref in url)) {
+                  print "::error file=CHANGELOG.md::" ref " has no link definition" > "/dev/stderr"
+                  failed = 1
+                }
+                line = line substr($0, 1, RSTART - 1) ref "(" url[ref] ")"
+                $0 = substr($0, RSTART + RLENGTH)
+              }
+              print line $0
+            }
+            END { exit failed }
+          ' CHANGELOG.md CHANGELOG.md)
 
           if [ -z "$NOTES" ]; then
             NOTES="See CHANGELOG.md for details."
