@@ -20,28 +20,38 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       # This step holds the full list of what may merge without a person. It also
-      # runs when the metadata step failed: the update type is then empty, and a
-      # person merges. @vscode/vsce is not on the list because it builds the
+      # runs when the metadata step failed: the list of updates is then empty, and
+      # a person merges. @vscode/vsce is not on the list because it builds the
       # package that users install.
       - name: Turn auto-merge on or off
         if: ${{ !cancelled() }}
         run: |
           may_merge() {
-            case "$UPDATE_TYPE" in
-              version-update:semver-minor | version-update:semver-patch) ;;
-              *)
-                echo "The update type is '$UPDATE_TYPE', not minor or patch."
-                return 1
-                ;;
-            esac
+            # The action's update-type output leaves out an update of unknown type
+            # when another one is known, so each update is read on its own.
+            if ! jq -e 'length > 0 and all(.[]; .updateType == "version-update:semver-minor" or .updateType == "version-update:semver-patch")' <<< "$UPDATES" > /dev/null; then
+              echo "Not each update is minor or patch."
+              return 1
+            fi
 
             if [[ "$DEPENDENCY_NAMES" == *@vscode/vsce* ]]; then
               echo "The update contains @vscode/vsce."
               return 1
             fi
 
+            # The metadata describes only the first commit.
+            local others
+            if ! others=$(gh api --paginate "$PR_API/commits" --jq '.[] | select(.author.login != "dependabot[bot]" or (.commit.verification.verified | not)) | .sha'); then
+              echo "The list of commits is not available."
+              return 1
+            fi
+            if [ -n "$others" ]; then
+              echo "Not each commit is a verified commit of Dependabot."
+              return 1
+            fi
+
             local files
-            if ! files=$(gh pr diff "$PR_URL" --name-only) || [ -z "$files" ]; then
+            if ! files=$(gh api --paginate "$PR_API/files" --jq '.[] | .filename, (.previous_filename // empty)') || [ -z "$files" ]; then
               echo "The list of changed files is not available."
               return 1
             fi
@@ -52,7 +62,7 @@ jobs:
           }
 
           if may_merge; then
-            gh pr merge --auto --squash "$PR_URL"
+            gh pr merge --auto --squash --match-head-commit "$HEAD_SHA" "$PR_URL"
             exit 0
           fi
 
@@ -64,6 +74,8 @@ jobs:
           fi
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
+          PR_API: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          UPDATE_TYPE: ${{ steps.metadata.outputs.update-type }}
+          UPDATES: ${{ steps.metadata.outputs.updated-dependencies-json }}
           DEPENDENCY_NAMES: ${{ steps.metadata.outputs.dependency-names }}
