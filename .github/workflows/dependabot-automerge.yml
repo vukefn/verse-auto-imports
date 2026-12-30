@@ -19,8 +19,8 @@ jobs:
 
       # Patch and minor updates merge automatically once required checks pass.
       # Major updates stay open for the maintainer. So does each update that
-      # contains @vscode/vsce or changes .github/publish, because that code
-      # receives the Marketplace token.
+      # contains @vscode/vsce or changes .github/publish or publish.yml, because
+      # that code runs in the job that signs in to the Marketplace.
       - name: Enable auto-merge for patch and minor updates
         if: >-
           steps.metadata.outputs.update-type != 'version-update:semver-major' &&
@@ -28,8 +28,8 @@ jobs:
         run: |
           # An assignment of its own, so that a failed call stops the step.
           files=$(gh pr diff "$PR_URL" --name-only)
-          if grep -q '^\.github/publish/' <<< "$files"; then
-            echo "This update changes the publish tool, so a person merges it."
+          if grep -qE '^\.github/(publish/|workflows/publish\.yml$)' <<< "$files"; then
+            echo "This update changes what the publish job runs, so a person merges it."
             exit 0
           fi
           gh pr merge --auto --squash "$PR_URL"
