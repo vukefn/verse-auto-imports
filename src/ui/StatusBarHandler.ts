@@ -50,8 +50,7 @@ export class StatusBarHandler {
                 // A snooze does not touch the setting, so auto import comes on
                 // only when the user asks for imports now. Off must keep the
                 // snooze, which also holds for the other folders.
-                const resource = activeResource();
-                if (event.affectsConfiguration("verseAutoImports.general.autoImport", resource) && settingsFor(resource).get<boolean>("general.autoImport", true)) {
+                if (this.turnsAutoImportOn(event)) {
                     this.cancelSnoozeSilently();
                 }
                 this.updateDisplay();
@@ -71,6 +70,19 @@ export class StatusBarHandler {
      */
     isSnoozeActive(): boolean {
         return this.snoozeEndTime !== null && Date.now() < this.snoozeEndTime;
+    }
+
+    /**
+     * Whether a settings change turns auto import on for the file in front of the
+     * user, or for a folder when there is none, as in the Settings editor.
+     */
+    private turnsAutoImportOn(event: vscode.ConfigurationChangeEvent): boolean {
+        const active = activeResource();
+        const folders = vscode.workspace.workspaceFolders ?? [];
+        // Without a resource the event also answers for a change in any folder,
+        // and the setting for the workspace, so the two would not match.
+        const resources = active || folders.length === 0 ? [active] : folders.map(({ uri }) => uri);
+        return resources.some((resource) => event.affectsConfiguration("verseAutoImports.general.autoImport", resource) && settingsFor(resource).get<boolean>("general.autoImport", true));
     }
 
     /** The state for the file in front of the user. An off setting wins over a snooze, which it makes pointless. */

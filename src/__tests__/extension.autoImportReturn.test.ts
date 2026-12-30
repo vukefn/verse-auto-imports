@@ -48,7 +48,7 @@ async function report(...uris: vscode.Uri[]): Promise<void> {
 
 /** Runs `change`, then tells the listeners about it. As in VS Code, a file is affected only when its own value changed. */
 async function changeSettings(key: string, change: () => void): Promise<void> {
-    const files = [FOLDER_A, FOLDER_B, CLOSED, CLEAN];
+    const files = [FOLDER_A, FOLDER_B, CLOSED, CLEAN, ...(vscode.workspace.workspaceFolders ?? []).map(({ uri }) => uri)];
     const before = files.map(autoImportFor);
     change();
     const affected = files.filter((uri, index) => autoImportFor(uri) !== before[index]).map(String);
@@ -109,6 +109,7 @@ afterEach(() => {
     mocks.forEach((mock, index) => mock.mockImplementation(originals[index]));
     (vscode.window.tabGroups as unknown as { all: unknown }).all = [];
     (vscode.window as { activeTextEditor: unknown }).activeTextEditor = undefined;
+    (vscode.workspace as { workspaceFolders: unknown }).workspaceFolders = undefined;
     jest.clearAllTimers();
     jest.useRealTimers();
 });
@@ -186,6 +187,22 @@ describe("the errors that are already reported", () => {
         await changeSettings(AUTO_IMPORT, () => (folderValues.a = true));
 
         expect(new Set(handled)).toEqual(new Set(open));
+    });
+
+    // The Settings editor is no text editor.
+    it.each([
+        { value: false, snoozed: "keeps", expected: [] },
+        { value: true, snoozed: "ends", expected: open },
+    ])("follow a snooze that $snoozed when a folder goes to $value in the Settings editor", async ({ value, expected }) => {
+        (vscode.window as { activeTextEditor: unknown }).activeTextEditor = undefined;
+        (vscode.workspace as { workspaceFolders: unknown }).workspaceFolders = ["/a", "/b"].map((path, index) => ({ uri: vscode.Uri.file(path), name: path, index }));
+        folderValues.b = !value;
+        start();
+        await runCommand("verseAutoImports.snoozeAutoImport");
+
+        await changeSettings(AUTO_IMPORT, () => (folderValues.b = value));
+
+        expect(new Set(handled)).toEqual(new Set(expected));
     });
 
     it("stay when a snooze starts again, or when there is none to cancel", async () => {
