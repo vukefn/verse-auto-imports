@@ -88,7 +88,7 @@ export async function convertFiles(serverPath: string, sources: VerseSources, co
                     const report = await converter.inTurn(document, async () => {
                         if (to === "relative") return converter.convertToRelativePath(document);
 
-                        const resolved = await converter.convertToFullPath(document);
+                        const resolved = await converter.convertToAbsolutePath(document);
                         for (const conversion of resolved.conversions) {
                             await converter.applyConversion(document, conversion, pick ?? (confirms ? conversion.possiblePaths?.[0] : undefined));
                         }

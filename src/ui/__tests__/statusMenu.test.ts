@@ -73,8 +73,10 @@ describe("the status menu", () => {
         `${ICONS.on} Sort Imports Alphabetically | On`,
         `${ICONS.off} Dot Syntax | Off, using. /Path`,
         "$(list-unordered) Import Grouping | None $(chevron-right)",
-        `${ICONS.on} Path Conversion Helper | On`,
-        "$(eye) CodeLens Visibility | On Hover $(chevron-right)",
+        `${ICONS.on} Path Conversion Hints | On`,
+        "$(eye) Hint Visibility | Current Line $(chevron-right)",
+        "$(arrow-swap) Use Absolute Paths for All",
+        "$(arrow-swap) Use Relative Paths for All",
         "$(output) View Output Logs",
         "$(export) Export Debug Logs",
         `${ICONS.settings} Open Settings`,
@@ -147,8 +149,8 @@ describe("the status menu", () => {
         menu.value = "off";
         expect(menu.found().map((row) => row.label)).toEqual([`${ICONS.off} Dot Syntax`]);
 
-        menu.value = "on hover";
-        expect(menu.found().map((row) => row.label)).toEqual(["$(eye) CodeLens Visibility"]);
+        menu.value = "current line";
+        expect(menu.found().map((row) => row.label)).toEqual(["$(eye) Hint Visibility"]);
     });
 
     it.each([
@@ -328,7 +330,7 @@ describe("the status menu", () => {
         await menu.accept("Sort Imports");
         expect(menu.keepScrollPosition).toBe(true);
 
-        await menu.accept("CodeLens Visibility");
+        await menu.accept("Hint Visibility");
         expect(shownPage().keepScrollPosition).toBe(false);
 
         await shownPage().accept("Always");
@@ -363,7 +365,7 @@ describe("the status menu", () => {
 
     it.each([
         ["Import Grouping", "Digest First", "behavior.importGrouping", "digestFirst"],
-        ["CodeLens Visibility", "Always", "pathConversion.codeLensVisibility", "always"],
+        ["Hint Visibility", "Always", "pathConversion.inlayHintVisibility", "always"],
     ])("writes a choice of %s and goes back to its row", async (submenu, option, setting, value) => {
         await openMenu().accept(submenu);
         const page = shownPage();

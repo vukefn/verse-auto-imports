@@ -88,8 +88,8 @@
         "category": "Verse Auto Imports"
       },
       {
-        "command": "verseAutoImports.toggleFullPathCodeLens",
-        "title": "Toggle Path Conversion Helper",
+        "command": "verseAutoImports.togglePathConversionHints",
+        "title": "Toggle Path Conversion Hints",
         "category": "Verse Auto Imports"
       },
       {
@@ -103,18 +103,8 @@
         "category": "Verse Auto Imports"
       },
       {
-        "command": "verseAutoImports.convertToFullPath",
-        "title": "Use Absolute Path",
-        "category": "Verse Auto Imports"
-      },
-      {
-        "command": "verseAutoImports.convertAllToFullPath",
+        "command": "verseAutoImports.convertAllToAbsolutePath",
         "title": "Use Absolute Paths for All",
-        "category": "Verse Auto Imports"
-      },
-      {
-        "command": "verseAutoImports.convertToRelativePath",
-        "title": "Use Relative Path",
         "category": "Verse Auto Imports"
       },
       {
@@ -144,20 +134,12 @@
           "when": "verseAutoImports.isDevelopment"
         },
         {
-          "command": "verseAutoImports.convertToFullPath",
-          "when": "false"
-        },
-        {
-          "command": "verseAutoImports.convertAllToFullPath",
-          "when": "false"
-        },
-        {
-          "command": "verseAutoImports.convertToRelativePath",
-          "when": "false"
+          "command": "verseAutoImports.convertAllToAbsolutePath",
+          "when": "editorLangId == verse"
         },
         {
           "command": "verseAutoImports.convertAllToRelativePath",
-          "when": "false"
+          "when": "editorLangId == verse"
         }
       ]
     },
@@ -193,7 +175,7 @@
             "Only the file you are working in when the compiler reports the error"
           ],
           "default": "openFiles",
-          "description": "Which files automatic imports can edit. To fix every file once, run 'Add Missing Imports in Project'. Quick fixes and CodeLens stay available everywhere.",
+          "description": "Which files automatic imports can edit. To fix every file once, run 'Add Missing Imports in Project'. Quick fixes and path conversion stay available everywhere.",
           "order": 4
         },
         "verseAutoImports.behavior.importSyntax": {
@@ -258,12 +240,35 @@
           "description": "Mappings for names that appear in multiple modules, such as classes, functions and extension methods. Format: {\"name\": \"preferredModulePath\"}",
           "order": 15
         },
+        "verseAutoImports.pathConversion.enableInlayHints": {
+          "scope": "resource",
+          "type": "boolean",
+          "default": true,
+          "description": "Show an inlay hint after an import that converts it between its absolute and relative path. The same action is always in the light bulb menu.",
+          "order": 30
+        },
+        "verseAutoImports.pathConversion.inlayHintVisibility": {
+          "scope": "window",
+          "type": "string",
+          "enum": [
+            "currentLine",
+            "always"
+          ],
+          "enumDescriptions": [
+            "Only on the line of the cursor",
+            "On every import that can be converted"
+          ],
+          "default": "currentLine",
+          "description": "Where path conversion hints appear.",
+          "order": 31
+        },
         "verseAutoImports.pathConversion.enableCodeLens": {
           "scope": "resource",
           "type": "boolean",
           "default": true,
-          "description": "Show CodeLens actions above import statements to convert between absolute and relative paths",
-          "order": 30
+          "description": "Show the path conversion of an import.",
+          "markdownDeprecationMessage": "Renamed to `#verseAutoImports.pathConversion.enableInlayHints#`.",
+          "deprecationMessage": "Renamed to verseAutoImports.pathConversion.enableInlayHints."
         },
         "verseAutoImports.pathConversion.codeLensVisibility": {
           "scope": "window",
@@ -273,17 +278,9 @@
             "always"
           ],
           "default": "hover",
-          "description": "Control when CodeLens appears: 'hover' shows only when hovering over imports, 'always' keeps them visible",
-          "order": 31
-        },
-        "verseAutoImports.pathConversion.codeLensHideDelay": {
-          "scope": "window",
-          "type": "number",
-          "default": 1000,
-          "minimum": 500,
-          "maximum": 10000,
-          "description": "Milliseconds to wait before hiding CodeLens after cursor leaves import (only applies when visibility is 'hover')",
-          "order": 32
+          "description": "Where the path conversion of an import appears.",
+          "markdownDeprecationMessage": "Renamed to `#verseAutoImports.pathConversion.inlayHintVisibility#`.",
+          "deprecationMessage": "Renamed to verseAutoImports.pathConversion.inlayHintVisibility."
         },
         "verseAutoImports.moduleVisibility.definitionsFileName": {
           "scope": "resource",

@@ -20,6 +20,22 @@ export const RESOURCE_SCOPED: ReadonlySet<string> = new Set([
     "general.autoImport",
     "moduleVisibility.definitionsFileName",
     "pathConversion.enableCodeLens",
+    "pathConversion.enableInlayHints",
+]);
+
+/** The levels a user can set a setting at, the one that wins first. */
+const LEVELS = ["workspaceFolderValue", "workspaceValue", "globalValue"] as const;
+
+/** An earlier name of a setting, whose value still counts. */
+interface FormerSetting {
+    key: string;
+    toCurrent?: (value: unknown) => unknown;
+}
+
+/** The renamed settings by their present key. The manifest keeps each former key as a deprecated one. */
+const FORMER_SETTINGS: ReadonlyMap<string, FormerSetting> = new Map<string, FormerSetting>([
+    ["pathConversion.enableInlayHints", { key: "pathConversion.enableCodeLens" }],
+    ["pathConversion.inlayHintVisibility", { key: "pathConversion.codeLensVisibility", toCurrent: (value) => (value === "hover" ? "currentLine" : value) }],
 ]);
 
 /** The file the user is looking at, which command surfaces resolve settings against. */
@@ -40,8 +56,29 @@ export function settingsFor(resource?: vscode.Uri): vscode.WorkspaceConfiguratio
 }
 
 /**
- * The most specific level that already overrides the setting, because a value
- * written below it has no effect.
+ * The value of a setting, also when the user set it under its former name. A more
+ * specific level wins under either name; on one level the present name does.
+ */
+export function readSetting<T>(key: string, fallback: T, resource?: vscode.Uri): T;
+export function readSetting<T>(key: string, fallback?: T, resource?: vscode.Uri): T | undefined;
+export function readSetting<T>(key: string, fallback?: T, resource?: vscode.Uri): T | undefined {
+    const config = settingsFor(resource);
+    const former = FORMER_SETTINGS.get(key);
+    if (former) {
+        const present = config.inspect(key);
+        const past = config.inspect(former.key);
+        const level = LEVELS.find((candidate) => present?.[candidate] !== undefined || past?.[candidate] !== undefined);
+        if (level && present?.[level] === undefined) {
+            const value = past?.[level];
+            return (former.toCurrent ? former.toCurrent(value) : value) as T;
+        }
+    }
+    return fallback === undefined ? config.get<T>(key) : config.get<T>(key, fallback);
+}
+
+/**
+ * The most specific level that already overrides the setting, under its present or
+ * its former name, because a value written below it has no effect.
  *
  * Both conditions on WorkspaceFolder prevent an error of `update`, which rejects
  * that level for a window-scoped setting and for a configuration without a
@@ -50,12 +87,14 @@ export function settingsFor(resource?: vscode.Uri): vscode.WorkspaceConfiguratio
  * @param scopedToResource Whether `config` was obtained with a resource.
  */
 export function writeTargetFor(config: vscode.WorkspaceConfiguration, key: string, scopedToResource: boolean): vscode.ConfigurationTarget {
-    // Absent for an unregistered key.
-    const info = config.inspect(key);
-    if (scopedToResource && RESOURCE_SCOPED.has(key) && info?.workspaceFolderValue !== undefined) {
+    const former = FORMER_SETTINGS.get(key);
+    // inspect() answers nothing for an unregistered key.
+    const infos = [config.inspect(key), former && config.inspect(former.key)];
+    const isSetAt = (level: (typeof LEVELS)[number]) => infos.some((info) => info?.[level] !== undefined);
+    if (scopedToResource && RESOURCE_SCOPED.has(key) && isSetAt("workspaceFolderValue")) {
         return vscode.ConfigurationTarget.WorkspaceFolder;
     }
-    if (info?.workspaceValue !== undefined) {
+    if (isSetAt("workspaceValue")) {
         return vscode.ConfigurationTarget.Workspace;
     }
     return vscode.ConfigurationTarget.Global;

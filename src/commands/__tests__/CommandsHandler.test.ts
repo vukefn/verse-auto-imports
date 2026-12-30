@@ -2,7 +2,7 @@ import * as vscode from "vscode";
 import { CommandsHandler, CommandsDependencies } from "../CommandsHandler";
 import { logger } from "../../utils";
 import { ImportPassResult } from "../../diagnostics";
-import { ConversionReport, ImportConversionResult, ImportHandler, ImportPathConverter, ImportCodeLensProvider } from "../../imports";
+import { ConversionReport, ImportConversionResult, ImportHandler, ImportPathConverter } from "../../imports";
 import { StatusBarHandler } from "../../ui";
 
 // VS Code can reject an edit, for a stale document version or a read-only file. A
@@ -54,13 +54,13 @@ const REGISTERED_COMMANDS: Array<[string, string]> = [
     ["verseAutoImports.toggleAutoImport", "toggleAutoImport"],
     ["verseAutoImports.togglePreserveLocations", "togglePreserveLocations"],
     ["verseAutoImports.toggleImportSyntax", "toggleImportSyntax"],
-    ["verseAutoImports.toggleFullPathCodeLens", "toggleFullPathCodeLens"],
+    ["verseAutoImports.togglePathConversionHints", "togglePathConversionHints"],
     ["verseAutoImports.snoozeAutoImport", "snoozeAutoImport"],
     ["verseAutoImports.cancelSnooze", "cancelSnooze"],
     ["verseAutoImports.exportDebugLogs", "exportDebugLogs"],
     ["verseAutoImports.captureDiagnosticsCorpus", "captureDiagnosticsCorpus"],
-    ["verseAutoImports.convertToFullPath", "convertToFullPath"],
-    ["verseAutoImports.convertAllToFullPath", "convertAllToFullPath"],
+    ["verseAutoImports.convertToAbsolutePath", "convertToAbsolutePath"],
+    ["verseAutoImports.convertAllToAbsolutePath", "convertAllToAbsolutePath"],
     ["verseAutoImports.convertToRelativePath", "convertToRelativePath"],
     ["verseAutoImports.convertAllToRelativePath", "convertAllToRelativePath"],
     ["verseAutoImports.makeModulePublic", "makeModulePublic"],
@@ -457,29 +457,34 @@ function makeConversionHandler(report: Partial<ConversionReport> = {}, { applied
     const converter = {
         isAvailable: jest.fn().mockReturnValue(available),
         inTurn: jest.fn((_document: vscode.TextDocument, work: () => Promise<unknown>) => work()),
-        convertToFullPath: jest.fn().mockResolvedValue(answer),
+        convertToAbsolutePath: jest.fn().mockResolvedValue(answer),
         convertToRelativePath: jest.fn().mockResolvedValue(answer),
         applyConversion: jest.fn().mockResolvedValue(applied),
     };
-    const codeLensProvider = {
-        keepHoverStateActive: jest.fn(),
-        forceRefreshAfterConversion: jest.fn(),
-    };
     const handler = new CommandsHandler({
         importPathConverter: converter as unknown as ImportPathConverter,
-        importCodeLensProvider: codeLensProvider as unknown as ImportCodeLensProvider,
     } as unknown as CommandsDependencies);
 
-    return { handler, converter, codeLensProvider };
+    // The commands name their document by its uri, or take the active one.
+    const open = (document: vscode.TextDocument): string => {
+        setActiveEditor({ document } as vscode.TextEditor);
+        (vscode.workspace.openTextDocument as jest.Mock).mockImplementation(async (uri: vscode.Uri) => {
+            if (uri.toString() !== document.uri.toString()) throw new Error(`Not open: ${uri}`);
+            return document;
+        });
+        return document.uri.toString();
+    };
+
+    return { handler, converter, open };
 }
 
-type ConversionCommandCase = [name: string, run: (handler: CommandsHandler, document: vscode.TextDocument) => Promise<void>];
+type ConversionCommandCase = [name: string, run: (handler: CommandsHandler, uri: string) => Promise<void>];
 
 const CONVERSION_COMMANDS: ConversionCommandCase[] = [
-    ["convertToFullPath", (handler, document) => handler.convertToFullPath(document, "using { Gadgets.Tools }", 4)],
-    ["convertToRelativePath", (handler, document) => handler.convertToRelativePath(document, `using { ${ABSOLUTE_PATH} }`, 4)],
-    ["convertAllToFullPath", (handler, document) => handler.convertAllToFullPath(document)],
-    ["convertAllToRelativePath", (handler, document) => handler.convertAllToRelativePath(document)],
+    ["convertToAbsolutePath", (handler, uri) => handler.convertToAbsolutePath(uri, "using { Gadgets.Tools }", 4)],
+    ["convertToRelativePath", (handler, uri) => handler.convertToRelativePath(uri, `using { ${ABSOLUTE_PATH} }`, 4)],
+    ["convertAllToAbsolutePath", (handler) => handler.convertAllToAbsolutePath()],
+    ["convertAllToRelativePath", (handler) => handler.convertAllToRelativePath()],
 ];
 
 const statusMessages = () => (vscode.window.setStatusBarMessage as jest.Mock).mock.calls.map(([message]) => message);
@@ -492,30 +497,30 @@ describe("CommandsHandler path conversion", () => {
     });
 
     it.each(CONVERSION_COMMANDS)("%s does nothing but say so without Epic's extension", async (_name, run) => {
-        const { handler, converter } = makeConversionHandler({}, { available: false });
+        const { handler, converter, open } = makeConversionHandler({}, { available: false });
 
-        await run(handler, makeDocument());
+        await run(handler, open(makeDocument()));
 
         expect(warnings()).toEqual(["Path conversion needs Epic's Verse extension, which is not installed or is disabled."]);
-        expect(converter.convertToFullPath).not.toHaveBeenCalled();
+        expect(converter.convertToAbsolutePath).not.toHaveBeenCalled();
         expect(converter.convertToRelativePath).not.toHaveBeenCalled();
     });
 
     it("reports the new path of one import in the status bar", async () => {
-        const { handler, converter } = makeConversionHandler({ conversions: [makeConversion()] });
+        const { handler, converter, open } = makeConversionHandler({ conversions: [makeConversion()] });
         const document = makeDocument();
 
-        await handler.convertToFullPath(document, "using { Gadgets.Tools }", 4);
+        await handler.convertToAbsolutePath(open(document), "using { Gadgets.Tools }", 4);
 
-        expect(converter.convertToFullPath).toHaveBeenCalledWith(document, [{ statement: "using { Gadgets.Tools }", line: 4 }]);
+        expect(converter.convertToAbsolutePath).toHaveBeenCalledWith(document, [{ statement: "using { Gadgets.Tools }", line: 4 }]);
         expect(statusMessages()).toEqual([`Using absolute path: using { ${ABSOLUTE_PATH} }`]);
         expect(warnings()).toEqual([]);
     });
 
     it("warns and reports no path when the edit is refused (#185)", async () => {
-        const { handler } = makeConversionHandler({ conversions: [makeConversion()] }, { applied: false });
+        const { handler, open } = makeConversionHandler({ conversions: [makeConversion()] }, { applied: false });
 
-        await handler.convertToFullPath(makeDocument(), "using { Gadgets.Tools }", 4);
+        await handler.convertToAbsolutePath(open(makeDocument()), "using { Gadgets.Tools }", 4);
 
         expect(warnings()).toEqual(["Could not convert import: using { Gadgets.Tools }. The document may have changed or be read-only."]);
         expect(statusMessages()).toEqual([]);
@@ -524,10 +529,10 @@ describe("CommandsHandler path conversion", () => {
     it("writes the path that the user picks for an ambiguous import", async () => {
         (vscode.window.showQuickPick as jest.Mock).mockImplementation(async (items: Array<{ path: string }>) => items[0]);
         const conversion = ambiguousConversion();
-        const { handler, converter } = makeConversionHandler({ conversions: [conversion] });
+        const { handler, converter, open } = makeConversionHandler({ conversions: [conversion] });
         const document = makeDocument();
 
-        await handler.convertToFullPath(document, "using { Gadgets.Tools }", 4);
+        await handler.convertToAbsolutePath(open(document), "using { Gadgets.Tools }", 4);
 
         expect(converter.applyConversion).toHaveBeenCalledWith(document, conversion, ABSOLUTE_PATH);
         expect(statusMessages()).toHaveLength(1);
@@ -537,15 +542,15 @@ describe("CommandsHandler path conversion", () => {
         ["outdated", "Path may be out of date"],
         ["unchecked", "Path could not be verified"],
     ] as const)("says in the pick why a single path is %s", async (doubt, title) => {
-        const { handler } = makeConversionHandler({ conversions: [{ ...ambiguousConversion(), possiblePaths: [ABSOLUTE_PATH], doubt }] });
+        const { handler, open } = makeConversionHandler({ conversions: [{ ...ambiguousConversion(), possiblePaths: [ABSOLUTE_PATH], doubt }] });
 
-        await handler.convertToFullPath(makeDocument(), "using { Gadgets.Tools }", 4);
+        await handler.convertToAbsolutePath(open(makeDocument()), "using { Gadgets.Tools }", 4);
 
         expect(vscode.window.showQuickPick).toHaveBeenCalledWith([{ label: ABSOLUTE_PATH, path: ABSOLUTE_PATH }], expect.objectContaining({ title }));
     });
 
     it("writes the conversion in the turn that resolved it", async () => {
-        const { handler, converter } = makeConversionHandler({ conversions: [makeConversion()] });
+        const { handler, converter, open } = makeConversionHandler({ conversions: [makeConversion()] });
         let inTurn = false;
         converter.inTurn.mockImplementation(async (_document, work) => {
             inTurn = true;
@@ -553,43 +558,46 @@ describe("CommandsHandler path conversion", () => {
         });
         converter.applyConversion.mockImplementation(async () => inTurn);
 
-        await handler.convertAllToFullPath(makeDocument());
+        open(makeDocument());
+        await handler.convertAllToAbsolutePath();
 
         expect(warnings()).toEqual([]);
         expect(converter.applyConversion).toHaveBeenCalledTimes(1);
     });
 
     it("gives the reason of a refused conversion to a relative path (#443)", async () => {
-        const { handler } = makeConversionHandler({ declined: [{ originalImport: `using { ${ABSOLUTE_PATH} }`, reason: "'Tools' is ambiguous here." }] });
+        const { handler, open } = makeConversionHandler({ declined: [{ originalImport: `using { ${ABSOLUTE_PATH} }`, reason: "'Tools' is ambiguous here." }] });
 
-        await handler.convertToRelativePath(makeDocument(), `using { ${ABSOLUTE_PATH} }`, 4);
+        await handler.convertToRelativePath(open(makeDocument()), `using { ${ABSOLUTE_PATH} }`, 4);
 
         expect(warnings()).toEqual([`Could not convert import: using { ${ABSOLUTE_PATH} }. 'Tools' is ambiguous here.`]);
         expect(statusMessages()).toEqual([]);
     });
 
     it("says that one import already has the form", async () => {
-        const { handler } = makeConversionHandler({ unchanged: 1 });
+        const { handler, open } = makeConversionHandler({ unchanged: 1 });
 
-        await handler.convertToRelativePath(makeDocument(), "using { Tools }", 4);
+        await handler.convertToRelativePath(open(makeDocument()), "using { Tools }", 4);
 
         expect(statusMessages()).toEqual(["Import already uses a relative path"]);
     });
 
     it("counts the results of a whole document apart, and groups the imports that share a reason (#428)", async () => {
         const declined = ["A", "B"].map((name) => ({ originalImport: `using { ${name} }`, reason: "No answer." }));
-        const { handler } = makeConversionHandler({ conversions: [makeConversion()], unchanged: 3, declined });
+        const { handler, open } = makeConversionHandler({ conversions: [makeConversion()], unchanged: 3, declined });
 
-        await handler.convertAllToFullPath(makeDocument());
+        open(makeDocument());
+        await handler.convertAllToAbsolutePath();
 
         expect(warnings()).toEqual(["Import paths: 1 converted, 3 already absolute, 2 not converted. Could not convert imports: using { A }, using { B }. No answer."]);
         expect(statusMessages()).toEqual([]);
     });
 
     it("reports a whole document in the status bar when nothing was refused", async () => {
-        const { handler } = makeConversionHandler({ conversions: [makeConversion(), makeConversion()] });
+        const { handler, open } = makeConversionHandler({ conversions: [makeConversion(), makeConversion()] });
 
-        await handler.convertAllToRelativePath(makeDocument());
+        open(makeDocument());
+        await handler.convertAllToRelativePath();
 
         expect(statusMessages()).toEqual(["Import paths: 2 converted, 0 already relative, 0 not converted"]);
     });
@@ -598,9 +606,10 @@ describe("CommandsHandler path conversion", () => {
         [0, "No imports to convert"],
         [2, "No imports to convert: 2 already absolute"],
     ])("puts 'nothing to convert' with %i done ones in the status bar (#479)", async (unchanged, message) => {
-        const { handler } = makeConversionHandler({ unchanged });
+        const { handler, open } = makeConversionHandler({ unchanged });
 
-        await handler.convertAllToFullPath(makeDocument());
+        open(makeDocument());
+        await handler.convertAllToAbsolutePath();
 
         expect(statusMessages()).toEqual([message]);
         expect(vscode.window.showInformationMessage).not.toHaveBeenCalled();
@@ -608,27 +617,27 @@ describe("CommandsHandler path conversion", () => {
 
     it("says nothing when the user dismisses the only pick", async () => {
         (vscode.window.showQuickPick as jest.Mock).mockResolvedValue(undefined);
-        const { handler, converter } = makeConversionHandler({ conversions: [ambiguousConversion()] });
+        const { handler, converter, open } = makeConversionHandler({ conversions: [ambiguousConversion()] });
 
-        await handler.convertAllToFullPath(makeDocument());
+        open(makeDocument());
+        await handler.convertAllToAbsolutePath();
 
         expect(converter.applyConversion).not.toHaveBeenCalled();
         expect([...statusMessages(), ...warnings()]).toEqual([]);
     });
 
-    // The provider keys its hover state on this string, so a basename or the uri
-    // of another document would mix up two files with the same name.
-    it.each(CONVERSION_COMMANDS)("%s forwards the uri of its own document to the lenses", async (_name, run) => {
-        const { handler, codeLensProvider } = makeConversionHandler({ conversions: [makeConversion()] });
-        const documents = ["Weapons", "UI"].map((folder) => makeDocument(`C:\\Project\\Content\\${folder}\\utils.verse`));
+    it.each([
+        ["no file", undefined, "Please open a file to convert its import paths"],
+        ["a file of another language", { ...makeDocument(), languageId: "json" }, "Path conversion only works with Verse files"],
+    ])("converts nothing with %s in front", async (_name, document, warning) => {
+        const { handler, converter } = makeConversionHandler();
+        setActiveEditor(document && ({ document } as unknown as vscode.TextEditor));
 
-        for (const document of documents) await run(handler, document);
+        await handler.convertAllToAbsolutePath();
+        await handler.convertAllToRelativePath();
 
-        const uris = documents.map(({ uri }) => uri.toString());
-        expect(new Set(uris).size).toBe(2);
-        for (const forwarding of [codeLensProvider.keepHoverStateActive, codeLensProvider.forceRefreshAfterConversion]) {
-            expect(forwarding.mock.calls.map(([uri]) => uri)).toEqual(uris);
-        }
+        expect(warnings()).toEqual([warning, warning]);
+        expect(converter.inTurn).not.toHaveBeenCalled();
     });
 });
 
@@ -671,7 +680,7 @@ describe("CommandsHandler failure logging", () => {
         ["toggleAutoImport", (handler) => handler.toggleAutoImport()],
         ["togglePreserveLocations", (handler) => handler.togglePreserveLocations()],
         ["toggleImportSyntax", (handler) => handler.toggleImportSyntax()],
-        ["toggleFullPathCodeLens", (handler) => handler.toggleFullPathCodeLens()],
+        ["togglePathConversionHints", (handler) => handler.togglePathConversionHints()],
     ];
 
     describe("a rejected global settings write", () => {

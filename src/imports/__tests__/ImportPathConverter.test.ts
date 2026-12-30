@@ -53,7 +53,7 @@ describe("ImportPathConverter.applyConversion", () => {
     });
 
     it("edits the line the conversion names, not an identical statement commented out above it", async () => {
-        // The commented copy carries no CodeLens after the scanner change, but a
+        // The commented copy is no import for the scanner, but a
         // search from the top of the document still reaches it first.
         const document = fakeDocument(["<#", "using { Gadgets.Tools }", "#>", "", "using { Gadgets.Tools }", "", "code()"]);
 
@@ -220,23 +220,8 @@ describe("ImportPathConverter import classification", () => {
         const converter = converterFor(PROJECT);
         const statement = "using. Economy.Shop # was using { /Verse.org/Simulation }";
 
-        expect(converter.isFullPathImport(statement)).toBe(false);
+        expect(converter.isAbsolutePathImport(statement)).toBe(false);
         expect(converter.isBuiltinModule(statement)).toBe(false);
-        expect(converter.extractModuleName(statement)).toBe("Economy.Shop");
-    });
-
-    // scanConvertibleImports keeps such lines away from the converter. The path
-    // readers must stay right without that filter.
-    it("reads a dotted path as far as the statement ends, not to end of line", () => {
-        const converter = converterFor(PROJECT);
-
-        expect(converter.extractModuleName("using. Gadgets.Tools; MyVal := 5")).toBe("Gadgets.Tools");
-    });
-
-    it("names the module of a dotted absolute path without the statement written after it", () => {
-        const converter = converterFor(PROJECT);
-
-        expect(converter.extractModuleName("using. /mygame@fortnite.com/mygame/Gadgets/Tools; MyVal := 5")).toBe("Tools");
     });
 });
 
@@ -412,13 +397,74 @@ describe("ImportPathConverter with the compiler's answers", () => {
         return conversion;
     }
 
-    const startAbsolute = (converter: ImportPathConverter, { document }: LiveDocument) => converter.inTurn(document, () => converter.convertToFullPath(document));
+    const startAbsolute = (converter: ImportPathConverter, { document }: LiveDocument) => converter.inTurn(document, () => converter.convertToAbsolutePath(document));
     const startRelative = (converter: ImportPathConverter, { document }: LiveDocument, imports?: { statement: string; line: number }[]) =>
         converter.inTurn(document, () => converter.convertToRelativePath(document, imports));
     const toAbsolute = (live: LiveDocument) => settle(startAbsolute(converterFor(PROJECT), live));
     const toRelative = (live: LiveDocument, projectVersePath: string | null = PROJECT) => settle(startRelative(converterFor(projectVersePath), live));
 
-    describe("convertToFullPath", () => {
+    describe("previewPath", () => {
+        const TIMEOUT_MS = 1_500;
+        const preview = (live: LiveDocument, isCancellationRequested = false) => {
+            const converter = converterFor(PROJECT);
+            const [offered] = converter.offeredConversions(live.document);
+            return converter.previewPath(live.document, offered, TIMEOUT_MS, { isCancellationRequested } as vscode.CancellationToken);
+        };
+
+        beforeEach(() => {
+            (vscode.extensions.getExtension as jest.Mock).mockReturnValue({});
+        });
+
+        afterEach(() => {
+            (vscode.extensions.getExtension as jest.Mock).mockReset().mockReturnValue(undefined);
+        });
+
+        it.each([
+            ["absolute", "using { Shop }", `${PROJECT}/Shop`],
+            ["relative", `using { ${PROJECT}/Shop }`, "Shop"],
+        ])("gives the %s path and writes nothing", async (_target, statement, expected) => {
+            const live = new LiveDocument([statement], { Shop: { path: `${PROJECT}/Shop` } }, { folders: ["Shop"], owners: { Shop: [PROJECT] } });
+
+            const path = preview(live);
+            await jest.advanceTimersByTimeAsync(TIMEOUT_MS);
+
+            expect(await path).toBe(expected);
+            expect(live.lines).toEqual([statement]);
+            expect(applyEditMock()).not.toHaveBeenCalled();
+        });
+
+        it("gives none for an ambiguous import", async () => {
+            const live = new LiveDocument(["using { Shop }"], { Shop: { errors: [ambiguity("Shop", `${PROJECT}/A/Shop`, `${PROJECT}/B/Shop`)] } });
+
+            const path = preview(live);
+            await jest.advanceTimersByTimeAsync(TIMEOUT_MS);
+
+            expect(await path).toBeUndefined();
+        });
+
+        it("gives none without Epic's extension, and asks nothing", async () => {
+            (vscode.extensions.getExtension as jest.Mock).mockReturnValue(undefined);
+            const live = new LiveDocument(["using { Shop }"], { Shop: { path: `${PROJECT}/Shop` } });
+
+            expect(await preview(live)).toBeUndefined();
+            expect(vscode.commands.executeCommand).not.toHaveBeenCalled();
+        });
+
+        it("gives up in time, and then stops asking the compiler", async () => {
+            const live = new LiveDocument(["using { Shop }"], {});
+
+            const path = preview(live);
+            await jest.advanceTimersByTimeAsync(TIMEOUT_MS);
+            expect(await path).toBeUndefined();
+
+            await jest.advanceTimersByTimeAsync(5_000);
+            (vscode.commands.executeCommand as jest.Mock).mockClear();
+            await jest.advanceTimersByTimeAsync(10_000);
+            expect(vscode.commands.executeCommand).not.toHaveBeenCalled();
+        });
+    });
+
+    describe("convertToAbsolutePath", () => {
         it("takes the module that the compiler resolved, not a namesake", async () => {
             const live = new LiveDocument(
                 ["using { /Verse.org }", "using { SpatialMath }"],
@@ -585,7 +631,7 @@ describe("ImportPathConverter with the compiler's answers", () => {
             const live = new LiveDocument(["using { Shop }"], { Shop: { path: `${PROJECT}/Shop` } });
             const converter = converterFor(PROJECT);
             const first = converter.inTurn(live.document, async () => {
-                const report = await converter.convertToFullPath(live.document);
+                const report = await converter.convertToAbsolutePath(live.document);
                 await converter.applyConversion(live.document, report.conversions[0]);
                 return report;
             });

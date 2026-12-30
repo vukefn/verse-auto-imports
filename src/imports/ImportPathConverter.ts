@@ -32,6 +32,11 @@ export interface ImportConversionResult {
     line?: number;
 }
 
+/** An import that can be converted, and the form that it would get. */
+export interface OfferedConversion extends ConvertibleImport {
+    target: "absolute" | "relative";
+}
+
 /** An import that a conversion left as it was, and the sentence that tells the user why. */
 export interface DeclinedConversion {
     originalImport: string;
@@ -152,7 +157,7 @@ export class ImportPathConverter implements vscode.Disposable {
     /**
      * The line that holds an import statement now, or -1. With a recorded line,
      * only that line counts, wherever it went. Without one, it is the first line
-     * that a CodeLens can stand on.
+     * that a conversion can act on.
      */
     private lineOf(document: vscode.TextDocument, importStatement: string, recordedLine?: number): number {
         const statement = importStatement.trim();
@@ -169,7 +174,7 @@ export class ImportPathConverter implements vscode.Disposable {
     }
 
     /** Whether an import already names an absolute path: a leading "/", or an Epic account somewhere in it. */
-    isFullPathImport(importStatement: string): boolean {
+    isAbsolutePathImport(importStatement: string): boolean {
         const path = this.extractPathFromImport(importStatement);
         return path.startsWith("/") || path.includes("@fortnite.com");
     }
@@ -182,14 +187,40 @@ export class ImportPathConverter implements vscode.Disposable {
         return isEpicPath(this.extractPathFromImport(importStatement));
     }
 
+    /** The imports of a document that a conversion can act on, each with the form it can go to. */
+    offeredConversions(document: vscode.TextDocument): OfferedConversion[] {
+        return scanConvertibleImports(linesOf(document))
+            .filter(({ statement }) => !this.isBuiltinModule(statement))
+            .map((found) => ({ ...found, target: this.isAbsolutePathImport(found.statement) ? "relative" : "absolute" }));
+    }
+
     /**
-     * The module name to show for a statement, or null when it names nothing: the
-     * last segment of an absolute path, or the whole relative reference.
+     * The path that a conversion would write, or undefined when there is no single
+     * one or it is not known after `timeoutMs`. Writes nothing and needs no turn.
      */
-    extractModuleName(importStatement: string): string | null {
-        const path = this.extractPathFromImport(importStatement);
-        if (!path.startsWith("/")) return path || null;
-        return nameInPath(path).split("@")[0] || null;
+    async previewPath(document: vscode.TextDocument, { target, statement, line }: OfferedConversion, timeoutMs: number, token: vscode.CancellationToken): Promise<string | undefined> {
+        if (!this.isAvailable()) return undefined;
+
+        let isOver = false;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const imports = [{ statement, line }];
+        const resolved = target === "absolute" ? this.convertToAbsolutePath(document, imports, () => isOver || token.isCancellationRequested) : this.resolveRelativePath(document, imports);
+        try {
+            const report = await Promise.race([
+                resolved,
+                new Promise<undefined>((resolve) => {
+                    timer = setTimeout(() => resolve(undefined), timeoutMs);
+                }),
+            ]);
+            const conversion = report?.conversions[0];
+            return conversion && !conversion.isAmbiguous ? this.extractPathFromImport(conversion.convertedImport) : undefined;
+        } catch (error) {
+            logger.debug("ImportPathConverter", `No preview for: ${statement}: ${error}`);
+            return undefined;
+        } finally {
+            isOver = true;
+            clearTimeout(timer);
+        }
     }
 
     /**
@@ -201,10 +232,12 @@ export class ImportPathConverter implements vscode.Disposable {
      *
      * @param imports The imports to convert; every one of the document when
      * omitted.
+     * @param isAbandoned Whether nobody waits for the result any more, which ends
+     * the questions to the compiler.
      */
-    async convertToFullPath(document: vscode.TextDocument, imports?: readonly ConvertibleImport[]): Promise<ConversionReport> {
+    async convertToAbsolutePath(document: vscode.TextDocument, imports?: readonly ConvertibleImport[], isAbandoned: () => boolean = () => false): Promise<ConversionReport> {
         imports ??= this.scan(document);
-        const relative = imports.filter(({ statement }) => !this.isFullPathImport(statement));
+        const relative = imports.filter(({ statement }) => !this.isAbsolutePathImport(statement));
         const report: ConversionReport = { conversions: [], unchanged: imports.length - relative.length, declined: [] };
         if (relative.length === 0) return report;
 
@@ -221,7 +254,7 @@ export class ImportPathConverter implements vscode.Disposable {
             return hasCompiled ? ABSOLUTE_LOOKUP_TIMEOUT_MS : FIRST_COMPILE_TIMEOUT_MS;
         };
         const isGone = ({ statement, line }: ConvertibleImport) => this.lineOf(document, statement, line) === -1;
-        let answers = await askCompiler(document, positions, (all) => all.every((answer, i) => isDecided(answer) || isGone(relative[i])), timeoutMs);
+        let answers = await askCompiler(document, positions, (all) => isAbandoned() || all.every((answer, i) => isDecided(answer) || isGone(relative[i])), timeoutMs);
 
         // The files can be newer than the compile. A path or an error is then the
         // one for the text before it, and another compile can follow.
@@ -243,7 +276,7 @@ export class ImportPathConverter implements vscode.Disposable {
             const second = await askCompiler(
                 document,
                 positions,
-                (all) => !all.some(canBeOld),
+                (all) => isAbandoned() || !all.some(canBeOld),
                 () => SECOND_LOOK_TIMEOUT_MS,
             );
             // An import that lost its answer meanwhile keeps the one it had.
@@ -255,8 +288,7 @@ export class ImportPathConverter implements vscode.Disposable {
             const { statement: originalImport, line } = relativeImport;
             const outcome = isGone(relativeImport) ? { reason: editFailureReason("rejected") } : this.absoluteForm(originalImport, answers[i]);
             if ("reason" in outcome) {
-                logger.debug("ImportPathConverter", `Not converted: ${originalImport}: ${outcome.reason}`);
-                report.declined.push({ originalImport, reason: outcome.reason });
+                report.declined.push(declinedConversion(originalImport, outcome.reason));
                 return;
             }
             const doubt = doubtOf(outcome, i);
@@ -346,16 +378,29 @@ export class ImportPathConverter implements vscode.Disposable {
      */
     async convertToRelativePath(document: vscode.TextDocument, imports?: readonly ConvertibleImport[]): Promise<ConversionReport> {
         const { version } = document;
-        imports ??= this.scan(document);
-        const absolute = imports.filter(({ statement }) => this.isFullPathImport(statement));
+        const { conversions: candidates, unchanged, declined } = await this.resolveRelativePath(document, imports ?? this.scan(document));
+        const report: ConversionReport = { conversions: [], unchanged, declined };
+
+        const replacements = candidates.map(toLineReplacement);
+        const written = document.version === version ? await this.write(document, replacements) : [];
+        candidates.forEach((candidate, i) => {
+            if (written.includes(replacements[i])) {
+                report.conversions.push(candidate);
+            } else {
+                report.declined.push(declinedConversion(candidate.originalImport, editFailureReason("rejected")));
+            }
+        });
+        return report;
+    }
+
+    /** Finds the relative form of absolute imports, and writes nothing. */
+    private async resolveRelativePath(document: vscode.TextDocument, imports: readonly ConvertibleImport[]): Promise<ConversionReport> {
+        const absolute = imports.filter(({ statement }) => this.isAbsolutePathImport(statement));
         const report: ConversionReport = { conversions: [], unchanged: imports.length - absolute.length, declined: [] };
         const targets = absolute.filter(({ statement }) => !this.isBuiltinModule(statement));
         if (targets.length === 0) return report;
 
-        const decline = (originalImport: string, reason: string) => {
-            logger.debug("ImportPathConverter", `Not converted: ${originalImport}: ${reason}`);
-            report.declined.push({ originalImport, reason });
-        };
+        const decline = (originalImport: string, reason: string) => report.declined.push(declinedConversion(originalImport, reason));
 
         const place = await this.placeOf(document.uri);
         if (typeof place === "string") {
@@ -380,25 +425,15 @@ export class ImportPathConverter implements vscode.Disposable {
 
         const references = () => converted.map(({ statement, line, reference }) => ({ reference, line: this.lineOf(document, statement, line) }));
         const meanings = await presentMeanings(document, references, place.scopePath, place.project, symbols);
-        const candidates: ImportConversionResult[] = [];
         converted.forEach(({ statement, line, reference }, i) => {
             const obstacle = obstacleTo(reference, this.extractPathFromImport(statement), meanings[i], place);
             if (obstacle === undefined) {
-                candidates.push({ originalImport: statement, convertedImport: this.restate(statement, reference), moduleName: this.lastSegmentOf(statement), isAmbiguous: false, line });
+                report.conversions.push({ originalImport: statement, convertedImport: this.restate(statement, reference), moduleName: this.lastSegmentOf(statement), isAmbiguous: false, line });
             } else {
                 decline(statement, obstacle);
             }
         });
 
-        const replacements = candidates.map(toLineReplacement);
-        const written = document.version === version ? await this.write(document, replacements) : [];
-        candidates.forEach((candidate, i) => {
-            if (written.includes(replacements[i])) {
-                report.conversions.push(candidate);
-            } else {
-                decline(candidate.originalImport, editFailureReason("rejected"));
-            }
-        });
         return report;
     }
 
@@ -495,6 +530,11 @@ export class ImportPathConverter implements vscode.Disposable {
 function toLineReplacement({ originalImport, convertedImport, line }: ImportConversionResult): LineReplacement {
     const comment = ImportFormatter.extractTrailingComment(originalImport);
     return { from: originalImport, to: comment ? `${convertedImport} ${comment}` : convertedImport, line };
+}
+
+function declinedConversion(originalImport: string, reason: string): DeclinedConversion {
+    logger.debug("ImportPathConverter", `Not converted: ${originalImport}: ${reason}`);
+    return { originalImport, reason };
 }
 
 /** Whether the present files give an import the same modules as the compiler. */

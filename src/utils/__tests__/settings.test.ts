@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { settingsFor, writeSetting, writeTargetFor } from "../settings";
+import { readSetting, settingsFor, writeSetting, writeTargetFor } from "../settings";
 
 const getConfiguration = vscode.workspace.getConfiguration as unknown as jest.Mock;
 
@@ -71,7 +71,7 @@ describe("writeTargetFor", () => {
     it("falls back to user settings when a window-scoped setting has only a folder value", () => {
         const config = stubConfiguration({ workspaceFolderValue: true });
 
-        expect(writeTargetFor(config, "pathConversion.codeLensVisibility", true)).toBe(vscode.ConfigurationTarget.Global);
+        expect(writeTargetFor(config, "pathConversion.inlayHintVisibility", true)).toBe(vscode.ConfigurationTarget.Global);
     });
 
     it("writes to the workspace when it holds the override, not over it", () => {
@@ -109,6 +109,63 @@ describe("writeTargetFor", () => {
         const config = stubConfiguration({ workspaceValue: false });
 
         expect(writeTargetFor(config, "general.autoImportScope", true)).toBe(vscode.ConfigurationTarget.Workspace);
+    });
+});
+
+describe("a renamed setting", () => {
+    /** A configuration with the given levels for each key. */
+    function stubKeys(levels: Record<string, Levels>): vscode.WorkspaceConfiguration {
+        const config = stubConfiguration();
+        (config.inspect as jest.Mock).mockImplementation((key: string) => ({ key, ...levels[key] }));
+        (config.get as jest.Mock).mockImplementation((key: string, fallback?: unknown) => {
+            const own = levels[key];
+            return own?.workspaceFolderValue ?? own?.workspaceValue ?? own?.globalValue ?? fallback;
+        });
+        return config;
+    }
+
+    const OLD = "pathConversion.enableCodeLens";
+    const NEW = "pathConversion.enableInlayHints";
+
+    it("still counts under its former name", () => {
+        stubKeys({ [OLD]: { globalValue: false } });
+
+        expect(readSetting(NEW, true)).toBe(false);
+    });
+
+    it("counts under its present name on the same level", () => {
+        stubKeys({ [OLD]: { globalValue: false }, [NEW]: { globalValue: true } });
+
+        expect(readSetting(NEW, true)).toBe(true);
+    });
+
+    it("counts on the more specific level, also under the former name", () => {
+        stubKeys({ [OLD]: { workspaceValue: false }, [NEW]: { globalValue: true } });
+
+        expect(readSetting(NEW, true)).toBe(false);
+    });
+
+    it("has the fallback without any value", () => {
+        stubKeys({});
+
+        expect(readSetting(NEW, true)).toBe(true);
+    });
+
+    it.each([
+        ["hover", "currentLine"],
+        ["always", "always"],
+    ])("turns the former visibility %s into %s", (former, present) => {
+        stubKeys({ "pathConversion.codeLensVisibility": { globalValue: former } });
+
+        expect(readSetting("pathConversion.inlayHintVisibility", "currentLine")).toBe(present);
+    });
+
+    it("is written to the level that its former name overrides", async () => {
+        const config = stubKeys({ [OLD]: { workspaceValue: false } });
+
+        await writeSetting(NEW, true);
+
+        expect(config.update).toHaveBeenCalledWith(NEW, true, vscode.ConfigurationTarget.Workspace);
     });
 });
 

@@ -42,10 +42,19 @@ interface Command {
     arguments?: unknown[];
 }
 
-class CodeLens {
+class InlayHintLabelPart {
+    command?: Command;
+
+    constructor(public value: string) {}
+}
+
+class InlayHint {
+    tooltip?: string | MarkdownString;
+    paddingLeft?: boolean;
+
     constructor(
-        public readonly range: Range,
-        public readonly command?: Command,
+        public position: Position,
+        public label: string | InlayHintLabelPart[],
     ) {}
 }
 
@@ -79,6 +88,11 @@ class MarkdownString {
         public value = "",
         public supportThemeIcons = false,
     ) {}
+
+    appendCodeblock(value: string, language = ""): this {
+        this.value += `\n\`\`\`${language}\n${value}\n\`\`\`\n`;
+        return this;
+    }
 }
 
 const QuickInputButtons = {
@@ -310,6 +324,12 @@ class Uri {
         return new Uri(fsPath);
     }
 
+    /** Reads back what toString() renders, and nothing else. */
+    static parse(value: string): Uri {
+        const path = decodeURIComponent(value.replace(/^file:\/\//, ""));
+        return new Uri(/^\/[a-z]:/.test(path) ? path.slice(1).replace(/\//g, "\\") : path);
+    }
+
     /**
      * Joins path segments onto a base URI. Segments are appended with the platform separator; ".." is not resolved, which real VS Code does.
      */
@@ -501,6 +521,7 @@ class TabInputTextDiff {
 
 const window = {
     // Settable: a test that needs open tabs assigns the groups.
+    onDidChangeTextEditorSelection: jest.fn().mockImplementation(() => ({ dispose: jest.fn() })),
     onDidChangeActiveTextEditor: jest.fn().mockImplementation(() => ({ dispose: jest.fn() })),
     tabGroups: {
         all: [] as { tabs: { input: unknown }[] }[],
@@ -549,8 +570,7 @@ const languages = {
     getDiagnostics: jest.fn().mockReturnValue([]),
     onDidChangeDiagnostics: jest.fn().mockImplementation(() => ({ dispose: jest.fn() })),
     registerCodeActionsProvider: jest.fn().mockImplementation(() => ({ dispose: jest.fn() })),
-    registerCodeLensProvider: jest.fn().mockImplementation(() => ({ dispose: jest.fn() })),
-    registerHoverProvider: jest.fn().mockImplementation(() => ({ dispose: jest.fn() })),
+    registerInlayHintsProvider: jest.fn().mockImplementation(() => ({ dispose: jest.fn() })),
 };
 
 /**
@@ -626,6 +646,7 @@ const FileType = {
  */
 class CodeActionKind {
     static readonly QuickFix = new CodeActionKind("quickfix");
+    static readonly RefactorRewrite = new CodeActionKind("refactor.rewrite");
     static readonly Source = new CodeActionKind("source");
     // Built by append, as the real API builds it, so a provider that appends
     // the wrong sub-kind cannot agree with a mock that hardcoded the answer.
@@ -685,7 +706,8 @@ export {
     RelativePattern,
     Disposable,
     FileSystemWatcher,
-    CodeLens,
+    InlayHint,
+    InlayHintLabelPart,
     CodeAction,
     CodeActionKind,
     EventEmitter,
