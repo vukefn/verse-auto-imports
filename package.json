@@ -21,6 +21,14 @@
     "onLanguage:verse"
   ],
   "main": "./out/extension.js",
+  "files": [
+    "out/extension.js",
+    "media/icon.woff",
+    "icon.png",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE.md"
+  ],
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": true
@@ -302,7 +310,7 @@
   "devDependencies": {
     "@types/jest": "^30.0.0",
     "@types/mocha": "^10.0.10",
-    "@types/node": "^26.6.12",
+    "@types/node": "^18.19.130",
     "@types/vscode": "1.85.0",
     "@vscode/test-electron": "^4.0.0",
     "@vscode/vsce": "^4.1.1",

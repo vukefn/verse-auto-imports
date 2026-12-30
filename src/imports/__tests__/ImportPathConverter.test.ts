@@ -1,4 +1,3 @@
-import * as path from "path";
 import * as vscode from "vscode";
 import type { ProjectPathHandler } from "../../project";
 import { ConversionReport, ImportPathConverter } from "../ImportPathConverter";

@@ -43,12 +43,6 @@ const PATTERNS = {
  */
 const QUALIFIED_NAME = /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/;
 
-/**
- * The value of behavior.ambiguousImports without a registered setting, as in a
- * test. Keep it the same as the default in package.json.
- */
-export const DEFAULT_AMBIGUOUS_IMPORTS: Record<string, string> = {};
-
 /** A resolvable import extracted from a compiler message. */
 interface ImportCandidate {
     path: string;
@@ -323,8 +317,6 @@ export class ImportSuggestionExtractor {
         const modulePath = this.formatter.extractPathFromImport(importStatement);
         return {
             importStatement,
-            source: "error_message",
-            confidence: "high",
             modulePath: modulePath || undefined,
         };
     }
@@ -335,7 +327,7 @@ export class ImportSuggestionExtractor {
      * `toString` also names an inherited method.
      */
     private configuredPathFor(identifier: string, config: vscode.WorkspaceConfiguration): string | undefined {
-        const mappings = config.get<Record<string, unknown>>("behavior.ambiguousImports", DEFAULT_AMBIGUOUS_IMPORTS) ?? {};
+        const mappings = config.get<Record<string, unknown>>("behavior.ambiguousImports", {}) ?? {};
         const path = Object.prototype.hasOwnProperty.call(mappings, identifier) ? mappings[identifier] : undefined;
         return typeof path === "string" && path.trim() !== "" ? path.trim() : undefined;
     }
