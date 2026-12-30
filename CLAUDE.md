@@ -28,6 +28,7 @@ Read the code for structure. These are the things reading one file won't tell yo
 
 - Prettier formats all TypeScript (config in `.prettierrc.json`, 4-space). Run `npm run format` before committing; CI runs `npm run format:check` and fails on unformatted code.
 - TypeScript with relative imports (no path aliases).
+- Do not hard-wrap text files: one paragraph, one list item or one quote is one line. This rule is not for code comments.
 - No emojis anywhere — code, comments, docs, commits, release notes.
 - Feedback surfaces: success and background outcomes go to the status bar (`setStatusBarMessage`, 3000 ms); a notification toast only where an action button is attached, or where the message is itself the command's whole product (a requested report) — a routine success acknowledgment never qualifies; a modal dialog never carries a read-only report.
 - Every user-facing change gets a changelog fragment, not an edit to `CHANGELOG.md`: one file at `changelog.d/<key>.<category>.md` holding the entry prose only. The key is the tracked issue number, or a short slug when nothing tracks the change; the category is one of the Keep a Changelog six, lowercase. Never write a leading `- `, the `([#N])` tag, or a link definition — release assembly generates all three, and hand-writing them in one shared file is what made parallel branches conflict on `CHANGELOG.md`.

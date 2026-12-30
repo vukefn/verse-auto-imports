@@ -1,7 +1,6 @@
 <div align="center">
 
-**This project is built and maintained for the Verse community for free.**
-**If you find it helpful, consider supporting its development!**
+**This project is built and maintained for the Verse community for free.** **If you find it helpful, consider supporting its development!**
 
 <a href="https://www.paypal.com/donate/?hosted_button_id=SANPYNE27HHYA">
   <img src="https://raw.githubusercontent.com/aha999/DonateButtons/master/Paypal.png" alt="Donate via PayPal" width="180" style="vertical-align: middle;"/>
