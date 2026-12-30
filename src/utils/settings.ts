@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { logger } from "./logger";
 
 /** The configuration section every setting this extension contributes lives under. */
 const SECTION = "verseAutoImports";
@@ -25,6 +26,13 @@ export const RESOURCE_SCOPED: ReadonlySet<string> = new Set([
 
 /** The levels a user can set a setting at, the one that wins first. */
 const LEVELS = ["workspaceFolderValue", "workspaceValue", "globalValue"] as const;
+
+/** The levels that a configuration without a resource can write, and the one that needs a folder. */
+const WINDOW_LEVELS = [
+    ["globalValue", vscode.ConfigurationTarget.Global],
+    ["workspaceValue", vscode.ConfigurationTarget.Workspace],
+] as const;
+const FOLDER_LEVELS = [["workspaceFolderValue", vscode.ConfigurationTarget.WorkspaceFolder]] as const;
 
 /** An earlier name of a setting, whose value still counts. */
 interface FormerSetting {
@@ -98,6 +106,41 @@ export function writeTargetFor(config: vscode.WorkspaceConfiguration, key: strin
         return vscode.ConfigurationTarget.Workspace;
     }
     return vscode.ConfigurationTarget.Global;
+}
+
+/**
+ * Removes the value under a former name on each level that has one under the
+ * present name.
+ *
+ * The Settings editor removes a value that is set back to its default. A former
+ * value that is still there would then count again, against what the user chose.
+ */
+export async function dropReplacedSettings(): Promise<void> {
+    const scopes = [undefined, ...(vscode.workspace.workspaceFolders ?? []).map(({ uri }) => uri)];
+    for (const [key, former] of FORMER_SETTINGS) {
+        for (const scope of scopes) {
+            const config = settingsFor(scope);
+            const present = config.inspect(key);
+            const past = config.inspect(former.key);
+            const levels = scope === undefined ? WINDOW_LEVELS : RESOURCE_SCOPED.has(former.key) ? FOLDER_LEVELS : [];
+            for (const [level, target] of levels) {
+                if (present?.[level] === undefined || past?.[level] === undefined) continue;
+                try {
+                    await config.update(former.key, undefined, target);
+                } catch (error) {
+                    logger.debug("Settings", `Could not remove ${former.key}: ${error}`);
+                }
+            }
+        }
+    }
+}
+
+/** Keeps `dropReplacedSettings` applied: now, and at each change of a renamed setting. */
+export function watchReplacedSettings(): vscode.Disposable {
+    void dropReplacedSettings();
+    return vscode.workspace.onDidChangeConfiguration((event) => {
+        if ([...FORMER_SETTINGS.keys()].some((key) => event.affectsConfiguration(`${SECTION}.${key}`))) void dropReplacedSettings();
+    });
 }
 
 /** Writes a setting to the level that already overrides it, or else to the user settings. */

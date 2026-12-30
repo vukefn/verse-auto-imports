@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { readSetting, settingsFor, writeSetting, writeTargetFor } from "../settings";
+import { dropReplacedSettings, readSetting, settingsFor, writeSetting, writeTargetFor } from "../settings";
 
 const getConfiguration = vscode.workspace.getConfiguration as unknown as jest.Mock;
 
@@ -166,6 +166,25 @@ describe("a renamed setting", () => {
         await writeSetting(NEW, true);
 
         expect(config.update).toHaveBeenCalledWith(NEW, true, vscode.ConfigurationTarget.Workspace);
+    });
+
+    it("loses its former value on the level that has a present one, and only there", async () => {
+        const config = stubKeys({ [OLD]: { globalValue: false, workspaceValue: false }, [NEW]: { globalValue: false } });
+
+        await dropReplacedSettings();
+
+        expect((config.update as jest.Mock).mock.calls).toEqual([[OLD, undefined, vscode.ConfigurationTarget.Global]]);
+    });
+
+    it("loses its former value in a workspace folder only when a folder can hold the setting", async () => {
+        const folder = { workspaceFolderValue: "always" };
+        const config = stubKeys({ [OLD]: folder, [NEW]: folder, "pathConversion.codeLensVisibility": folder, "pathConversion.inlayHintVisibility": folder });
+        const workspace = vscode.workspace as { workspaceFolders: unknown };
+        workspace.workspaceFolders = [{ uri: vscode.Uri.file("C:\\Project"), name: "Project", index: 0 }];
+
+        await dropReplacedSettings().finally(() => (workspace.workspaceFolders = undefined));
+
+        expect((config.update as jest.Mock).mock.calls).toEqual([[OLD, undefined, vscode.ConfigurationTarget.WorkspaceFolder]]);
     });
 });
 

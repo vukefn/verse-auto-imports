@@ -109,6 +109,26 @@ describe("path conversion", () => {
         });
     }
 
+    it("shows the hints again after the present setting went off and back to its default, with the former one off", async () => {
+        const settings = new WorkspaceSettings();
+        const former = () => vscode.workspace.getConfiguration("verseAutoImports").inspect("pathConversion.enableCodeLens")?.workspaceValue;
+        try {
+            await settings.set("pathConversion.enableCodeLens", false);
+            const document = await showText(`${RELATIVE}\n`, 0);
+            assert.deepStrictEqual(await hintsOf(document), []);
+
+            // The Settings editor removes a value that equals the default.
+            await settings.set("pathConversion.enableInlayHints", false);
+            for (const end = Date.now() + 5_000; former() !== undefined && Date.now() < end;) await new Promise((resolve) => setTimeout(resolve, 50));
+            await settings.set("pathConversion.enableInlayHints", undefined);
+
+            assert.strictEqual(former(), undefined);
+            assert.deepStrictEqual(linesAndTexts(await hintsOf(document)), [HINTS[0]]);
+        } finally {
+            await settings.restoreAll();
+        }
+    });
+
     it("hints the import on the line of the cursor", async () => {
         for (const [line, expected] of [...HINTS.map((hint) => [hint]), []].entries()) {
             const document = await showText(`${IMPORTS.join("\n")}\n`, line);

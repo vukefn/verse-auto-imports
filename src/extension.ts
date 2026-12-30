@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { logger, collectEnvironment, formatHostSummary, readSessionState, settingsFor } from "./utils";
+import { logger, collectEnvironment, formatHostSummary, readSessionState, settingsFor, watchReplacedSettings } from "./utils";
 import { DiagnosticsHandler } from "./diagnostics";
 import { ImportHandler, ImportPathConverter, ImportCodeActionProvider, ImportOrganizeCodeActionProvider, ImportPathCodeActionProvider, ImportPathInlayHintsProvider } from "./imports";
 import { CommandsHandler, CommandsDependencies } from "./commands";
@@ -88,7 +88,7 @@ export function activate(context: vscode.ExtensionContext) {
 
     commandsHandler.registerAll(context);
 
-    context.subscriptions.push(statusBarHandler);
+    context.subscriptions.push(statusBarHandler, watchReplacedSettings());
 
     context.subscriptions.push(
         vscode.workspace.onDidChangeConfiguration((event) => {
