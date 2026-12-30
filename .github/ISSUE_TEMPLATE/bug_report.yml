@@ -5,9 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for taking the time to file a report. The version and environment
-        fields below are the details we almost always have to ask for, so filling
-        them in up front gets your issue looked at faster.
+        Thanks for taking the time to file a report. The version and environment fields below are the details we almost always have to ask for, so filling them in up front gets your issue looked at faster.
 
   - type: checkboxes
     id: preflight

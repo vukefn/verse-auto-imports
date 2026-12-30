@@ -1,15 +1,9 @@
-changelog.d - one file per user-facing change, assembled into CHANGELOG.md at
-release time.
+changelog.d - one file per user-facing change, assembled into CHANGELOG.md at release time.
 
 Why this directory exists
 -------------------------
 
-Every branch that writes an entry under the [Unreleased] heading of
-CHANGELOG.md, and appends a link definition at the bottom of it, touches the
-same two regions of the same file. The second such branch to merge conflicts
-every time, on a file neither change is really about. Resolving that conflict by
-hand is also the riskiest moment in the flow, because the correct resolution is
-to keep both entries and a dropped entry is invisible afterwards.
+Every branch that writes an entry under the [Unreleased] heading of CHANGELOG.md, and appends a link definition at the bottom of it, touches the same two regions of the same file. The second such branch to merge conflicts every time, on a file neither change is really about. Resolving that conflict by hand is also the riskiest moment in the flow, because the correct resolution is to keep both entries and a dropped entry is invisible afterwards.
 
 Two branches that add two differently named files cannot conflict.
 
@@ -18,67 +12,36 @@ File name
 
     <key>.<category>.md
 
-The key is the tracked issue number, for example 153.fixed.md. Use a short slug
-instead when nothing tracks the change, for example crlf-endings.fixed.md. A
-numeric key gets an ([#N]) tag and its matching link definition at assembly; a
-slug gets neither.
+The key is the tracked issue number, for example 153.fixed.md. Use a short slug instead when nothing tracks the change, for example crlf-endings.fixed.md. A numeric key gets an ([#N]) tag and its matching link definition at assembly; a slug gets neither.
 
-The category is one of the Keep a Changelog six, lowercase: added, changed,
-deprecated, removed, fixed, security.
+The category is one of the Keep a Changelog six, lowercase: added, changed, deprecated, removed, fixed, security.
 
 File content
 ------------
 
-The entry prose only, written for end users - what changed in the editor
-experience.
+The entry prose only, written for end users - what changed in the editor experience.
 
-    1. A bold component or feature name, a colon, then one sentence on the
-       user-visible effect. 40 words caps the whole entry, not counting the
-       ([#N]) tag added at assembly.
+    1. A bold component or feature name, a colon, then one sentence on the user-visible effect. 40 words caps the whole entry, not counting the ([#N]) tag added at assembly.
 
-    2. The mechanism does not appear. Why the code was wrong, what it did
-       instead, and which internal component held the bug all belong to the
-       linked issue, which the ([#N]) tag already points at.
+    2. The mechanism does not appear. Why the code was wrong, what it did instead, and which internal component held the bug all belong to the linked issue, which the ([#N]) tag already points at.
 
-    3. A second sentence is allowed only when the reader must act - migrate a
-       setting, re-enable something an old version switched off, rebuild a
-       cache. Never to explain the fix.
+    3. A second sentence is allowed only when the reader must act - migrate a setting, re-enable something an old version switched off, rebuild a cache. Never to explain the fix.
 
-    4. The bold lead is the component or feature as the user meets it in the
-       editor (**Asset names**, **Optimize Imports**, **Path conversion
-       CodeLens**), not a headline restating the sentence after it.
+    4. The bold lead is the component or feature as the user meets it in the editor (**Asset names**, **Optimize Imports**, **Path conversion CodeLens**), not a headline restating the sentence after it.
 
-CHANGELOG.md is what the Marketplace renders on the extension page, and
-release-draft.yml copies each section into the GitHub Release body, so an entry
-is read as a shopfront rather than as an engineering record.
+CHANGELOG.md is what the Marketplace renders on the extension page, and release-draft.yml copies each section into the GitHub Release body, so an entry is read as a shopfront rather than as an engineering record.
 
 Before, 149 words:
 
-    **Asset Names Keep Working After UEFN Rewrites the Digest**: editing an
-    asset in UEFN no longer stops the extension from recognizing asset class
-    names for the rest of the session. The watcher on Assets.digest.verse only
-    emptied its cache, and the one consumer reads that cache synchronously, so
-    nothing ever re-parsed the file: [...]
+    **Asset Names Keep Working After UEFN Rewrites the Digest**: editing an asset in UEFN no longer stops the extension from recognizing asset class names for the rest of the session. The watcher on Assets.digest.verse only emptied its cache, and the one consumer reads that cache synchronously, so nothing ever re-parsed the file: [...]
 
-After, 35 words - every user-visible case the fix covers, none of the
-mechanism:
+After, 35 words - every user-visible case the fix covers, none of the mechanism:
 
-    **Asset names**: the extension now keeps recognizing asset class names
-    after UEFN rewrites the digest, knows them when VS Code opens before UEFN
-    has generated it, and follows a renamed project - no window reload needed
+    **Asset names**: the extension now keeps recognizing asset class names after UEFN rewrites the digest, knows them when VS Code opens before UEFN has generated it, and follows a renamed project - no window reload needed
 
-Do not write a leading "- ". Do not write the ([#N]) tag. Do not add a link
-definition. Release assembly generates all three, because all three are exactly
-what conflicts when branches write them by hand.
+Do not write a leading "- ". Do not write the ([#N]) tag. Do not add a link definition. Release assembly generates all three, because all three are exactly what conflicts when branches write them by hand.
 
-Assembly reads every .md file in this directory as a fragment and stops on one
-it cannot parse as <key>.<category>.md. A file with no .md extension is skipped
-instead. That is why this README has no extension - named README.md it would be
-read as a fragment and stop the release. Do not give it one.
+Assembly reads every .md file in this directory as a fragment and stops on one it cannot parse as <key>.<category>.md. A file with no .md extension is skipped instead. That is why this README has no extension - named README.md it would be read as a fragment and stop the release. Do not give it one.
 
-The assembly steps are in docs/releasing.md. They write issue links as
-https://github.com/VukeFN/... to match the definitions already at the bottom of
-CHANGELOG.md. If you assemble with a tool that derives the URL from a config
-value, pass the owner name with that same capitalisation. GitHub treats
-the owner as case-insensitive, so only the uniformity of that block is at stake.
+The assembly steps are in docs/releasing.md. They write issue links as https://github.com/VukeFN/... to match the definitions already at the bottom of CHANGELOG.md. If you assemble with a tool that derives the URL from a config value, pass the owner name with that same capitalisation. GitHub treats the owner as case-insensitive, so only the uniformity of that block is at stake.
 
