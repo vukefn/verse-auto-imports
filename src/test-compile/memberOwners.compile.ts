@@ -1,3 +1,4 @@
+import { lines } from "./conversionCases";
 import { findEpicServer } from "./epicServer";
 import { addOfferedImport, autoImport, offeredImports } from "./extensionEdits";
 import { compileVerse } from "./verseCompiler";
@@ -47,7 +48,3 @@ test.concurrent.each(CASES)("$name: the user picks the module", async ({ main, o
     const results = await Promise.all(correct.map(async (owner) => compile(await addOfferedImport(`using { ${owner} }`)(main, project))));
     expect(results.map(({ errors }) => errors)).toEqual(correct.map(() => []));
 });
-
-function lines(...text: string[]): string {
-    return text.join("\n") + "\n";
-}

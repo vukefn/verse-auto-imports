@@ -1,3 +1,4 @@
+import { lines } from "./conversionCases";
 import { findEpicServer } from "./epicServer";
 import { autoImport, ExtensionEdit, optimizeImports, replaceWithQualifiedName } from "./extensionEdits";
 import { CompileResult, compileVerse } from "./verseCompiler";
@@ -204,10 +205,6 @@ test.concurrent.each(TESTS)("$name: $edit", async ({ edit, main, editedFile, fil
         throw new Error(`This case is marked as failing until #${issue}, and it passes now. Remove the mark.`);
     }
 });
-
-function lines(...text: string[]): string {
-    return text.join("\n") + "\n";
-}
 
 function report(editedFile: string, main: string, errors: readonly CompileError[]): string {
     return [...errors.map(({ file, code, message, range }) => `${file}:${range.start.line + 1} ${code} ${message}`), "", `${editedFile}:`, main].join("\n");

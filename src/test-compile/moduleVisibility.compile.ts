@@ -4,6 +4,7 @@ import { ProjectPathHandler } from "../project";
 import { ModuleVisibilityWriter } from "../visibility";
 import { parseModuleVisibilityMessage } from "../visibility/ModuleVisibilityMessage";
 import { applyTextEdits, documentOver } from "./documents";
+import { lines } from "./conversionCases";
 import { findEpicServer } from "./epicServer";
 import { compileVerse } from "./verseCompiler";
 import { PROJECT_VERSE_PATH, VerseSources } from "./verseProject";
@@ -104,10 +105,6 @@ test.concurrent.each(CASES.map((definitions, index) => ({ ...definitions, index 
         throw new Error(`The project has errors after the fix\n${report(left)}\n\n${DEFINITIONS_FILE}:\n${written}`);
     }
 });
-
-function lines(...text: string[]): string {
-    return text.join("\n") + "\n";
-}
 
 function report(errors: readonly CompileError[]): string {
     return errors.map(({ file, code, message, range }) => `${file}:${range.start.line + 1} ${code} ${message}`).join("\n");

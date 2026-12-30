@@ -87,17 +87,10 @@ async function searchSymbols(server: VerseServer, errors: readonly CompileError[
         }
     };
 
-    const identifiers = errors.flatMap(({ message }) => /Unknown identifier `(\w+)`/.exec(message)?.[1] ?? []);
+    const unknown = (kind: "identifier" | "member"): string[] => errors.flatMap(({ message }) => new RegExp(`Unknown ${kind} \`(\\w+)\``).exec(message)?.[1] ?? []);
+    const identifiers = unknown("identifier");
     await search(identifiers);
-    await search(
-        errors.flatMap(
-            ({ message }) =>
-                /Unknown member `(\w+)`/
-                    .exec(message)
-                    ?.slice(1)
-                    .map((member) => `operator'.${member}'`) ?? [],
-        ),
-    );
+    await search(unknown("member").map((member) => `operator'.${member}'`));
     await search(identifiers.flatMap((identifier) => symbols.get(identifier)!.flatMap(({ name }) => (name.endsWith(`:)${identifier}`) ? (name.match(/[\w@.]+(?=[/:])/g) ?? []) : []))));
     return symbols;
 }
